@@ -292,18 +292,22 @@ export function finalizeOptions(
 }
 
 /**
- * A connector-defined service option rendered as a live-populated select.
+ * A connector-defined service option, rendered as a live-populated select or, with `type`
+ * and no `fetch`, as a free-text field.
  * @typedef {object} ServiceOption
- * @property {string} key - The env config key the selected value is stored under.
+ * @property {string} key - The env config key the value is stored under.
  * @property {string} label
+ * @property {'text'|'textarea'} [type] - Renders a free-text field instead of a select.
+ * @property {string} [placeholder] - Placeholder for a free-text field.
  * @property {(service: object) => Promise<{items: {value: string, label: string}[],
- *   incomplete?: boolean} | {value: string, label: string}[]>} fetch - Resolves the choices.
+ *   incomplete?: boolean} | {value: string, label: string}[]>} [fetch] - Resolves the choices.
  *   `incomplete` means the list may be missing entries, so a saved value that isn't listed
  *   is kept instead of being replaced.
  * @property {(envConfig: object) => boolean} [enabledWhen] - Renders the option as not
  *   applicable when false.
  * @property {string[]} [dependsOn] - Keys whose change clears this option's value and
  *   refetches its choices.
+ * @property {boolean} [required] - Blocks Next while the option is enabled but has no value.
  */
 
 /**
