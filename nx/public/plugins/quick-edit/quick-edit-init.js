@@ -98,45 +98,18 @@ export function prepareDetached(el, { isSection = false } = {}) {
   return main;
 }
 
-export const COMPAT_COOKIE = 'da-quick-edit-compat';
-const COMPAT_TIMEOUT = 3000;
-
-let resolveRegistration;
-const compatRegistration = new Promise((resolve) => { resolveRegistration = resolve; });
-
-// Called by the compat snippet the server appends to scripts.js; startup stays in the initializer.
-export function registerCompatibility({ decorateMain, loadBlocks, loadPage } = {}) {
-  resolveRegistration({ decorateMain, loadBlocks, loadPage });
-}
-
-const compatValue = (scriptsHref) => encodeURIComponent(new URL(scriptsHref).pathname);
-
-export function hasCompatCookie({ cookie, scriptsHref }) {
-  const expected = `${COMPAT_COOKIE}=${compatValue(scriptsHref)}`;
-  return cookie.split(';').some((entry) => entry.trim() === expected);
-}
-
-const waitFor = (promise, timeout) => {
-  let timer;
-  const timedOut = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
-  return Promise.race([promise, timedOut]).finally(() => clearTimeout(timer));
-};
-
-// Asks the server for the compat snippet once (cookie + reload), then waits for its registration.
-export async function resolveCompat({
-  doc, scriptsHref, reload, registration = compatRegistration, timeout = COMPAT_TIMEOUT,
-}) {
-  if (!hasCompatCookie({ cookie: doc.cookie, scriptsHref })) {
-    doc.cookie = `${COMPAT_COOKIE}=${compatValue(scriptsHref)}; Path=/; Max-Age=3600; Secure; SameSite=None; Partitioned`;
-    // Without a stored cookie, reloading would loop.
-    if (!hasCompatCookie({ cookie: doc.cookie, scriptsHref })) return {};
-    reload();
-    return { reloading: true };
-  }
-  const { decorateMain, loadBlocks, loadPage } = await waitFor(registration, timeout) ?? {};
-  const reloadEditable = getReloadEditable({ decorateMain, loadBlocks });
+// Exports win; da-universal sets `daQuickEditCompat` from scripts.js that keeps them private.
+export function getReloadPipeline({ utils, compat }) {
+  const exported = getReloadEditable(utils);
+  if (exported) return { reloadEditable: exported };
+  if (asFunction(utils.loadPage)) return { loadPage: utils.loadPage };
+  const reloadEditable = getReloadEditable({
+    decorateMain: compat?.decorateMain,
+    loadSections: utils.loadSections,
+    loadBlocks: asFunction(compat?.loadBlocks) ?? utils.loadBlocks,
+  });
   if (reloadEditable) return { reloadEditable };
-  return { loadPage: asFunction(loadPage) };
+  return { loadPage: asFunction(compat?.loadPage) };
 }
 
 export function createReload(reloadEditable) {
@@ -178,16 +151,9 @@ export function createReload(reloadEditable) {
   const hrefs = getUtilHrefs({ doc: document, origin: location.origin });
   const utils = await loadUtilFunctions(hrefs);
 
-  const pageReload = {
-    reloadEditable: getReloadEditable(utils),
-    loadPage: asFunction(utils.loadPage),
-  };
-  const { reloadEditable, loadPage, reloading } = pageReload.reloadEditable || pageReload.loadPage
-    ? pageReload
-    : await resolveCompat({
-      doc: document, scriptsHref: hrefs.scriptsHref, reload: () => location.reload(),
-    });
-  if (reloading) return;
+  const { reloadEditable, loadPage } = getReloadPipeline({
+    utils, compat: globalThis.daQuickEditCompat,
+  });
 
   if (reloadEditable) {
     loadQuickEdit(payload, createReload(reloadEditable), {
