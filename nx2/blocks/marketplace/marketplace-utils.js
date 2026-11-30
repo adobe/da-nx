@@ -24,9 +24,12 @@ export function normalizeItem({ row, origin }) {
   const description = (row.Description ?? '').trim();
   const category = (row.Category ?? '').trim();
   const iconHref = toSafeHref({ value: row.Logo, origin });
+  const imageHref = toSafeHref({ value: row.Image, origin });
+  const status = (row.Status ?? '').trim();
+  const date = (row.Date ?? '').trim();
 
   return {
-    title, description, docHref, tryHref, category, iconHref,
+    title, description, docHref, tryHref, category, iconHref, imageHref, status, date,
   };
 }
 

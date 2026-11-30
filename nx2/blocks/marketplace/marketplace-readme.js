@@ -3,6 +3,7 @@ import { sanitizeLinks } from '../chat/utils/links.js';
 
 const RAW_ORIGIN = 'https://raw.githubusercontent.com';
 const HTML_ORIGIN = 'https://github.com';
+const API_ORIGIN = 'https://api.github.com';
 const README = 'README.md';
 const ERROR = 'Could not load README.';
 
@@ -22,6 +23,21 @@ function getReadmePath([kind, ...rest]) {
   return undefined;
 }
 
+// Latest commit touching the extension:
+// its folder for `tree`, the file for `blob`, the whole repo otherwise.
+function getCommitsHref({
+  owner, repo, kind, path,
+}) {
+  const params = new URLSearchParams({ per_page: '1' });
+  if (kind) {
+    const [ref, ...rest] = path.split('/');
+    if (kind === 'tree') rest.pop();
+    params.set('sha', ref);
+    if (rest.length) params.set('path', rest.join('/'));
+  }
+  return `${API_ORIGIN}/repos/${owner}/${repo}/commits?${params}`;
+}
+
 export function getReadmeSource(docHref) {
   const url = toUrl(docHref);
   if (url?.protocol !== 'https:' || url.hostname !== 'github.com') return undefined;
@@ -38,6 +54,8 @@ export function getReadmeSource(docHref) {
     rawHref: `${RAW_ORIGIN}/${owner}/${repo}/${path}`,
     rawBase: `${RAW_ORIGIN}/${owner}/${repo}/${dir}`,
     htmlBase: `${HTML_ORIGIN}/${owner}/${repo}/blob/${ref}/${dirPath.join('/')}`,
+    owner,
+    commitsHref: getCommitsHref({ owner, repo, kind: segments[0], path }),
   };
 }
 
@@ -49,6 +67,30 @@ export async function fetchReadme({ rawHref }) {
   } catch {
     return { error: ERROR };
   }
+}
+
+const COMMIT_ERROR = 'Could not load last commit.';
+
+// Unauthenticated GitHub API (60 requests/hour/IP); callers fall back when it fails.
+export async function fetchLastCommitDate({ commitsHref }) {
+  try {
+    const resp = await fetch(commitsHref);
+    if (!resp.ok) return { error: COMMIT_ERROR, status: resp.status };
+    const [latest] = await resp.json();
+    const date = latest?.commit?.committer?.date;
+    return date ? { date } : { error: COMMIT_ERROR };
+  } catch {
+    return { error: COMMIT_ERROR };
+  }
+}
+
+const DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+export function formatDate(value) {
+  const time = Date.parse(value ?? '');
+  return Number.isNaN(time) ? undefined : DATE_FORMAT.format(time);
 }
 
 const resolve = ({ value, base }) => toUrl(value ?? '', base)?.href;
