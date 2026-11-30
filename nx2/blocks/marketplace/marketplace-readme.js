@@ -7,7 +7,8 @@ const API_ORIGIN = 'https://api.github.com';
 const README = 'README.md';
 const ERROR = 'Could not load README.';
 
-function toUrl(value, base) {
+// `new URL()` that returns undefined instead of throwing.
+export function toUrl(value, base) {
   try {
     return new URL(value, base);
   } catch {

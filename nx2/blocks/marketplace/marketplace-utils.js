@@ -1,18 +1,14 @@
 import { getFirstSheet } from '../../utils/utils.js';
-import { getReadmeSource } from './marketplace-readme.js';
+import { getReadmeSource, toUrl } from './marketplace-readme.js';
 
 export const MARKETPLACE_PATH = '/marketplace.json';
 
+const SAFE_PROTOCOLS = ['http:', 'https:'];
+
 function toSafeHref({ value, origin }) {
   const trimmed = (value ?? '').trim();
-  if (!trimmed) return undefined;
-  try {
-    const url = new URL(trimmed, origin);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
-  } catch {
-    // fall through to undefined
-  }
-  return undefined;
+  const url = trimmed ? toUrl(trimmed, origin) : undefined;
+  return SAFE_PROTOCOLS.includes(url?.protocol) ? url.href : undefined;
 }
 
 export function normalizeItem({ row, origin }) {
