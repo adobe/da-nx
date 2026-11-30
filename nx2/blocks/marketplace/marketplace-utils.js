@@ -1,4 +1,5 @@
 import { getFirstSheet } from '../../utils/utils.js';
+import { getReadmeSource } from './marketplace-readme.js';
 
 export const MARKETPLACE_PATH = '/marketplace.json';
 
@@ -56,10 +57,29 @@ export function getVisibleItems({ items, filter, query }) {
   return searchItems({ items: filterByCategory({ items, filter }), query });
 }
 
+// GitHub READMEs render on a details page below the list page:
+// `/marketplace` -> `/marketplace/details#<docHref>`.
+export function getDetailsHref({ docHref, listPath = '' }) {
+  if (!getReadmeSource(docHref)) return undefined;
+  return `${listPath.replace(/\/$/, '')}/details#${docHref}`;
+}
+
+function getDetailsAction({ docHref, listPath }) {
+  if (!docHref) return undefined;
+  const detailsHref = getDetailsHref({ docHref, listPath });
+  return {
+    id: 'details', label: 'View details', href: detailsHref ?? docHref, external: !detailsHref,
+  };
+}
+
 // List rows: View details last (rightmost). Grid cards: View details first.
-export function getActions({ docHref, tryHref, view = 'list' }) {
-  const details = docHref && { id: 'details', label: 'View details', href: docHref };
-  const tryOut = tryHref && { id: 'try', label: 'Try out', href: tryHref };
+export function getActions({
+  docHref, tryHref, view = 'list', listPath,
+}) {
+  const details = getDetailsAction({ docHref, listPath });
+  const tryOut = tryHref && {
+    id: 'try', label: 'Try out', href: tryHref, external: true,
+  };
   const ordered = view === 'grid' ? [details, tryOut] : [tryOut, details];
   return ordered.filter(Boolean);
 }

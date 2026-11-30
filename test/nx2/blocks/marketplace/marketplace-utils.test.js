@@ -7,6 +7,7 @@ import {
   filterByCategory,
   getCategoryFilters,
   getActions,
+  getDetailsHref,
   searchItems,
   getVisibleItems,
 } from '../../../../nx2/blocks/marketplace/marketplace-utils.js';
@@ -115,9 +116,24 @@ describe('getActions', () => {
   it('returns try out first and view details last, so view details sits on the right', () => {
     const actions = getActions({ docHref: 'https://example.com/a', tryHref: 'https://example.com/t' });
     expect(actions).to.deep.equal([
-      { id: 'try', label: 'Try out', href: 'https://example.com/t' },
-      { id: 'details', label: 'View details', href: 'https://example.com/a' },
+      { id: 'try', label: 'Try out', href: 'https://example.com/t', external: true },
+      { id: 'details', label: 'View details', href: 'https://example.com/a', external: true },
     ]);
+  });
+
+  it('points GitHub docs at the details page under the list path', () => {
+    const details = {
+      id: 'details', label: 'View details', href: '/marketplace/details#https://github.com/o/r', external: false,
+    };
+    expect(getActions({ docHref: 'https://github.com/o/r', listPath: '/marketplace' })).to.deep.equal([details]);
+    expect(getActions({ docHref: 'https://github.com/o/r', listPath: '/marketplace/' })).to.deep.equal([details]);
+  });
+
+  it('keeps non-README GitHub urls external', () => {
+    const [details] = getActions({ docHref: 'https://github.com/o/r/issues', listPath: '/marketplace' });
+    expect(details).to.deep.equal({
+      id: 'details', label: 'View details', href: 'https://github.com/o/r/issues', external: true,
+    });
   });
 
   it('puts view details first in grid view', () => {
@@ -128,6 +144,14 @@ describe('getActions', () => {
   it('omits actions without a url', () => {
     expect(getActions({ docHref: 'https://example.com/a' }).map(({ id }) => id)).to.deep.equal(['details']);
     expect(getActions({ tryHref: 'https://example.com/t' }).map(({ id }) => id)).to.deep.equal(['try']);
+  });
+});
+
+describe('getDetailsHref', () => {
+  it('builds the details href for GitHub README sources only', () => {
+    expect(getDetailsHref({ docHref: 'https://github.com/o/r', listPath: '/apps/marketplace' }))
+      .to.equal('/apps/marketplace/details#https://github.com/o/r');
+    expect(getDetailsHref({ docHref: 'https://www.aem.live/docs', listPath: '/marketplace' })).to.equal(undefined);
   });
 });
 

@@ -86,13 +86,14 @@ class NxMarketplace extends LitElement {
   _renderActions(item) {
     return html`
       <div class="item-actions">
-        ${getActions({ ...item, view: this._view }).map(({ label, href }) => html`
+        ${getActions({ ...item, view: this._view, listPath: window.location.pathname })
+    .map(({ label, href, external }) => html`
           <a
             class="item-action nx-btn-primary"
             href=${href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="${label}: ${item.title} (opens in a new tab)"
+            target=${external ? '_blank' : nothing}
+            rel=${external ? 'noopener noreferrer' : nothing}
+            aria-label="${label}: ${item.title}${external ? ' (opens in a new tab)' : ''}"
           >${label}</a>
         `)}
       </div>
