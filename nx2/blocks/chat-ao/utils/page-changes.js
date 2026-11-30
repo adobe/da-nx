@@ -3,7 +3,12 @@
 
 const SOURCE_PATH = /^\/source\/([^/]+)\/([^/]+)(\/.*)$/;
 const DA_TOOL = /(?:^|_)da_(get_source|update_source|create_source|delete_source|copy_content|move_content)$/;
-const SANDBOX_READONLY_TOOLS = new Set(['read', 'api_request']);
+const AEM_API_TOOL = /(?:^|_)(read|write)-api$/;
+const DA_SOURCE_MARKER = /@@DA_SOURCE@@([\s\S]*?)@@DA_SOURCE@@/;
+const SHELL_TOKEN = /"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g;
+const SANDBOX_READONLY_TOOLS = new Set(['read', 'grep', 'glob', 'api_request']);
+// Restore points are created by the same script call; allow for clock skew.
+const RESTORE_POINT_SKEW_MS = 5000;
 
 export const EMPTY_PAGE_STATE = Object.freeze({ pages: {}, files: {} });
 
@@ -42,8 +47,16 @@ function textOf(html) {
 
 function toCalls(events) {
   const results = new Map();
+  const children = new Map();
   events.forEach((event) => {
-    if (event.type === 'tool_result') results.set(event.tool_call_id, event);
+    if (event.type !== 'tool_result') return;
+    results.set(event.tool_call_id, event);
+    const parent = event.parent_tool_call_id;
+    if (!parent) return;
+    const child = {
+      name: event.tool_name ?? '', status: event.status, result: event.result, at: event.created_at,
+    };
+    children.set(parent, [...(children.get(parent) ?? []), child]);
   });
   return events.flatMap((event) => {
     if (event.type !== 'assistant_message') return [];
@@ -55,10 +68,88 @@ function toCalls(events) {
         args: parseJson(call.arguments ?? '{}') ?? {},
         status: resultEvent?.status,
         result: resultEvent?.result,
+        startedAt: event.created_at,
         at: resultEvent?.created_at ?? event.created_at,
+        children: children.get(call.id) ?? [],
       };
     });
   });
+}
+
+function shellTokens(command) {
+  return [...String(command).matchAll(SHELL_TOKEN)]
+    .map(([, double, single, bare]) => double?.replace(/\\(.)/g, '$1') ?? single ?? bare);
+}
+
+// Coworker's skills run `python3 …/da_source.py <read|write> --org … --repo … --path …`,
+// which calls AEM__read-api / AEM__write-api from the sandbox.
+function daSourceCommand(command) {
+  if (typeof command !== 'string' || !command.includes('da_source.py')) return undefined;
+  const tokens = shellTokens(command);
+  const start = tokens.findIndex((token) => /(?:^|\/)da_source\.py$/.test(token));
+  if (start < 0 || !tokens[start + 1]) return undefined;
+  const flags = {};
+  for (let i = start + 2; i < tokens.length && !/^(&&|\|\||;|\|)$/.test(tokens[i]); i += 1) {
+    const [, name, inline] = /^--([^=]+)(?:=(.*))?$/.exec(tokens[i]) ?? [];
+    if (name && inline !== undefined) flags[name] = inline;
+    else if (name) {
+      flags[name] = tokens[i + 1];
+      i += 1;
+    }
+  }
+  return { action: tokens[start + 1], flags };
+}
+
+// The script prints one JSON object; the sandbox may append "Exit code: N".
+function scriptOutput(result) {
+  const text = typeof result === 'string' ? result : JSON.stringify(result ?? '');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  return start >= 0 && end > start ? parseJson(text.slice(start, end + 1)) : undefined;
+}
+
+function daSourcePayload(result) {
+  const [, json] = DA_SOURCE_MARKER.exec(typeof result === 'string' ? result : '') ?? [];
+  return json ? parseJson(json) : undefined;
+}
+
+const isOkStatus = (status) => status >= 200 && status < 300;
+
+function daSourceReadBody(children) {
+  return children
+    .filter((child) => child.status === 'success' && AEM_API_TOOL.exec(child.name)?.[1] === 'read')
+    .map((child) => daSourcePayload(child.result))
+    .findLast((payload) => isOkStatus(payload?.status) && typeof payload.body === 'string')?.body;
+}
+
+function daSourceOperation({ call, files }) {
+  const command = daSourceCommand(call.args.command);
+  if (!command) return undefined;
+  const { action, flags } = command;
+  const org = flags.org ?? flags.owner;
+  const site = flags.repo ?? flags.site;
+  const path = normalizePath(flags.path);
+  const output = scriptOutput(call.result);
+  if (!org || !site || !path || output?.success !== true) return undefined;
+  const target = { org, site, path };
+  if (action === 'read') {
+    const html = daSourceReadBody(call.children);
+    return typeof html === 'string' ? {
+      kind: 'read', ...target, html, file: flags.out,
+    } : undefined;
+  }
+  if (action !== 'write' || !isOkStatus(output.status)) return undefined;
+  const { __tool_context: toolContext } = call.args; // eslint-disable-line no-underscore-dangle
+  const label = flags['snapshot-label'];
+  const restorePoint = label && isOkStatus(output.snapshot_status)
+    ? { label, from: call.startedAt, to: call.at } : undefined;
+  return {
+    kind: 'write',
+    created: output.status === 201 || toolContext?.op_type === 'create',
+    ...target,
+    html: flags.file ? files[flags.file] : undefined,
+    ...(restorePoint && { restorePoint }),
+  };
 }
 
 function apiResponse(result) {
@@ -86,6 +177,8 @@ function sandboxContent({ files, args }) {
 function toOperation({ call, files }) {
   if (call.status !== 'success') return undefined;
   const { args } = call;
+
+  if (typeof args.command === 'string') return daSourceOperation({ call, files });
 
   if (call.name === 'api_request' && args.service === 'da-api') {
     const match = SOURCE_PATH.exec(args.path ?? '');
@@ -133,15 +226,41 @@ function toOperation({ call, files }) {
   };
 }
 
-function trackSandbox({ call, files }) {
-  if (call.status !== 'success' || typeof call.args.path !== 'string') return files;
-  if (call.name === 'write' && typeof call.args.content === 'string') {
-    return { ...files, [call.args.path]: call.args.content };
-  }
-  if (SANDBOX_READONLY_TOOLS.has(call.name) || !(call.args.path in files)) return files;
-  // Any other tool touching a staged file (e.g. an edit) makes its content unknown.
-  const { [call.args.path]: _, ...rest } = files;
+function dropFile(files, path) {
+  const { [path]: _, ...rest } = files;
   return rest;
+}
+
+function applyEdit({ content, args }) {
+  const { old_string: from, new_string: to, replace_all: all } = args;
+  if (typeof from !== 'string' || typeof to !== 'string' || !from || !content.includes(from)) {
+    return undefined;
+  }
+  return all ? content.replaceAll(from, () => to) : content.replace(from, () => to);
+}
+
+function trackShell({ command, files, op }) {
+  const daSource = daSourceCommand(command);
+  if (op?.kind === 'read' && op.file) return { ...files, [op.file]: op.html };
+  if (daSource) {
+    const { out } = daSource.flags;
+    return daSource.action === 'read' && out in files ? dropFile(files, out) : files;
+  }
+  // Any other command that mentions a staged file may have changed it.
+  return Object.keys(files).filter((path) => command.includes(path)).reduce(dropFile, files);
+}
+
+function trackSandbox({ call, files, op }) {
+  if (call.status !== 'success') return files;
+  const { args } = call;
+  if (typeof args.command === 'string') return trackShell({ command: args.command, files, op });
+  if (typeof args.path !== 'string') return files;
+  if (call.name === 'write' && typeof args.content === 'string') {
+    return { ...files, [args.path]: args.content };
+  }
+  if (SANDBOX_READONLY_TOOLS.has(call.name) || !(args.path in files)) return files;
+  const edited = call.name === 'edit' ? applyEdit({ content: files[args.path], args }) : undefined;
+  return edited === undefined ? dropFile(files, args.path) : { ...files, [args.path]: edited };
 }
 
 function beforeFrom(observation) {
@@ -181,6 +300,7 @@ function applyOperation({
       op: isCreate ? 'create' : 'update',
       before: isCreate || deleted ? EMPTY_BEFORE : beforeFrom(observation),
       after: { html: op.html ?? null },
+      ...(op.restorePoint && !isCreate && { restorePoint: op.restorePoint }),
     };
     const pages = {
       ...state.pages,
@@ -232,8 +352,8 @@ function applyOperation({
 // successful page changes plus ids of earlier changes a later read contradicts.
 export function collectTurnChanges({ state = EMPTY_PAGE_STATE, turnId, events = [] }) {
   return toCalls(events).reduce((acc, call) => {
-    const files = trackSandbox({ call, files: acc.state.files });
     const op = toOperation({ call, files: acc.state.files });
+    const files = trackSandbox({ call, files: acc.state.files, op });
     const withFiles = { ...acc.state, files };
     if (!op) return { ...acc, state: withFiles };
     const { state: next, change, modified } = applyOperation({
@@ -248,11 +368,21 @@ export function collectTurnChanges({ state = EMPTY_PAGE_STATE, turnId, events = 
 }
 
 export function isPageTool(name) {
-  return name === 'api_request' || DA_TOOL.test(name ?? '');
+  return name === 'api_request' || DA_TOOL.test(name ?? '') || AEM_API_TOOL.test(name ?? '');
+}
+
+// Live tool calls carry `arguments` as an object or a JSON string. A shell call
+// whose arguments are not known yet is a candidate, as it may run da_source.py.
+export function isPageCall({ name, args } = {}) {
+  if (isPageTool(name)) return true;
+  if (args === undefined || args === null) return name === 'bash';
+  const command = typeof args === 'string' ? args : args.command;
+  return typeof command === 'string' && command.includes('da_source.py');
 }
 
 export function hasPageActivity(events = []) {
-  return toCalls(events).some((call) => isPageTool(call.name));
+  return toCalls(events).some((call) => isPageCall({ name: call.name, args: call.args })
+    || call.children.some((child) => isPageTool(child.name)));
 }
 
 // Marks earlier changes that a later read contradicted (e.g. a collab session
@@ -354,29 +484,59 @@ export function pickApproximateVersion({ entries = [], change }) {
     .sort((a, b) => b.at - a.at)[0];
 }
 
-// Lazily resolves a missing "before" from da-admin versions. Never throws.
-export async function resolveApproximateBefore({ change, api }) {
-  if (change.before?.source !== 'none') return change.before;
+// The restore point da_source.py saved during the write call, newest first.
+export function pickRestorePoint({ entries = [], change }) {
+  const { label, from, to } = change.restorePoint ?? {};
+  const start = Date.parse(from) - RESTORE_POINT_SKEW_MS;
+  const end = Date.parse(to) + RESTORE_POINT_SKEW_MS;
+  if (!label || !Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  return entries
+    .filter((entry) => (entry.label ?? entry.comment) === label)
+    .map((entry) => ({
+      entry,
+      at: versionTime(entry),
+      versionId: versionId({ entry, org: change.org, site: change.site }),
+    }))
+    .filter(({ at, versionId: id }) => id && at >= start && at <= end)
+    .sort((a, b) => b.at - a.at)[0];
+}
+
+async function listVersions({ change, api }) {
+  const { org, site, path } = change;
+  const resp = await api.versions.list({ org, site, path });
+  if (!resp.ok) return [];
+  const entries = await resp.json();
+  return Array.isArray(entries) ? entries : [];
+}
+
+async function versionBefore({ change, api, picked }) {
+  const { org, site, path } = change;
+  const resp = await api.versions.get({
+    org, site, path, versionId: picked.versionId,
+  });
+  if (!resp.ok) return undefined;
+  return {
+    html: await resp.text(),
+    at: new Date(picked.at).toISOString(),
+    versionId: picked.versionId,
+  };
+}
+
+// Lazily resolves the "before" from da-admin versions: the write's own restore
+// point (exact) wins, then the newest older version (approximate). Never throws.
+export async function resolveBefore({ change, api }) {
+  const known = change.before ?? { html: null, source: 'none' };
+  if (!change.restorePoint && known.source !== 'none') return known;
   try {
-    const { org, site, path } = change;
-    const listResp = await api.versions.list({ org, site, path });
-    if (!listResp.ok) return { html: null, source: 'none' };
-    const entries = await listResp.json();
-    const list = Array.isArray(entries) ? entries : [];
-    const picked = pickApproximateVersion({ entries: list, change });
-    if (!picked) return { html: null, source: 'none' };
-    const resp = await api.versions.get({
-      org, site, path, versionId: picked.versionId,
-    });
-    if (!resp.ok) return { html: null, source: 'none' };
-    return {
-      html: await resp.text(),
-      source: 'version',
-      at: new Date(picked.at).toISOString(),
-      versionId: picked.versionId,
-      approximate: true,
-    };
+    const entries = await listVersions({ change, api });
+    const restorePoint = change.restorePoint && pickRestorePoint({ entries, change });
+    const exact = restorePoint && await versionBefore({ change, api, picked: restorePoint });
+    if (exact) return { ...exact, source: 'restore-point', label: change.restorePoint.label };
+    if (known.source !== 'none') return known;
+    const picked = pickApproximateVersion({ entries, change });
+    const approximate = picked && await versionBefore({ change, api, picked });
+    return approximate ? { ...approximate, source: 'version', approximate: true } : known;
   } catch {
-    return { html: null, source: 'none' };
+    return known;
   }
 }

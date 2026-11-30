@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../utils/utils.js';
 import {
-  PAGE_OP_LABELS, displayPath, editHref, resolveApproximateBefore,
+  PAGE_OP_LABELS, displayPath, editHref, resolveBefore,
 } from '../utils/page-changes.js';
 import { renderDiff, renderReview } from './diff.js';
 import '../../shared/dialog/dialog.js';
@@ -58,10 +58,11 @@ class NxPageChanges extends LitElement {
   }
 
   async _resolveBefore(change) {
-    if (change.before?.source !== 'none' || this._resolved?.[change.id]) return;
+    if (this._resolved?.[change.id]) return;
+    if (!change.restorePoint && change.before?.source !== 'none') return;
     this._resolved = { ...this._resolved, [change.id]: { html: null, source: 'pending' } };
     const api = await import('../../../utils/api.js');
-    const before = await resolveApproximateBefore({ change, api });
+    const before = await resolveBefore({ change, api });
     this._resolved = { ...this._resolved, [change.id]: before };
   }
 
@@ -94,6 +95,11 @@ class NxPageChanges extends LitElement {
 
   _renderNotice(change, before) {
     if (before.source === 'pending') return html`<p class="page-diff-notice">Looking for an earlier version…</p>`;
+    if (before.source === 'restore-point') {
+      return html`<p class="page-diff-notice">
+        Compared with the restore point Coworker saved right before this change (${formatTime(before.at)}).
+      </p>`;
+    }
     if (before.approximate) {
       return html`<p class="page-diff-notice">
         Approximate: compared with the version saved ${formatTime(before.at)}.

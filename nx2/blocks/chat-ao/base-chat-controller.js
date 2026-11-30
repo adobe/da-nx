@@ -22,7 +22,7 @@ import {
   toUiArtifact, fetchTurnEvents, extractToolCalls,
 } from './utils/episodes.js';
 import { fetchSkills, loadCachedSkills } from './utils/skills.js';
-import { isPageTool, hasPageActivity, withTurnPageChanges } from './utils/page-changes.js';
+import { isPageCall, hasPageActivity, withTurnPageChanges } from './utils/page-changes.js';
 import { buildSelectionContext, buildAttachmentsMeta } from '../chat/utils/chat-helpers.js';
 
 // Maps each server event to the chat-controller method that handles it —
@@ -425,8 +425,8 @@ export default class BaseChatController {
   async _collectPageChanges(turnId) {
     if (!turnId || !this._tracksPageChanges()) return;
     const lastUser = this._messages.findLastIndex((m) => m.role === 'user');
-    const touched = this._messages.slice(lastUser + 1)
-      .some((m) => isPageTool(m.toolCall?.toolName));
+    const touched = this._messages.slice(lastUser + 1).some(({ toolCall }) => toolCall
+      && isPageCall({ name: toolCall.toolName, args: toolCall.arguments }));
     if (!touched) return;
     const episodeId = this._episodeId;
     const index = this._messages.length;

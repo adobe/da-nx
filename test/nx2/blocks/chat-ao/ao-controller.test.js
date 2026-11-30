@@ -1952,4 +1952,29 @@ describe('ao-controller page changes', () => {
     expect(fetched).to.equal(1);
     expect(controller._messages.some((m) => m.pageChanges)).to.equal(false);
   });
+
+  it('collects turns where a shell command ran da_source.py', async () => {
+    const { controller } = makeController();
+    let fetched = 0;
+    controller._fetchTurnEvents = async () => {
+      fetched += 1;
+      return writeEvents;
+    };
+    const shellTurn = (command) => [
+      { role: 'user', content: 'Update the page' },
+      {
+        role: 'assistant',
+        toolCall: {
+          toolCallId: 'b1', toolName: 'bash', status: 'success', arguments: { command },
+        },
+      },
+    ];
+
+    controller._messages = shellTurn('ls -la');
+    await controller._collectPageChanges('t1');
+    controller._messages = shellTurn('python3 da_source.py write --org o --repo s --path a.html');
+    await controller._collectPageChanges('t2');
+
+    expect(fetched).to.equal(1);
+  });
 });
