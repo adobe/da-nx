@@ -1,4 +1,5 @@
 import { aoContext } from './uploads.js';
+import { withTurnPageChanges } from './page-changes.js';
 
 // AO owns episode history durably — nothing to persist client-side.
 export async function fetchEpisodes(limit) {
@@ -98,6 +99,12 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
         });
       });
     });
+    // See docs/chat-ao-page-changes.md.
+    if (turn?.id) {
+      messages.splice(0, messages.length, ...withTurnPageChanges({
+        messages, turnId: turn.id, events,
+      }));
+    }
   });
   return messages;
 }

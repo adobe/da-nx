@@ -274,7 +274,7 @@
     flex-direction: column;
     gap: var(--s2-spacing-75);
 
-    &:has(nx-question-card), &:has(.permission-card), &:has(.tool-call-card), &:has(.tool-call-detail), &:has(.question-response-card) {
+    &:has(nx-question-card), &:has(.permission-card), &:has(.tool-call-card), &:has(.tool-call-detail), &:has(.question-response-card), &:has(.page-changes-card) {
       padding-top: 0;
       padding-bottom: 0;
     }
@@ -437,6 +437,77 @@
     padding-left: var(--s2-spacing-200);
     margin-top: var(--s2-spacing-75);
   }
+}
+
+.page-changes-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-100);
+  padding: var(--s2-spacing-200);
+  border: 1px solid var(--s2-gray-100);
+  border-radius: var(--s2-corner-radius-700);
+}
+
+.page-changes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2-spacing-100);
+}
+
+.page-changes-title {
+  font-weight: var(--s2-component-m-bold-font-weight);
+  color: var(--s2-gray-800);
+}
+
+.page-changes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-75);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-change {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-100);
+  min-width: 0;
+  font-size: var(--s2-component-s-regular-font-size);
+}
+
+.page-change-op {
+  flex-shrink: 0;
+  padding: 0 var(--s2-spacing-75);
+  border-radius: var(--s2-corner-radius-100);
+  font-size: var(--s2-component-xs-medium-font-size);
+  font-weight: var(--s2-component-s-medium-font-weight);
+  line-height: 18px;
+  background: var(--s2-blue-200);
+  color: var(--s2-blue-1000);
+}
+
+.page-change-op-create, .page-change-op-copy {
+  background: var(--s2-green-200);
+  color: var(--s2-green-1000);
+}
+
+.page-change-op-delete {
+  background: var(--s2-red-200);
+  color: var(--s2-red-1000);
+}
+
+.page-change-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--s2-gray-800);
+}
+
+a.page-change-path {
+  color: var(--s2-blue-900);
 }
 
 .question-response-card {

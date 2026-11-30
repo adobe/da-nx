@@ -47,6 +47,8 @@ export default class CoworkerChatController extends BaseChatController {
 
   _catalogUrl() { return AO_COMPONENT_CATALOG_URL; }
 
+  _tracksPageChanges() { return true; }
+
   // Coworker warm also hits the REST warm endpoint before attaching (AO caches
   // the rehydrated session); Base.warmSession covers the attach-only case.
   async warmSession() {

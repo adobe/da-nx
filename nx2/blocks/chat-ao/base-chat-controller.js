@@ -22,6 +22,7 @@ import {
   toUiArtifact, fetchTurnEvents, extractToolCalls,
 } from './utils/episodes.js';
 import { fetchSkills, loadCachedSkills } from './utils/skills.js';
+import { isPageTool, hasPageActivity, withTurnPageChanges } from './utils/page-changes.js';
 import { buildSelectionContext, buildAttachmentsMeta } from '../chat/utils/chat-helpers.js';
 
 // Maps each server event to the chat-controller method that handles it —
@@ -107,6 +108,11 @@ export default class BaseChatController {
   }
 
   _fetchTurnEvents(turnId) { return fetchTurnEvents(turnId); }
+
+  // Page-change review needs the AO turn-events REST API; opt-in per harness.
+  _tracksPageChanges() { return false; }
+
+  _pageChangesRetryMs() { return 1500; }
 
   // See docs/chat-ao-component.md#tool-call-activity for why this is by id, not index.
   _patchToolCall(toolCallId, patch) {
@@ -412,6 +418,28 @@ export default class BaseChatController {
       turnId: evt.turn_id ?? evt.data?.turn_id,
       status: evt.type === AO_EVENT.TURN_ABORTED ? 'aborted' : 'completed',
     });
+    this._collectPageChanges(evt.turn_id ?? evt.data?.turn_id);
+  }
+
+  // See docs/chat-ao-page-changes.md#live-turns.
+  async _collectPageChanges(turnId) {
+    if (!turnId || !this._tracksPageChanges()) return;
+    const lastUser = this._messages.findLastIndex((m) => m.role === 'user');
+    const touched = this._messages.slice(lastUser + 1)
+      .some((m) => isPageTool(m.toolCall?.toolName));
+    if (!touched) return;
+    const episodeId = this._episodeId;
+    const index = this._messages.length;
+    let events = await this._fetchTurnEvents(turnId);
+    if (!hasPageActivity(events)) {
+      await new Promise((resolve) => { setTimeout(resolve, this._pageChangesRetryMs()); });
+      events = await this._fetchTurnEvents(turnId);
+    }
+    if (this._destroyed || this._episodeId !== episodeId) return;
+    this._messages = withTurnPageChanges({
+      messages: this._messages, turnId, events, index,
+    });
+    this._update();
   }
 
   // See docs/chat-ao-component.md#episode-switching for why this upserts, not just patches.

@@ -651,6 +651,12 @@ that deep-compares the object (this file's own tests included).
 every `messages` change — without it, expanding a tool-call row while
 scrolled up in history yanked the view back to the bottom.
 
+### Page changes
+
+Coworker turns that write DA pages end with a "N pages changed" card and a
+"Review changes" dialog with per-page diffs, derived from the same turn
+events. See [`chat-ao-page-changes.md`](./chat-ao-page-changes.md).
+
 ## Stop / interrupt
 
 `stop()` (`base-chat-controller.js`) sends `INTERRUPT` over an already-open socket

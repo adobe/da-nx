@@ -1877,3 +1877,79 @@ describe('ao-controller socket coalescing', () => {
     expect(connectCalls).to.equal(2);
   });
 });
+
+describe('ao-controller page changes', () => {
+  const SOURCE = '/source/o/s';
+  const writeEvents = [
+    { type: 'assistant_message', tool_calls: [{ id: 'w1', name: 'write', arguments: JSON.stringify({ path: '/tmp/a.html', content: '<main><div><p>New</p></div></main>' }) }] },
+    { type: 'tool_result', tool_call_id: 'w1', status: 'success', result: 'Wrote file: a.html' },
+    {
+      type: 'assistant_message',
+      created_at: '2026-11-30T13:28:00Z',
+      tool_calls: [{
+        id: 'p1',
+        name: 'api_request',
+        arguments: JSON.stringify({
+          service: 'da-api', path: `${SOURCE}/a.html`, method: 'POST', files: JSON.stringify([{ field: 'data', path: '/tmp/a.html' }]),
+        }),
+      }],
+    },
+    {
+      type: 'tool_result', tool_call_id: 'p1', status: 'success', result: JSON.stringify({ status_code: 201, body: {} }),
+    },
+  ];
+
+  function makeTurn(controller) {
+    controller._messages = [
+      { role: 'user', content: 'Create a page' },
+      { role: 'assistant', toolCall: { toolCallId: 'p1', toolName: 'api_request', status: 'success' } },
+      { role: 'assistant', content: 'Created it.' },
+    ];
+  }
+
+  it('appends the turn\'s page changes once the turn completes', async () => {
+    const { controller, updates } = makeController();
+    makeTurn(controller);
+    controller._fetchTurnEvents = async () => writeEvents;
+
+    await controller._collectPageChanges('t1');
+
+    const [entry] = controller._messages.filter((m) => m.pageChanges);
+    expect(controller._messages.at(-1)).to.equal(entry);
+    expect(entry.pageChanges.changes.map(({ op, path }) => ({ op, path })))
+      .to.deep.equal([{ op: 'create', path: '/a.html' }]);
+    expect(updates.at(-1).messages).to.equal(controller._messages);
+  });
+
+  it('retries once while the turn events are not persisted yet', async () => {
+    const { controller } = makeController();
+    makeTurn(controller);
+    controller._pageChangesRetryMs = () => 0;
+    const responses = [[], writeEvents];
+    controller._fetchTurnEvents = async () => responses.shift();
+
+    await controller._collectPageChanges('t1');
+
+    expect(responses).to.have.length(0);
+    expect(controller._messages.some((m) => m.pageChanges)).to.equal(true);
+  });
+
+  it('skips turns without page tools and discards results after an episode switch', async () => {
+    const { controller } = makeController();
+    let fetched = 0;
+    controller._fetchTurnEvents = async () => {
+      fetched += 1;
+      controller._episodeId = 'other';
+      return writeEvents;
+    };
+    controller._messages = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }];
+
+    await controller._collectPageChanges('t1');
+    expect(fetched).to.equal(0);
+
+    makeTurn(controller);
+    await controller._collectPageChanges('t1');
+    expect(fetched).to.equal(1);
+    expect(controller._messages.some((m) => m.pageChanges)).to.equal(false);
+  });
+});

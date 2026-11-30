@@ -328,3 +328,45 @@ describe('renderPermissionCard keydown', () => {
     expect(decisions).to.deep.equal([]);
   });
 });
+
+describe('chat-ao page changes card', () => {
+  const pageChanges = {
+    turnId: 't1',
+    changes: [
+      {
+        org: 'o', site: 's', path: '/a.html', op: 'create',
+      },
+      {
+        org: 'o', site: 's', path: '/a.html', op: 'update', modifiedLater: true,
+      },
+      {
+        org: 'o', site: 's', path: '/b.json', op: 'delete',
+      },
+    ],
+  };
+
+  it('lists each changed page once and opens the review for its turn', () => {
+    const reviewed = [];
+    const host = document.createElement('div');
+    render(renderAoMessages({
+      messages: [{ role: 'user', content: 'Edit' }, { role: 'assistant', content: 'Done.' }, { role: 'assistant', pageChanges }],
+      onReviewChanges: (turnId) => reviewed.push(turnId),
+    }), host);
+
+    expect(host.querySelector('.page-changes-title').textContent).to.equal('2 pages changed');
+    const rows = [...host.querySelectorAll('.page-change')].map((row) => row.textContent.replace(/\s+/g, ' ').trim());
+    expect(rows[0]).to.contain('Created').and.contain('/a');
+    expect(rows[1]).to.contain('Deleted').and.contain('/b.json');
+    expect(host.querySelector('.page-change a').getAttribute('href')).to.equal('/edit#/o/s/a');
+    expect(host.querySelectorAll('.page-change a')).to.have.length(1);
+    host.querySelector('.page-changes-card button').click();
+    expect(reviewed).to.deep.equal(['t1']);
+    expect(host.querySelectorAll('.message-action-copy')).to.have.length(1);
+  });
+
+  it('renders nothing for a turn without page changes', () => {
+    const host = document.createElement('div');
+    render(renderAoMessages({ messages: [{ role: 'assistant', pageChanges: { turnId: 't1', changes: [] } }] }), host);
+    expect(host.querySelector('.message')).to.equal(null);
+  });
+});
