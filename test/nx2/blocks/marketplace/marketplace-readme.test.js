@@ -4,6 +4,7 @@ import {
   resolveReadmeUrls,
   fetchReadme,
   renderReadme,
+  preloadReadmeRenderer,
 } from '../../../../nx2/blocks/marketplace/marketplace-readme.js';
 
 const TRELLO = {
@@ -112,16 +113,41 @@ describe('fetchReadme', () => {
 
 describe('renderReadme', () => {
   it('renders markdown as safe DOM', async () => {
-    const text = '# Hi\n\n[x](javascript:alert(1)) [rel](docs/a.md)\n\n<b>raw</b>\n\n| a | b |\n|---|---|\n| 1 | 2 |';
+    const text = '## Hi\n\n[x](javascript:alert(1)) [rel](docs/a.md)\n\n<b>raw</b>\n\n| a | b |\n|---|---|\n| 1 | 2 |';
     const fragment = await renderReadme({ text, ...TRELLO });
     const div = document.createElement('div');
     div.append(fragment);
-    expect(div.querySelector('h1').textContent).to.equal('Hi');
+    expect(div.querySelector('h2').textContent).to.equal('Hi');
     const [bad, rel] = div.querySelectorAll('a');
     expect(bad.getAttribute('href')).to.equal('#');
     expect(bad.getAttribute('target')).to.equal('_blank');
     expect(rel.getAttribute('href')).to.equal(`${TRELLO.htmlBase}docs/a.md`);
     expect(div.querySelector('b')).to.equal(null);
     expect(div.querySelector('table')).to.not.equal(null);
+  });
+});
+
+describe('renderReadme title', () => {
+  it('drops a leading h1 because the page header already shows the title', async () => {
+    const fragment = await renderReadme({ text: '# Trello Plugin\n\nIntro\n\n# Later', ...TRELLO });
+    const div = document.createElement('div');
+    div.append(fragment);
+    expect(div.firstElementChild.tagName).to.equal('P');
+    expect([...div.querySelectorAll('h1')].map((h) => h.textContent)).to.deep.equal(['Later']);
+  });
+
+  it('keeps the first heading when it is not an h1', async () => {
+    const fragment = await renderReadme({ text: '## Setup\n\nIntro', ...TRELLO });
+    const div = document.createElement('div');
+    div.append(fragment);
+    expect(div.firstElementChild.tagName).to.equal('H2');
+  });
+});
+
+describe('preloadReadmeRenderer', () => {
+  it('loads the markdown renderer up front and shares the request', async () => {
+    const first = preloadReadmeRenderer();
+    expect(preloadReadmeRenderer()).to.equal(first);
+    expect(typeof (await first).hastToDom).to.equal('function');
   });
 });

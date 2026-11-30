@@ -2,7 +2,9 @@ import { LitElement, html, nothing } from 'da-lit';
 
 import { loadStyle } from '../../utils/utils.js';
 import { fetchMarketplace } from '../marketplace/marketplace-utils.js';
-import { getReadmeSource, fetchReadme, renderReadme } from '../marketplace/marketplace-readme.js';
+import {
+  getReadmeSource, fetchReadme, renderReadme, preloadReadmeRenderer,
+} from '../marketplace/marketplace-readme.js';
 
 const [buttonStyle, style] = await Promise.all([
   loadStyle(new URL('../../styles/buttons.css', import.meta.url).href),
@@ -48,6 +50,7 @@ class NxMarketplaceDetails extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttonStyle, style];
+    preloadReadmeRenderer().catch(() => {});
     this._onHashChange ??= () => this._load();
     window.addEventListener('hashchange', this._onHashChange);
     this._load();
