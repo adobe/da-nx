@@ -75,7 +75,8 @@ export function resolveReadmeUrls({ hast, rawBase, htmlBase }) {
   return hast;
 }
 
-const loadMdast = (() => {
+// Shares one import; call it early so the renderer downloads while the data is fetched.
+export const preloadReadmeRenderer = (() => {
   let request;
   return () => {
     request ??= import('../../deps/mdast/dist/index.js');
@@ -83,11 +84,18 @@ const loadMdast = (() => {
   };
 })();
 
+// The page header already shows the title, so a README's leading `# Title` would repeat it.
+function dropLeadingTitle(hast) {
+  const index = hast.children.findIndex((child) => child.type === 'element');
+  if (hast.children[index]?.tagName === 'h1') hast.children.splice(index, 1);
+  return hast;
+}
+
 export async function renderReadme({ text, rawBase, htmlBase }) {
   const {
     unified, remarkParse, remarkGfmNoLink, mdast2hast, hastToDom,
-  } = await loadMdast();
+  } = await preloadReadmeRenderer();
   const mdast = unified().use(remarkParse).use(remarkGfmNoLink).parse(text);
-  const hast = resolveReadmeUrls({ hast: mdast2hast(mdast), rawBase, htmlBase });
+  const hast = resolveReadmeUrls({ hast: dropLeadingTitle(mdast2hast(mdast)), rawBase, htmlBase });
   return hastToDom(sanitizeLinks(hast), { fragment: true });
 }
