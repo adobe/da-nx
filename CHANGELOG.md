@@ -1,3 +1,10 @@
+## [1.68.14](https://github.com/adobe/da-nx/compare/v1.68.13...v1.68.14) (2026-11-30)
+
+
+### Bug Fixes
+
+* **config:** load DA org config for hlx6 sites ([#1065](https://github.com/adobe/da-nx/issues/1065)) ([e576ec9](https://github.com/adobe/da-nx/commit/e576ec96c75053344f1338eef85ff06c53007d85))
+
 ## [1.68.13](https://github.com/adobe/da-nx/compare/v1.68.12...v1.68.13) (2026-11-30)
 
 
