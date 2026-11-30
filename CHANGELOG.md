@@ -1,3 +1,31 @@
+## [1.68.14](https://github.com/adobe/da-nx/compare/v1.68.13...v1.68.14) (2026-11-30)
+
+
+### Bug Fixes
+
+* **config:** load DA org config for hlx6 sites ([#1065](https://github.com/adobe/da-nx/issues/1065)) ([e576ec9](https://github.com/adobe/da-nx/commit/e576ec96c75053344f1338eef85ff06c53007d85))
+
+## [1.68.13](https://github.com/adobe/da-nx/compare/v1.68.12...v1.68.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* responsive card container ([#1081](https://github.com/adobe/da-nx/issues/1081)) ([2764467](https://github.com/adobe/da-nx/commit/27644670bf5c26bd10738ad9f360d1173c7e8f02))
+
+## [1.68.12](https://github.com/adobe/da-nx/compare/v1.68.11...v1.68.12) (2026-11-30)
+
+
+### Bug Fixes
+
+* name the evaluated page in preflight suggestion prompts ([#1040](https://github.com/adobe/da-nx/issues/1040)) ([d4e4c8f](https://github.com/adobe/da-nx/commit/d4e4c8fe371d2a2ef9f1b5b406f5b83ad949d98b))
+
+## [1.68.11](https://github.com/adobe/da-nx/compare/v1.68.10...v1.68.11) (2026-11-30)
+
+
+### Bug Fixes
+
+* **quick-edit:** support lib-franklin.js projects ([fd913ef](https://github.com/adobe/da-nx/commit/fd913efd9ef2858c65e7f211fb60c7b5d738b7c9))
+
 ## [1.68.10](https://github.com/adobe/da-nx/compare/v1.68.9...v1.68.10) (2026-11-27)
 
 
