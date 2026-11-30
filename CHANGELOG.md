@@ -1,3 +1,10 @@
+## [1.68.13](https://github.com/adobe/da-nx/compare/v1.68.12...v1.68.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* responsive card container ([#1081](https://github.com/adobe/da-nx/issues/1081)) ([2764467](https://github.com/adobe/da-nx/commit/27644670bf5c26bd10738ad9f360d1173c7e8f02))
+
 ## [1.68.12](https://github.com/adobe/da-nx/compare/v1.68.11...v1.68.12) (2026-11-30)
 
 
