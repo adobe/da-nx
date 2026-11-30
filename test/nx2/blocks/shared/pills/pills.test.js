@@ -40,6 +40,26 @@ describe('nx-pills', () => {
     expect(el.size).to.equal('m');
   });
 
+  [false, true].forEach((pinnable) => {
+    it(`supports custom and empty hover text with pinnable=${pinnable}`, async () => {
+      el = await makePills({
+        items: [
+          { id: 'default', label: 'Default label', pinnable },
+          { id: 'custom', label: 'support/group', title: 'Adobe Support <team> "admins"', pinnable },
+          { id: 'empty', label: 'rugh@adobe.com', title: '', pinnable },
+        ],
+      });
+      const labels = [...el.shadowRoot.querySelectorAll('.pill-label')];
+      expect(labels.map((label) => label.textContent)).to.deep.equal([
+        'Default label', 'support/group', 'rugh@adobe.com',
+      ]);
+      expect(labels.map((label) => label.getAttribute('title'))).to.deep.equal([
+        'Default label', 'Adobe Support <team> "admins"', '',
+      ]);
+      expect(el.shadowRoot.querySelector('team')).to.equal(null);
+    });
+  });
+
   it('uses production sizing tokens and restores compact sizing', async () => {
     el = await makePills({
       items: [

@@ -85,6 +85,7 @@ types.items = [
 {
   id: 'unique-id',       // required
   label: 'Display name', // required
+  title: 'Hover text',   // optional — defaults to label; use '' for no tooltip
   type: 'block',         // 'block' | 'text' | 'image' | 'folder' | 'file' — picks the icon
   thumbnail: 'blob:...', // optional — shown instead of the type icon
   pinnable: true,        // optional — shows a pin button instead of remove; label becomes clickable
@@ -160,7 +161,7 @@ nx-pills {
 }
 ```
 
-Each pill is capped at 200px wide (240px at `size="m"`) and its label is truncated with an ellipsis beyond that; the full label is in the pill's tooltip. Hosts showing labels that are only distinguishable in full (for example IDs or emails that share a long prefix) can change the cap:
+Each pill is capped at 200px wide (240px at `size="m"`) and its label is truncated with an ellipsis beyond that; by default the full label is in the pill's tooltip. An item's `title` overrides that tooltip without changing the displayed label; an empty string disables it. Hosts showing labels that are only distinguishable in full (for example IDs or emails that share a long prefix) can change the cap:
 
 | Custom property        | Default                     | Applies to              |
 | ---------------------- | --------------------------- | ----------------------- |

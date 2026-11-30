@@ -171,17 +171,17 @@ class NxPills extends LitElement {
 
   _renderPill(item) {
     const {
-      id, label, thumbnail, type, pinnable, highlighted,
+      id, label, title, thumbnail, type, pinnable, highlighted,
     } = item;
     const action = this._renderAction(item);
     const labelEl = pinnable
       ? html`<button
           class="pill-label pill-label-button"
           type="button"
-          title=${label}
+          title=${title ?? label}
           @click=${() => this._activate(id)}
         >${label}</button>`
-      : html`<span class="pill-label" title=${label}>${label}</span>`;
+      : html`<span class="pill-label" title=${title ?? label}>${label}</span>`;
     const showTypeIcon = type === 'image' || type === 'file' || type === 'folder' || type === 'block' || type === 'text';
     return html`
       <li class="pill ${highlighted ? 'highlighted' : ''}">
