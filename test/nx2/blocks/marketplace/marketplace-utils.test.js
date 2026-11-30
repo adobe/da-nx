@@ -30,6 +30,9 @@ describe('normalizeItem', () => {
       Owner: ' Adobe ',
       Category: ' Core ',
       Logo: 'https://example.com/t.png',
+      Image: '/media/apps-msm.png',
+      Status: ' Early Access ',
+      Date: ' 2026-10-01 ',
     };
     expect(normalizeItem({ row, origin })).to.deep.equal({
       title: 'MSM',
@@ -38,6 +41,9 @@ describe('normalizeItem', () => {
       tryHref: 'https://da.live/app/x/msm',
       category: 'Core',
       iconHref: 'https://example.com/t.png',
+      imageHref: `${origin}/media/apps-msm.png`,
+      status: 'Early Access',
+      date: '2026-10-01',
     });
   });
 

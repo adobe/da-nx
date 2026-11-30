@@ -5,12 +5,16 @@ import {
   fetchReadme,
   renderReadme,
   preloadReadmeRenderer,
+  fetchLastCommitDate,
+  formatDate,
 } from '../../../../nx2/blocks/marketplace/marketplace-readme.js';
 
 const TRELLO = {
   rawHref: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/README.md',
   rawBase: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/',
   htmlBase: 'https://github.com/markszulc/ew-ext-trello/blob/HEAD/',
+  owner: 'markszulc',
+  commitsHref: 'https://api.github.com/repos/markszulc/ew-ext-trello/commits?per_page=1',
 };
 
 describe('getReadmeSource', () => {
@@ -28,6 +32,8 @@ describe('getReadmeSource', () => {
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/',
       htmlBase: 'https://github.com/adobe-rnd/aem-apps/blob/main/tools/apps/msm/',
+      owner: 'adobe-rnd',
+      commitsHref: 'https://api.github.com/repos/adobe-rnd/aem-apps/commits?per_page=1&sha=main&path=tools%2Fapps%2Fmsm',
     });
   });
 
@@ -36,6 +42,8 @@ describe('getReadmeSource', () => {
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/',
       htmlBase: 'https://github.com/adobe-rnd/ew-extensions/blob/main/tools/block-editor/',
+      owner: 'adobe-rnd',
+      commitsHref: 'https://api.github.com/repos/adobe-rnd/ew-extensions/commits?per_page=1&sha=main&path=tools%2Fblock-editor%2FREADME.md',
     });
   });
 
@@ -149,5 +157,38 @@ describe('preloadReadmeRenderer', () => {
     const first = preloadReadmeRenderer();
     expect(preloadReadmeRenderer()).to.equal(first);
     expect(typeof (await first).hastToDom).to.equal('function');
+  });
+});
+
+describe('fetchLastCommitDate', () => {
+  let origFetch;
+  beforeEach(() => { origFetch = window.fetch; });
+  afterEach(() => { window.fetch = origFetch; });
+  const { commitsHref } = TRELLO;
+
+  it('returns the committer date of the latest commit', async () => {
+    const body = [{ commit: { committer: { date: '2026-10-28T10:00:00Z' } } }];
+    window.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
+    expect(await fetchLastCommitDate({ commitsHref })).to.deep.equal({ date: '2026-10-28T10:00:00Z' });
+  });
+
+  it('returns an error when rate limited or empty', async () => {
+    window.fetch = async () => new Response('{}', { status: 403 });
+    expect(await fetchLastCommitDate({ commitsHref })).to.deep.equal({ error: 'Could not load last commit.', status: 403 });
+    window.fetch = async () => new Response('[]', { status: 200 });
+    expect(await fetchLastCommitDate({ commitsHref })).to.deep.equal({ error: 'Could not load last commit.' });
+    window.fetch = async () => { throw new Error('offline'); };
+    expect(await fetchLastCommitDate({ commitsHref })).to.deep.equal({ error: 'Could not load last commit.' });
+  });
+});
+
+describe('formatDate', () => {
+  it('formats dates like Oct 28, 2026 without shifting the day', () => {
+    expect(formatDate('2026-10-28T23:30:00Z')).to.equal('Oct 28, 2026');
+    expect(formatDate('2026-10-01')).to.equal('Oct 1, 2026');
+  });
+
+  it('returns undefined for empty or invalid values', () => {
+    [undefined, '', 'soon'].forEach((value) => expect(formatDate(value), String(value)).to.equal(undefined));
   });
 });
