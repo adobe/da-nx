@@ -70,6 +70,10 @@ dialog {
   min-height: 0;
   display: flex;
   flex-direction: column;
+
+  /* Room for focus rings, which overflow: auto would clip. */
+  margin: calc(-1 * var(--s2-spacing-100));
+  padding: var(--s2-spacing-100);
   overflow: auto;
   font-size: var(--s2-component-m-medium-font-size, 14px);
   line-height: var(--s2-component-m-medium-line-height, 1.43);
