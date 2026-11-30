@@ -3,7 +3,12 @@ import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../utils/utils.js';
 import { fetchMarketplace } from '../marketplace/marketplace-utils.js';
 import {
-  getReadmeSource, fetchReadme, renderReadme, preloadReadmeRenderer,
+  getReadmeSource,
+  fetchReadme,
+  renderReadme,
+  preloadReadmeRenderer,
+  fetchLastCommitDate,
+  formatDate,
 } from '../marketplace/marketplace-readme.js';
 
 const [buttonStyle, style] = await Promise.all([
@@ -11,7 +16,7 @@ const [buttonStyle, style] = await Promise.all([
   loadStyle(import.meta.url),
 ]);
 
-const NEW_TAB = '(opens in a new tab)';
+const README_ERROR = 'Could not load the README.';
 
 const normalizeHref = (value) => {
   try {
@@ -40,10 +45,17 @@ export function findItemByHash({ items = [], hash }) {
 // `/marketplace/details` -> `/marketplace`
 const getParentPath = (pathname) => pathname.replace(/\/[^/]*\/?$/, '') || '/';
 
+const CHEVRON = html`<svg class="back-icon" viewBox="0 0 20 20" aria-hidden="true">
+  <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5"
+    stroke-linecap="round" stroke-linejoin="round" />
+</svg>`;
+
 class NxMarketplaceDetails extends LitElement {
   static properties = {
     _item: { state: true },
     _readme: { state: true },
+    _updated: { state: true },
+    _heroFailed: { state: true },
     _error: { state: true },
   };
 
@@ -66,8 +78,9 @@ class NxMarketplaceDetails extends LitElement {
     const isStale = () => hash !== window.location.hash;
     this._item = undefined;
     this._readme = undefined;
+    this._updated = undefined;
+    this._heroFailed = false;
     this._error = undefined;
-    this._iconFailed = false;
 
     const result = await fetchMarketplace({ origin: window.location.origin });
     if (isStale()) return;
@@ -81,70 +94,90 @@ class NxMarketplaceDetails extends LitElement {
     if (!item) return;
 
     const source = getReadmeSource(item.docHref);
+    this._loadUpdated({ item, source, isStale });
+    await this._loadReadme({ source, isStale });
+  }
+
+  async _loadUpdated({ item, source, isStale }) {
+    const { date } = await fetchLastCommitDate(source);
+    if (isStale()) return;
+    this._updated = formatDate(date) ?? formatDate(item.date) ?? null;
+  }
+
+  async _loadReadme({ source, isStale }) {
     const readme = await fetchReadme(source);
     if (isStale()) return;
     if (readme.error) {
-      this._error = 'Could not load the README.';
+      this._error = README_ERROR;
       return;
     }
     const fragment = await renderReadme({ text: readme.text, ...source }).catch(() => undefined);
     if (isStale()) return;
     if (!fragment) {
-      this._error = 'Could not load the README.';
+      this._error = README_ERROR;
       return;
     }
     this._readme = [...fragment.childNodes];
   }
 
-  _onIconError() {
-    this._iconFailed = true;
-    this.requestUpdate();
-  }
-
-  _renderIcon({ iconHref }) {
-    if (iconHref && !this._iconFailed) {
-      return html`<img class="item-icon" src=${iconHref} alt="" @error=${this._onIconError} />`;
-    }
-    return html`<span class="item-icon placeholder" aria-hidden="true"></span>`;
-  }
-
   _renderBack() {
-    return html`<a class="back" href=${getParentPath(window.location.pathname)}>Back to Marketplace</a>`;
+    return html`<a class="back" href=${getParentPath(window.location.pathname)}>${CHEVRON}Back</a>`;
+  }
+
+  _hasHero({ imageHref }) {
+    return Boolean(imageHref) && !this._heroFailed;
+  }
+
+  _renderHero({ imageHref }) {
+    return html`<img
+      class="hero"
+      src=${imageHref}
+      alt=""
+      @error=${() => { this._heroFailed = true; }}
+    />`;
+  }
+
+  _renderMeta(item) {
+    const rows = [
+      ['Created by', getReadmeSource(item.docHref)?.owner],
+      ['Category', item.category],
+      ['Updated', this._updated],
+    ].filter(([, value]) => value);
+    return html`
+      <dl class="meta">
+        ${rows.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}
+      </dl>
+    `;
   }
 
   _renderHeader(item) {
     return html`
-      <header class="header">
-        ${this._renderIcon(item)}
-        <div class="content">
+      <div class="header ${this._hasHero(item) ? '' : 'no-hero'}">
+        ${this._hasHero(item) ? this._renderHero(item) : nothing}
+        <div class="info">
           <h1>${item.title}</h1>
-          ${item.description ? html`<p>${item.description}</p>` : nothing}
+          ${item.status ? html`<p class="status">${item.status}</p>` : nothing}
+          ${item.description ? html`<p class="description">${item.description}</p>` : nothing}
+          <div class="actions">
+            <a
+              class="action nx-btn-primary"
+              href=${item.docHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="View ${item.title} on GitHub (opens in a new tab)"
+            >View on GitHub</a>
+          </div>
+          ${this._renderMeta(item)}
         </div>
-        <div class="header-actions">
-          ${item.tryHref ? html`<a
-            class="item-action nx-btn-primary"
-            href=${item.tryHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Try out: ${item.title} ${NEW_TAB}"
-          >Try out</a>` : nothing}
-          <a
-            class="item-action nx-btn-primary"
-            href=${item.docHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="View ${item.title} on GitHub ${NEW_TAB}"
-          >View on GitHub</a>
-        </div>
-      </header>
+      </div>
     `;
   }
 
   _renderSkeleton() {
     return html`
       <div class="header skeleton" aria-hidden="true">
-        <span class="item-icon"></span>
-        <div class="content">
+        <span class="hero"></span>
+        <div class="info">
           <span class="skeleton-bar"></span>
           <span class="skeleton-bar"></span>
         </div>
