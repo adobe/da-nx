@@ -47,8 +47,7 @@ export async function importLib({ aemHref, fallbackHref }) {
   }
 }
 
-async function loadUtilFunctions() {
-  const hrefs = getUtilHrefs({ doc: document, origin: location.origin });
+async function loadUtilFunctions(hrefs) {
   const aemPromise = importLib(hrefs);
   const scriptsPromise = import(hrefs.scriptsHref);
   return {
@@ -99,6 +98,47 @@ export function prepareDetached(el, { isSection = false } = {}) {
   return main;
 }
 
+export const COMPAT_COOKIE = 'da-quick-edit-compat';
+const COMPAT_TIMEOUT = 3000;
+
+let resolveRegistration;
+const compatRegistration = new Promise((resolve) => { resolveRegistration = resolve; });
+
+// Called by the compat snippet the server appends to scripts.js; startup stays in the initializer.
+export function registerCompatibility({ decorateMain, loadBlocks, loadPage } = {}) {
+  resolveRegistration({ decorateMain, loadBlocks, loadPage });
+}
+
+const compatValue = (scriptsHref) => encodeURIComponent(new URL(scriptsHref).pathname);
+
+export function hasCompatCookie({ cookie, scriptsHref }) {
+  const expected = `${COMPAT_COOKIE}=${compatValue(scriptsHref)}`;
+  return cookie.split(';').some((entry) => entry.trim() === expected);
+}
+
+const waitFor = (promise, timeout) => {
+  let timer;
+  const timedOut = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
+  return Promise.race([promise, timedOut]).finally(() => clearTimeout(timer));
+};
+
+// Asks the server for the compat snippet once (cookie + reload), then waits for its registration.
+export async function resolveCompat({
+  doc, scriptsHref, reload, registration = compatRegistration, timeout = COMPAT_TIMEOUT,
+}) {
+  if (!hasCompatCookie({ cookie: doc.cookie, scriptsHref })) {
+    doc.cookie = `${COMPAT_COOKIE}=${compatValue(scriptsHref)}; Path=/; Max-Age=3600; Secure; SameSite=None; Partitioned`;
+    // Without a stored cookie, reloading would loop.
+    if (!hasCompatCookie({ cookie: doc.cookie, scriptsHref })) return {};
+    reload();
+    return { reloading: true };
+  }
+  const { decorateMain, loadBlocks, loadPage } = await waitFor(registration, timeout) ?? {};
+  const reloadEditable = getReloadEditable({ decorateMain, loadBlocks });
+  if (reloadEditable) return { reloadEditable };
+  return { loadPage: asFunction(loadPage) };
+}
+
 export function createReload(reloadEditable) {
   return async (doc, { type, el } = {}) => {
     if (type) {
@@ -135,9 +175,20 @@ export function createReload(reloadEditable) {
   const payload = prepare(document.body, window.location.search);
   if (!payload) return;
 
-  const utils = await loadUtilFunctions();
+  const hrefs = getUtilHrefs({ doc: document, origin: location.origin });
+  const utils = await loadUtilFunctions(hrefs);
 
-  const reloadEditable = getReloadEditable(utils);
+  const pageReload = {
+    reloadEditable: getReloadEditable(utils),
+    loadPage: asFunction(utils.loadPage),
+  };
+  const { reloadEditable, loadPage, reloading } = pageReload.reloadEditable || pageReload.loadPage
+    ? pageReload
+    : await resolveCompat({
+      doc: document, scriptsHref: hrefs.scriptsHref, reload: () => location.reload(),
+    });
+  if (reloading) return;
+
   if (reloadEditable) {
     loadQuickEdit(payload, createReload(reloadEditable), {
       bootstrap: true, partialReload: true,
@@ -146,7 +197,6 @@ export function createReload(reloadEditable) {
   }
 
   // Without a reload pipeline, fall back to loadPage, or show edits undecorated.
-  const { loadPage } = utils;
   if (asFunction(loadPage)) {
     // eslint-disable-next-line no-console
     console.warn('[quick-edit] reloadEditable or decorateMain/loadSections (or loadBlocks) not found, falling back to loadPage with full body - including header/footer - reloading.');

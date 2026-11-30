@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import loadQuickEdit, { claimBootstrap } from '../../../../../nx/public/plugins/quick-edit/quick-edit.js';
 import {
   prepare, prepareDetached, getReloadEditable, createReload, getUtilHrefs, importLib,
+  COMPAT_COOKIE, hasCompatCookie, resolveCompat, registerCompatibility,
 } from '../../../../../nx/public/plugins/quick-edit/quick-edit-init.js';
 import { MESSAGE_TYPES } from '../../../../../nx/utils/message-types.js';
 
@@ -232,6 +233,103 @@ describe('getReloadEditable', () => {
     expect(getReloadEditable({ loadBlocks: () => {} })).to.equal(undefined);
     expect(getReloadEditable({ reloadEditable: true })).to.equal(undefined);
     expect(getReloadEditable({ loadPage: () => {} })).to.equal(undefined);
+  });
+});
+
+describe('resolveCompat', () => {
+  const scriptsHref = 'https://main--site--org.aem.page/scripts/scripts.js?v=1';
+  const compatCookie = `${COMPAT_COOKIE}=${encodeURIComponent('/scripts/scripts.js')}`;
+  const cookieDoc = (initial = [], { blocked = false } = {}) => {
+    const jar = new Map(initial.map((entry) => entry.split('=')));
+    const writes = [];
+    return {
+      writes,
+      get cookie() { return [...jar].map(([name, value]) => `${name}=${value}`).join('; '); },
+      set cookie(raw) {
+        writes.push(raw);
+        if (blocked) return;
+        const [name, value] = raw.split(';')[0].split('=');
+        jar.set(name, value);
+      },
+    };
+  };
+  const never = new Promise(() => {});
+
+  it('matches the cookie for this scripts.js pathname only', () => {
+    expect(hasCompatCookie({ cookie: `a=1; ${compatCookie}`, scriptsHref })).to.equal(true);
+    expect(hasCompatCookie({ cookie: `${COMPAT_COOKIE}=%2Fother%2Fscripts.js`, scriptsHref })).to.equal(false);
+    expect(hasCompatCookie({ cookie: '', scriptsHref })).to.equal(false);
+  });
+
+  it('sets the cookie and reloads once without waiting for registration', async () => {
+    const doc = cookieDoc(['a=1', `${COMPAT_COOKIE}=%2Fother%2Fscripts.js`]);
+    let reloads = 0;
+    const result = await resolveCompat({
+      doc, scriptsHref, reload: () => { reloads += 1; }, registration: never,
+    });
+    expect(result).to.deep.equal({ reloading: true });
+    expect(reloads).to.equal(1);
+    expect(doc.writes).to.deep.equal([
+      `${compatCookie}; Path=/; Max-Age=3600; Secure; SameSite=None; Partitioned`,
+    ]);
+  });
+
+  it('does not reload when the browser refuses the cookie', async () => {
+    let reloads = 0;
+    const result = await resolveCompat({
+      doc: cookieDoc([], { blocked: true }), scriptsHref, reload: () => { reloads += 1; },
+    });
+    expect(result).to.deep.equal({});
+    expect(reloads).to.equal(0);
+  });
+
+  it('decorates with the registered decorateMain and loadBlocks, awaiting each step', async () => {
+    const calls = [];
+    const registration = Promise.resolve({
+      decorateMain: async (main) => { await Promise.resolve(); calls.push(['decorate', main]); },
+      loadBlocks: (main) => { calls.push(['load', main]); },
+      loadPage: () => calls.push('page'),
+    });
+    const { reloadEditable, loadPage } = await resolveCompat({
+      doc: cookieDoc([compatCookie]), scriptsHref, reload: () => { throw new Error('reload'); }, registration,
+    });
+    expect(loadPage).to.equal(undefined);
+    const main = document.createElement('main');
+    await reloadEditable(main);
+    expect(calls).to.deep.equal([['decorate', main], ['load', main]]);
+  });
+
+  it('falls back to the registered loadPage when decorateMain or loadBlocks is missing', async () => {
+    const loadPage = () => {};
+    const result = await resolveCompat({
+      doc: cookieDoc([compatCookie]),
+      scriptsHref,
+      reload: () => { throw new Error('reload'); },
+      registration: Promise.resolve({ decorateMain: () => {}, loadPage }),
+    });
+    expect(result).to.deep.equal({ loadPage });
+  });
+
+  it('gives up without reloading when registration never arrives', async () => {
+    let reloads = 0;
+    const result = await resolveCompat({
+      doc: cookieDoc([compatCookie]),
+      scriptsHref,
+      reload: () => { reloads += 1; },
+      registration: never,
+      timeout: 10,
+    });
+    expect(result).to.deep.equal({ loadPage: undefined });
+    expect(reloads).to.equal(0);
+  });
+
+  it('receives the functions passed to registerCompatibility', async () => {
+    const loadPage = () => {};
+    registerCompatibility({ loadPage });
+    const result = await resolveCompat({
+      doc: cookieDoc([compatCookie]), scriptsHref, reload: () => {}, timeout: 1000,
+    });
+    expect(result).to.deep.equal({ loadPage });
   });
 });
 

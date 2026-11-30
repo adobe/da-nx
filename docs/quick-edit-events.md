@@ -113,8 +113,16 @@ awaits `decorateMain(main)`, then `loadSections(main)`, or `loadBlocks(main)` wh
 array of block promises (early-2022 boilerplate, where it lived in `scripts.js`), those are
 awaited too. `decorateMain` and one of the two loaders are required.
 If neither pipeline is available, `quick-edit-init.js` replaces the whole body and calls the page's
-`loadPage` (so header and footer re-render); without `loadPage` either, edits are shown
-undecorated in `main`.
+`loadPage` (so header and footer re-render).
+Without `loadPage` either (e.g. older `lib-franklin.js` sites that keep `decorateMain` and
+`loadPage` private in `scripts.js`), it sets the `da-quick-edit-compat` cookie (Path `/`,
+1 hour, `Secure; SameSite=None; Partitioned`) to the encoded `scripts.js` pathname and reloads
+once. For that `scripts.js`, da-universal then appends a snippet that passes the private
+functions to the exported `registerCompatibility({ decorateMain, loadBlocks, loadPage })`.
+The initializer prefers `decorateMain` plus `loadBlocks` (partial reload) and falls back to
+`loadPage`. Registration only hands over the functions; the initializer starts the editor.
+If the cookie is set but nothing registers within 3 s, or the cookie can't be stored, it
+doesn't reload again and edits are shown undecorated in `main`.
 `quick-edit-init.js` imports these functions from the same-origin `scripts.js` and `aem.js`
 (or `lib-franklin.js`) URLs in the page's head, so neither module runs twice; without those
 script tags it uses `/scripts/scripts.js` and the `aem.js` next to it, or `lib-franklin.js`
