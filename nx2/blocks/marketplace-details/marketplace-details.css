@@ -29,10 +29,10 @@
   height: 16px;
 }
 
-/* Hero + info, 720:432 as in the design; stacks on narrow containers. */
+/* Hero + info in equal columns (hero at 80% of the design's 720px); stacks on narrow containers. */
 .header {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s2-spacing-700);
   align-items: start;
   padding-block-end: var(--s2-spacing-500);
