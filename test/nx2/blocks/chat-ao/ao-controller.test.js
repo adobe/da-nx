@@ -24,7 +24,104 @@ function makeController() {
   return { controller, updates, sent };
 }
 
+describe('ao-controller live tasks', () => {
+  [false, true].forEach((reuseIds) => {
+    it(`preserves task ownership across creation and update turns${reuseIds ? ' with reused IDs' : ''}`, () => {
+      const { controller, updates } = makeController();
+      const first = { id: '1', subject: 'Review the page', status: 'completed', result: 'First review' };
+      const second = { ...first, id: reuseIds ? '1' : '2', result: 'Second review' };
+      const receive = (type, turnId, data) => controller._handleServerEvent({
+        type, turn_id: turnId, data,
+      });
+      [first, second].forEach((task, index) => {
+        const turnId = `t${index + 1}`;
+        receive('user_message', turnId, { text: `Request ${index + 1}` });
+        receive('tool_call_start', turnId, {
+          tool_call_id: `create-${index}`, tool_name: 'task_create', arguments: { subject: task.subject },
+        });
+        receive('task_list_update', turnId, {
+          items: index && !reuseIds ? [first, second] : [task],
+        });
+      });
+      expect(updates.at(-1).taskBatches.map((batch) => batch.tasks))
+        .to.deep.equal([[first], [second]]);
+      receive('user_message', 't3', { text: 'Update the latest review' });
+      receive('tool_call_start', 't3', {
+        tool_call_id: 'update-latest', tool_name: 'task_update', arguments: { task_id: second.id },
+      });
+      const revised = { ...second, subject: 'Revised review', result: 'Updated from another turn' };
+      receive('task_list_update', 't3', { items: [revised] });
+      expect(updates.at(-1).taskBatches).to.have.length(2);
+      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([revised]);
+      receive('user_message', 't4', { text: 'Rename the latest review' });
+      const renamed = { ...revised, subject: 'Final review' };
+      receive('task_list_update', 't4', { items: [renamed] });
+      expect(updates.at(-1).taskBatches).to.have.length(2);
+      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([renamed]);
+      receive('task_list_update', 't1', { items: [{ ...first, result: 'Late first review' }] });
+      expect(updates.at(-1).taskBatches[0].tasks[0].result).to.equal('Late first review');
+      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([renamed]);
+    });
+  });
+
+  it('handles standalone task_list_update frames without tool-call metadata', () => {
+    const { controller, updates } = makeController();
+    const task = { id: '1', subject: 'Inspect the page', status: 'pending' };
+    const receive = (items) => controller._handleServerEvent({
+      type: 'task_list_update', turn_id: 't1', data: { items },
+    });
+
+    receive([task]);
+    expect(updates.at(-1).tasks).to.deep.equal([task]);
+    receive([{ ...task, status: 'in_progress', active_form: 'Inspecting the page' }]);
+    expect(updates.at(-1).tasks[0].status).to.equal('in_progress');
+    receive([{ ...task, status: 'completed', result: 'Page inspected' }]);
+    expect(updates.at(-1).tasks[0].result).to.equal('Page inspected');
+    expect(controller._messages).to.deep.equal([]);
+    receive([]);
+    expect(updates.at(-1).tasks).to.deep.equal([]);
+  });
+
+  it('ignores malformed and interrupted live task updates', () => {
+    const { controller, updates } = makeController();
+    const tasks = [{ id: '1', subject: 'Inspect the page', status: 'pending' }];
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: tasks } });
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: null } });
+    controller._handleServerEvent({ type: 'task_list_update' });
+    controller._interrupting = true;
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: [] } });
+    expect(updates).to.have.length(1);
+    expect(updates[0].tasks).to.deep.equal(tasks);
+  });
+});
+
 describe('ao-controller sendMessage', () => {
+  it('publishes authoritative task snapshots, retains them across unrelated tools, and clears on a new episode', () => {
+    const { controller, updates } = makeController();
+    const tasks = [{ id: '1', subject: 'Update the page', status: 'pending' }];
+    const finish = (metadata) => controller._handleServerEvent({
+      type: 'tool_call_end',
+      data: { tool_call_id: 'tc1', success: true, metadata },
+    });
+
+    finish({ type: 'task_list_update', items: tasks });
+    expect(updates.at(-1).tasks).to.deep.equal(tasks);
+    finish({ type: 'task_list_update', items: null });
+    finish({ type: 'another_tool', items: [] });
+    expect(updates.at(-1).tasks).to.deep.equal(tasks);
+
+    const completed = [{ ...tasks[0], status: 'completed', result: 'Page updated' }];
+    finish({ type: 'task_list_update', items: completed });
+    expect(updates.at(-1).tasks).to.deep.equal(completed);
+    finish({ type: 'task_list_update', items: [] });
+    expect(updates.at(-1).tasks).to.deep.equal([]);
+
+    finish({ type: 'task_list_update', items: tasks });
+    controller._ws.close = () => {};
+    controller.startNewEpisode();
+    expect(updates.at(-1).tasks).to.equal(undefined);
+  });
+
   it('sends USER_INPUT without waiting on any ready signal', async () => {
     const { controller, updates, sent } = makeController();
 

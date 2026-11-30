@@ -30,6 +30,59 @@ const PERMISSION_TOOL_LABELS = {
   web_fetch: 'Fetching URL',
 };
 
+export function renderTaskList(tasks, {
+  onDismiss, expanded = true, onToggle, label,
+} = {}) {
+  if (!tasks?.length) return nothing;
+  const completed = tasks.filter((task) => task.status === 'completed').length;
+  return html`
+    <div class="task-list-wrap">
+      <details class="task-list" ?open=${expanded} @toggle=${(event) => onToggle?.(event.currentTarget.open)}>
+        <summary class="task-list-header" aria-label=${label ? `Tasks for ${label}` : 'Tasks'}>
+          <svg class="task-list-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>
+          <span class="task-list-label" title=${label ?? 'Tasks'}>
+            Tasks${label ? html` &middot; ${label}` : nothing}
+          </span>
+          <span class="task-list-count" role="status">${completed}/${tasks.length} completed</span>
+        </summary>
+        <ol>
+          ${tasks.map((task, index) => {
+    const done = task.status === 'completed';
+    const active = task.status === 'in_progress';
+    const subject = active && task.active_form ? task.active_form : task.subject;
+    const description = task.result || task.description;
+    const statusLabel = {
+      pending: 'Pending', in_progress: 'In progress', completed: 'Completed',
+    }[task.status];
+    return html`
+            <li class="task-item task-${task.status.replaceAll('_', '-')}">
+              <span class="task-status" role="img" aria-label=${statusLabel}>
+                ${active ? html`<span class="nx-loading-spinner"></span>` : nothing}
+                ${done ? html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8 3 3 5-6"></path></svg>` : nothing}
+              </span>
+              <span class="task-number">${index + 1}</span>
+              <div class="task-detail">
+                <span class="task-subject" title=${subject}>${subject}</span>
+                ${description ? html`<div class="task-result" title=${description}>${description}</div>` : nothing}
+              </div>
+            </li>
+          `;
+  })}
+        </ol>
+      </details>
+      <button
+        type="button"
+        class="task-list-close"
+        aria-label="Dismiss tasks"
+        title="Dismiss tasks"
+        @click=${onDismiss}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"></path></svg>
+      </button>
+    </div>
+  `;
+}
+
 // See docs/chat-ao-component.md#tool-call-activity for why this isn't truncated.
 function formatToolCallDetail(value) {
   if (value == null) return null;
@@ -102,8 +155,38 @@ export function renderQuestionResponseCard({
   `;
 }
 
-export function renderAssistantMessageBody(msg, { onExpandToolCall } = {}) {
-  if (msg.toolCall) return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
+function isRoutineTaskCall(toolCall) {
+  return ['task_create', 'task_update'].includes(toolCall?.toolName)
+    && toolCall.status !== 'error';
+}
+
+function renderTaskRecovery({ batch, onShowTasks }) {
+  const completed = batch.tasks.filter((task) => task.status === 'completed').length;
+  return html`
+    <button
+      type="button"
+      class="task-reopen"
+      data-task-batch-id=${batch.id}
+      title=${batch.label ?? 'View tasks'}
+      aria-label=${`View tasks${batch.label ? ` for ${batch.label}` : ''}, ${completed} of ${batch.tasks.length} completed`}
+      @click=${() => onShowTasks(batch.id)}
+    >View tasks &middot; ${completed}/${batch.tasks.length}</button>
+  `;
+}
+
+export function renderAssistantMessageBody(msg, {
+  onExpandToolCall, onShowTasks, taskBatch,
+} = {}) {
+  if (msg.toolCall) {
+    const hideTaskCall = isRoutineTaskCall(msg.toolCall);
+    if (hideTaskCall && !taskBatch) return nothing;
+    return html`
+      <div class="tool-call-activity">
+        ${hideTaskCall ? nothing : renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall })}
+        ${taskBatch ? renderTaskRecovery({ batch: taskBatch, onShowTasks }) : nothing}
+      </div>
+    `;
+  }
   if (msg.uiArtifact) return renderUiArtifact(msg.uiArtifact);
   if (msg.questionResponse) return renderQuestionResponseCard(msg.questionResponse);
   return html`
@@ -135,11 +218,35 @@ function renderPermissionArguments(value) {
   `;
 }
 
-export function renderMessages({ messages = [], thinking, onExpandToolCall } = {}) {
+export function renderMessages({
+  messages = [], thinking, onExpandToolCall, onShowTasks, taskBatches = [], visibleTaskBatchId,
+} = {}) {
   const copies = getResponseCopies({ messages, thinking });
-  return messages.map((msg, index) => (msg.role === 'assistant' ? html`
+  const recoveries = new Map((onShowTasks ? taskBatches : [])
+    .filter((batch) => batch.tasks.length && batch.id !== visibleTaskBatchId)
+    .map((batch) => [batch.anchorId, batch]));
+  const messageAnchors = new Set(messages.map((msg, index) => (
+    msg.toolCall?.toolCallId ?? msg.toolCall?.turnId ?? `history:${index}`
+  )));
+  const promptRecoveries = new Map([...recoveries.values()]
+    .filter((batch) => batch.promptIndex >= 0 && !messageAnchors.has(batch.anchorId))
+    .map((batch) => [batch.promptIndex, batch]));
+  const rendered = messages.map((msg, index) => {
+    const anchorId = msg.toolCall?.toolCallId ?? msg.toolCall?.turnId ?? `history:${index}`;
+    const taskBatch = recoveries.get(anchorId);
+    recoveries.delete(anchorId);
+    const promptBatch = msg.role === 'user' ? promptRecoveries.get(index) : undefined;
+    if (promptBatch) recoveries.delete(promptBatch.anchorId);
+    if (msg.role === 'assistant' && isRoutineTaskCall(msg.toolCall) && !taskBatch) {
+      return nothing;
+    }
+    return msg.role === 'assistant' ? html`
     <div class="message message-assistant">
-      ${renderAssistantMessageBody(msg, { onExpandToolCall })}
+      ${renderAssistantMessageBody(msg, {
+    onExpandToolCall,
+    onShowTasks,
+    taskBatch,
+  })}
       ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
     </div>
   ` : html`
@@ -147,7 +254,18 @@ export function renderMessages({ messages = [], thinking, onExpandToolCall } = {
       ${renderSelectionPills(msg)}
       <div class="message-content">${msg.content}</div>
     </div>
-  `));
+    ${promptBatch ? html`
+      <div class="message message-assistant">
+        ${renderTaskRecovery({ batch: promptBatch, onShowTasks })}
+      </div>
+    ` : nothing}
+  `;
+  });
+  return [...rendered, ...[...recoveries.values()].map((batch) => html`
+    <div class="message message-assistant">
+      ${renderTaskRecovery({ batch, onShowTasks })}
+    </div>
+  `)];
 }
 
 // See docs/chat-ao-component.md#permission-requests for the nx-chat visual-parity rationale.

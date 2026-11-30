@@ -136,6 +136,10 @@ export default class CmaChatController extends BaseChatController {
   async _loadEpisode(episodeId) {
     this._episodeId = episodeId;
     this._messages = [];
+    this._tasks = undefined;
+    this._taskBatches = undefined;
+    this._taskTurnId = undefined;
+    this._taskCallTurns = undefined;
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;

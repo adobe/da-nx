@@ -10,6 +10,40 @@ per backend. Which client loads for a given org/site is decided by
 `loadChat()` in `nx2/utils/chat.js` (the `ew.coworker` flag, or the
 `?nx-chat-ao=true` dev override).
 
+Live task progress arrives as a standalone `task_list_update` WebSocket event
+with a complete snapshot in `data.items`. Saved history carries the same snapshot
+on tool results with `metadata.type: "task_list_update"` and `metadata.items`.
+The controller publishes the latest snapshot and its task batches to the shared session,
+and chat renders a collapsible Tasks panel above the input, with pending,
+in-progress, and completed states, active-form labels, completion counts, and
+per-task results. Each batch belongs to the prompt/turn that created its tasks;
+updates in later turns keep that ownership. Cumulative snapshots do not duplicate
+old tasks into a new batch, and reused IDs in new creation turns do not overwrite
+earlier batches. Empty snapshots clear the panel without deleting earlier batches;
+new or switched episodes clear the previous episode's tasks. Coworker history
+reconstructs batches from the already-fetched turn events without expanding tool details.
+Restored task panels start collapsed on refresh or session load. New live task
+panels start expanded; subsequent updates preserve the user's selected batch and
+expand/collapse choice. The panel header identifies its originating prompt.
+Routine `task_create` and `task_update` cards are hidden from the transcript;
+failures and other work tools remain visible. Raw task calls are still available
+inside restored tool summaries.
+The close button remembers dismissal in localStorage, scoped to the chat scope,
+conversation, and batch. The same batch stays hidden across refreshes and conversation
+reopening, including status and result updates. New live batches show the panel
+expanded without clearing other batches' dismissals. A new prompt without new tasks
+does not reopen it. Legacy conversation-level dismissal applies only to the latest
+restored batch; new live batches never inherit it.
+Dismissal is local to this browser. If storage is unavailable, dismissal still
+works for the mounted chat view without deleting task progress.
+Each batch not currently shown has one compact "View tasks" action with its own
+completion count beside its originating restored summary, or in place of its first
+live task card. Earlier completed batches remain accessible when newer work is shown.
+It opens that specific batch expanded, clears only its saved dismissal, and
+leaves the tool disclosure unchanged.
+The panel shows every task without an inner scrollbar. Titles and descriptions
+(or completion results) occupy one line each, with ellipses and full-text tooltips.
+
 Because either element can be mounted for a given org/site, `nx-chat-ao`
 exposes `setPrompt(text, { autoSend? })` with the same signature as
 `nx-chat`'s, and listens for the same `CHAT_EVENT.SET_PROMPT` document event

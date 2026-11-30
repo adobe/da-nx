@@ -22,6 +22,7 @@ import {
   toUiArtifact, fetchTurnEvents, extractToolCalls,
 } from './utils/episodes.js';
 import { fetchSkills, loadCachedSkills } from './utils/skills.js';
+import { extractTaskList, updateTaskBatches } from './utils/tasks.js';
 import { buildSelectionContext, buildAttachmentsMeta } from '../chat/utils/chat-helpers.js';
 
 // Maps each server event to the chat-controller method that handles it —
@@ -36,6 +37,7 @@ const EVENT_HANDLERS = new Map([
   [AO_EVENT.TOOL_CALL_DETECTED, '_onToolCallDetected'],
   [AO_EVENT.TOOL_CALL_START, '_onToolCallStart'],
   [AO_EVENT.TOOL_CALL_END, '_onToolCallEnd'],
+  [AO_EVENT.TASK_LIST_UPDATE, '_onTaskListUpdate'],
   [AO_EVENT.TURN_COMPLETED, '_onTurnCompleted'],
   [AO_EVENT.TURN_ABORTED, '_onTurnCompleted'],
   [AO_EVENT.EPISODE_TITLE_UPDATED, '_onEpisodeTitleUpdated'],
@@ -70,6 +72,8 @@ export default class BaseChatController {
   _update() {
     this._onUpdate({
       messages: this._messages,
+      tasks: this._tasks,
+      taskBatches: this._taskBatches,
       thinking: this._thinking,
       streamingText: this._streamingText,
       episodes: this._episodes,
@@ -184,6 +188,10 @@ export default class BaseChatController {
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
+    this._tasks = undefined;
+    this._taskBatches = undefined;
+    this._taskTurnId = undefined;
+    this._taskCallTurns = undefined;
     this._thinking = false;
     this._loadingEpisode = false;
     this._warmedEpisodeId = undefined;
@@ -326,6 +334,8 @@ export default class BaseChatController {
     const { text, client_message_id: clientMessageId } = evt.data ?? {};
     const isOwnEcho = clientMessageId
       && this._messages.some((m) => m.clientMessageId === clientMessageId);
+    this._taskTurnId = evt.turn_id ?? evt.data?.turn_id ?? clientMessageId
+      ?? `prompt:${this._messages.filter((message) => message.role === 'user').length + (isOwnEcho ? 0 : 1)}`;
     if (isOwnEcho) return;
     this._messages = [...this._messages, { role: 'user', content: text }];
     this._update();
@@ -372,6 +382,12 @@ export default class BaseChatController {
       tool_call_id: toolCallId, tool_name: toolName, arguments: args, metadata,
     } = evt.data ?? {};
     if (DEDICATED_SUMMARY_TOOLS.has(toolName)) return;
+    if (['task_create', 'task_update'].includes(toolName)) {
+      this._taskTurnId = evt.turn_id ?? evt.data?.turn_id ?? this._taskTurnId
+        ?? this._taskBatches?.at(-1)?.id ?? 'tasks';
+      this._taskCallTurns ??= new Map();
+      this._taskCallTurns.set(toolCallId, this._taskTurnId);
+    }
     const title = metadata?.skill_title;
     const patch = { toolName, status: 'running', arguments: args, ...(title && { title }) };
     if (this._messages.some((m) => m.toolCall?.toolCallId === toolCallId)) {
@@ -382,11 +398,59 @@ export default class BaseChatController {
     }
   }
 
+  _onTaskListUpdate(evt) {
+    const tasks = extractTaskList({ type: evt.type, items: evt.data?.items });
+    if (tasks === undefined) return;
+    const turnId = evt.turn_id ?? evt.data?.turn_id ?? this._taskTurnId;
+    const toolCall = this._messages.findLast((message) => (
+      ['task_create', 'task_update'].includes(message.toolCall?.toolName)
+      && this._taskCallTurns?.get(message.toolCall.toolCallId) === turnId
+    ))?.toolCall;
+    this._setTasks({ tasks, turnId, toolCall });
+    this._update();
+  }
+
+  _setTasks({ tasks, turnId, toolCall }) {
+    const batchTurnId = turnId ?? this._taskBatches?.at(-1)?.id ?? 'tasks';
+    let args = toolCall?.arguments;
+    if (typeof args === 'string') {
+      try {
+        args = JSON.parse(args);
+      } catch {
+        args = undefined;
+      }
+    }
+    const promptIndex = this._messages.findLastIndex((message) => message.role === 'user');
+    this._taskBatches = updateTaskBatches({
+      batches: this._taskBatches,
+      tasks,
+      turnId: batchTurnId,
+      anchorId: toolCall?.toolCallId ?? `${batchTurnId}:tasks`,
+      label: this._messages[promptIndex]?.content,
+      promptIndex,
+      createdSubjects: toolCall?.toolName === 'task_create' && toolCall.status !== 'error'
+        && args?.subject ? [args.subject] : [],
+    });
+    this._tasks = tasks;
+  }
+
   _onToolCallEnd(evt) {
     const {
       tool_call_id: toolCallId, result, success, duration_s: durationS, metadata,
     } = evt.data ?? {};
+    const tasks = extractTaskList(metadata);
     const status = success ? 'success' : 'error';
+    if (tasks !== undefined) {
+      const toolCall = this._messages.find((message) => (
+        message.toolCall?.toolCallId === toolCallId
+      ))?.toolCall;
+      this._setTasks({
+        tasks,
+        turnId: evt.turn_id ?? evt.data?.turn_id
+          ?? this._taskCallTurns?.get(toolCallId) ?? this._taskTurnId,
+        toolCall: toolCall && { ...toolCall, status },
+      });
+    }
     this._messages = this._messages.map((m) => {
       if (m.toolCall?.toolCallId !== toolCallId) return m;
       const title = m.toolCall.title ?? metadata?.skill_title;
@@ -632,6 +696,7 @@ export default class BaseChatController {
     const attachmentsMeta = buildAttachmentsMeta(attachments);
     // See docs/chat-ao-component.md#connection-recovery for the clientMessageId dedup.
     const clientMessageId = crypto.randomUUID();
+    this._taskTurnId = clientMessageId;
 
     this._messages = [...this._messages, {
       role: 'user',

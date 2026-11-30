@@ -17,6 +17,7 @@ import { loadSiteConfig } from '../chat/utils/api.js';
 import { resolveHarness } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
 import { fetchResolvedManifestId } from './utils/manifest.js';
+import { loadDismissedTaskIds, saveDismissedTaskIds } from './utils/tasks.js';
 import {
   COWORKER_SKILLS_PATH, ENTERPRISE_CONTEXT_PATH, getCoworkerHref, loadCoworkerNav,
 } from './utils/coworker-nav.js';
@@ -26,7 +27,9 @@ import {
 import { getConfig } from '../../scripts/nx.js';
 import { CHAT_EVENT, skillsAppHref } from '../../utils/chat.js';
 import { PANEL_EVENT } from '../../utils/panel.js';
-import { renderMessages, renderPlanApprovalCard, renderPermissionCard } from './renderers.js';
+import {
+  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList,
+} from './renderers.js';
 import { renderChatStatus, chatStatusStyle } from '../shared/chat/status/status.js';
 import { showToast } from '../shared/toast/toast.js';
 import '../shared/picker/picker.js';
@@ -47,6 +50,8 @@ const icon = (name) => html`<svg viewBox="0 0 20 20" aria-hidden="true"><use hre
 export default class NxChatAo extends LitElement {
   static properties = {
     messages: { type: Array },
+    tasks: { type: Array },
+    taskBatches: { state: true },
     thinking: { type: Boolean },
     episodes: { type: Array },
     episodeId: { type: String },
@@ -58,6 +63,8 @@ export default class NxChatAo extends LitElement {
     access: { state: true },
     _prompts: { state: true },
     _planFeedback: { state: true },
+    _tasksDismissed: { state: true },
+    _tasksExpanded: { state: true },
   };
 
   set context(value) {
@@ -190,13 +197,53 @@ export default class NxChatAo extends LitElement {
   _onControllerUpdate({
     messages, thinking, streamingText, episodes, episodeId,
     pendingQuestion, pendingPlanApproval, pendingPermission, loadingEpisode, staleEpisode,
-    access,
+    access, tasks, taskBatches = [],
   }) {
     this.messages = streamingText
       ? [...(messages ?? []), { role: 'assistant', content: streamingText, streaming: true }]
       : messages;
     this.thinking = thinking;
     this.episodes = episodes;
+    const scope = this._session?.scope;
+    const restoring = !this._taskViews || this._taskDismissalScope !== scope
+      || this.episodeId !== episodeId
+      || loadingEpisode || this.loadingEpisode;
+    if (!this._taskViews || this._taskDismissalScope !== scope
+      || this.episodeId !== episodeId || loadingEpisode) {
+      this._taskDismissalScope = scope;
+      this._taskViews = new Map();
+      this._selectedTaskBatchId = undefined;
+    }
+    const previousIds = new Set((this.taskBatches ?? []).map((batch) => batch.id));
+    taskBatches.forEach((batch) => {
+      if (this._taskViews.has(batch.id)) return;
+      const dismissedIds = loadDismissedTaskIds({
+        scope,
+        episodeId,
+        batchId: batch.id,
+        legacy: restoring && batch.id === taskBatches.at(-1)?.id,
+      });
+      this._taskViews.set(batch.id, { dismissed: !!dismissedIds.length, expanded: false });
+    });
+    const newest = taskBatches.findLast((batch) => !previousIds.has(batch.id));
+    if (!restoring && newest) {
+      this._selectedTaskBatchId = newest.id;
+      this._taskViews.set(newest.id, { dismissed: false, expanded: true });
+      saveDismissedTaskIds({ scope, episodeId, batchId: newest.id, taskIds: [] });
+    } else if (tasks?.length && !taskBatches.some((batch) => (
+      batch.id === this._selectedTaskBatchId
+    ))) {
+      this._selectedTaskBatchId = taskBatches.at(-1)?.id;
+    }
+    if (tasks?.length === 0 && tasks !== this._taskSnapshot) {
+      this._selectedTaskBatchId = undefined;
+    }
+    this._taskSnapshot = tasks;
+    this.taskBatches = taskBatches;
+    const selected = taskBatches.find((batch) => batch.id === this._selectedTaskBatchId);
+    const taskView = this._taskViews.get(selected?.id);
+    this._tasksDismissed = !selected || !!taskView?.dismissed;
+    this._tasksExpanded = !!taskView?.expanded;
     this.episodeId = episodeId;
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
@@ -204,6 +251,7 @@ export default class NxChatAo extends LitElement {
     this.loadingEpisode = loadingEpisode;
     this.staleEpisode = staleEpisode;
     this.access = access;
+    this.tasks = selected?.tasks;
     if (this._pendingAutoSend && ['denied', 'error'].includes(access?.status)) {
       this._pendingAutoSend = undefined;
       this._promptRequest = undefined;
@@ -258,6 +306,35 @@ export default class NxChatAo extends LitElement {
 
   _closePanel() {
     this.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { bubbles: true, composed: true }));
+  }
+
+  _dismissTasks() {
+    this._taskViews.get(this._selectedTaskBatchId).dismissed = true;
+    this._tasksDismissed = true;
+    saveDismissedTaskIds({
+      scope: this._session?.scope,
+      episodeId: this.episodeId,
+      batchId: this._selectedTaskBatchId,
+      taskIds: this.tasks.map((task) => String(task.id ?? task.subject)),
+    });
+  }
+
+  async _reopenTasks(batchId) {
+    const batch = this.taskBatches.find((item) => item.id === batchId);
+    if (!batch) return;
+    this._selectedTaskBatchId = batchId;
+    this._taskViews.set(batchId, { dismissed: false, expanded: true });
+    this.tasks = batch.tasks;
+    this._tasksDismissed = false;
+    this._tasksExpanded = true;
+    saveDismissedTaskIds({
+      scope: this._session?.scope,
+      episodeId: this.episodeId,
+      batchId,
+      taskIds: [],
+    });
+    await this.updateComplete;
+    this.shadowRoot.querySelector('.task-list-header')?.focus();
   }
 
   _openPrompts() {
@@ -489,6 +566,9 @@ export default class NxChatAo extends LitElement {
             thinking: this.thinking || !!this.pendingQuestion
               || !!this.pendingPlanApproval || !!this.pendingPermission,
             onExpandToolCall: (toolCallId) => this._controller.hydrateToolCall(toolCallId),
+            onShowTasks: (batchId) => this._reopenTasks(batchId),
+            taskBatches: this.taskBatches,
+            visibleTaskBatchId: this._tasksDismissed ? undefined : this._selectedTaskBatchId,
           })}
             ${this.pendingQuestion ? html`
               <div class="message message-assistant">
@@ -519,6 +599,15 @@ export default class NxChatAo extends LitElement {
         </div>
       </div>
       <div class="chat-form-wrap">
+        ${!this.access && !this.loadingEpisode && !this._tasksDismissed ? renderTaskList(this.tasks, {
+          onDismiss: () => this._dismissTasks(),
+          expanded: !!this._tasksExpanded,
+          label: this.taskBatches?.find((batch) => batch.id === this._selectedTaskBatchId)?.label,
+          onToggle: (expanded) => {
+            this._tasksExpanded = expanded;
+            this._taskViews.get(this._selectedTaskBatchId).expanded = expanded;
+          },
+        }) : nothing}
         <nx-ao-input
           .disabled=${!!this.access}
           .blocked=${this._blocked}

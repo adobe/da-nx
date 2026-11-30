@@ -103,7 +103,339 @@ describe('standalone input and full AO chat sharing', () => {
     });
     return () => pending.resolve();
   };
-  const receive = (type, data = {}) => sockets.at(-1).receive(type, data);
+  const receive = (type, data = {}, extra = {}) => sockets.at(-1).receive(type, data, extra);
+
+  [false, true].forEach((restoreTasks) => {
+    it(`${restoreTasks ? 'restores' : 'receives live'} tasks above the composer, shares updates, and clears tasks on episode switch`, async () => {
+      const tasks = [{ id: '1', subject: 'Update the page', status: 'pending' }];
+      history = [{ id: 'ep-tasks', updated_at: new Date().toISOString() }];
+      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async (episodeId) => (
+        episodeId === 'ep-tasks' && restoreTasks
+          ? [{ role: 'assistant', toolCall: { status: 'summary', turnId: 't1', tasks } }]
+          : []
+      ));
+      const [standalone, chat] = await pair('coworker');
+      await ready(standalone, chat);
+      const panel = () => chat.shadowRoot.querySelector('.chat-form-wrap .task-list');
+      if (!restoreTasks) {
+        expect(panel()).to.equal(null);
+        receive(AO_EVENT.TOOL_CALL_START, {
+          tool_call_id: 'tc-task', tool_name: 'task_create', arguments: { subject: tasks[0].subject },
+        });
+        receive(AO_EVENT.TASK_LIST_UPDATE, { items: tasks });
+        await flush();
+      }
+      expect(panel()).to.exist;
+      expect(panel().querySelector('.task-list-count').textContent).to.equal('0/1 completed');
+      expect(panel().open).to.equal(!restoreTasks);
+      if (restoreTasks) {
+        panel().querySelector('summary').click();
+        await flush();
+        expect(panel().open).to.equal(true);
+      }
+      panel().querySelector('summary').click();
+      await flush();
+      expect(panel().open).to.equal(false);
+
+      receive(AO_EVENT.TASK_LIST_UPDATE, {
+        items: [{ ...tasks[0], status: 'completed', result: 'Page updated' }],
+      });
+      await flush();
+      expect(panel().querySelector('.task-list-count').textContent).to.equal('1/1 completed');
+      expect(panel().querySelector('.task-result').textContent).to.equal('Page updated');
+      expect(panel().open).to.equal(false);
+
+      receive(AO_EVENT.TOOL_CALL_START, {
+        tool_call_id: 'tc-api', tool_name: 'api_request', arguments: { path: '/page' },
+      });
+      receive(AO_EVENT.TOOL_CALL_END, { tool_call_id: 'tc-api', success: true, result: 'Page fetched' });
+      await flush();
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      expect(panel()).to.equal(null);
+      const tools = chat.shadowRoot.querySelector('.tool-call-card');
+      tools.open = true;
+      await flush();
+      const recovery = chat.shadowRoot.querySelectorAll('.task-reopen');
+      expect(recovery).to.have.length(1);
+      expect(recovery[0].textContent).to.equal('View tasks · 1/1');
+      recovery[0].click();
+      await flush();
+      expect(panel().open).to.equal(true);
+      expect(chat.shadowRoot.querySelector('.tool-call-card')).to.equal(tools);
+      expect(tools.open).to.equal(true);
+      expect(chat.shadowRoot.querySelector('.task-reopen')).to.equal(null);
+      expect(chat.shadowRoot.activeElement).to.equal(panel().querySelector('summary'));
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      receive(AO_EVENT.TASK_LIST_UPDATE, { items: tasks });
+      await flush();
+      expect(panel()).to.equal(null);
+      expect(chat.tasks).to.deep.equal(tasks);
+
+      await chat._controller.switchEpisode('ep-empty');
+      await flush();
+      expect(panel()).to.equal(null);
+      receive(AO_EVENT.TASK_LIST_UPDATE, { items: tasks });
+      await flush();
+      expect(panel()).to.exist;
+    });
+  });
+
+  it('clears persisted dismissal when reopening tasks from tool activity', async () => {
+    const tasks = [{ id: '1', subject: 'Inspect the page', status: 'completed', result: 'Done' }];
+    history = [{ id: 'ep-reopen', updated_at: new Date().toISOString() }];
+    patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => [
+      { role: 'assistant', toolCall: { status: 'summary', toolCallId: 't1:summary', turnId: 't1', tasks } },
+    ]);
+    const chat = await mount();
+    await ready(chat);
+    chat.shadowRoot.querySelector('.task-list-close').click();
+    await flush();
+    chat.shadowRoot.querySelector('.task-reopen').click();
+    await flush();
+    expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
+    chat.remove();
+    await flush();
+
+    const restored = await mount();
+    await ready(restored);
+    expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
+    expect(restored.shadowRoot.querySelector('.task-reopen')).to.equal(null);
+  });
+
+  it('collapses restored tasks after remount and when reopening a session', async () => {
+    const tasks = [{ id: '1', subject: 'Inspect the page', status: 'completed', result: 'Done' }];
+    history = [{ id: 'ep-collapse', updated_at: new Date().toISOString() }];
+    patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async (episodeId) => (
+      episodeId === 'ep-collapse'
+        ? [{ role: 'assistant', toolCall: { status: 'summary', turnId: 't1', tasks } }]
+        : []
+    ));
+    const chat = await mount();
+    await ready(chat);
+    const firstPanel = chat.shadowRoot.querySelector('.task-list');
+    expect(firstPanel.open).to.equal(false);
+    firstPanel.querySelector('summary').click();
+    await flush();
+    expect(firstPanel.open).to.equal(true);
+    receive(AO_EVENT.TASK_LIST_UPDATE, { items: tasks });
+    await flush();
+    expect(firstPanel.open).to.equal(true);
+    chat.remove();
+    await flush();
+
+    const restored = await mount();
+    await ready(restored);
+    expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
+    await restored._controller.switchEpisode('ep-other');
+    await restored._controller.switchEpisode('ep-collapse');
+    await flush();
+    expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
+  });
+
+  it('keeps dismissed tasks hidden after remount and episode reopening, but shows new tasks', async () => {
+    const tasks = [{ id: '1', subject: 'Inspect the page', status: 'pending' }];
+    history = [{ id: 'ep-dismissed', updated_at: new Date().toISOString() }];
+    patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async (episodeId) => (
+      episodeId === 'ep-dismissed'
+        ? [{ role: 'assistant', toolCall: { status: 'summary', turnId: 't1', tasks } }]
+        : []
+    ));
+    const chat = await mount();
+    await ready(chat);
+    chat.shadowRoot.querySelector('.task-list-close').click();
+    await flush();
+    expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
+    chat.remove();
+    await flush();
+
+    const restored = await mount();
+    await ready(restored);
+    const panel = () => restored.shadowRoot.querySelector('.task-list');
+    expect(restored.tasks).to.deep.equal(tasks);
+    expect(panel()).to.equal(null);
+    receive(AO_EVENT.TASK_LIST_UPDATE, {
+      items: [{ ...tasks[0], status: 'completed', result: 'Page inspected' }],
+    });
+    await flush();
+    expect(panel()).to.equal(null);
+
+    await restored._controller.switchEpisode('ep-other');
+    await restored._controller.switchEpisode('ep-dismissed');
+    await flush();
+    expect(panel()).to.equal(null);
+    receive(AO_EVENT.USER_MESSAGE, { text: 'Suggest improvements' }, { turn_id: 't2' });
+    receive(AO_EVENT.TASK_LIST_UPDATE, {
+      items: [...tasks, { id: '2', subject: 'Suggest improvements', status: 'pending' }],
+    });
+    await flush();
+    expect(panel()).to.exist;
+    expect(panel().querySelectorAll('.task-item')).to.have.length(1);
+    expect(panel().querySelector('.task-subject').textContent).to.equal('Suggest improvements');
+  });
+
+  [false, true].forEach((reuseTaskIds) => {
+    it(`shows new prompted tasks expanded after dismissal${reuseTaskIds ? ', even when IDs are reused' : ''}`, async () => {
+      const oldTask = { id: '1', subject: 'Inspect the page', status: 'completed', result: 'Done' };
+      let restoredMessages = [
+        { role: 'assistant', toolCall: { status: 'summary', turnId: 't1', tasks: [oldTask] } },
+      ];
+      history = [{ id: 'ep-new-work', updated_at: new Date().toISOString() }];
+      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => restoredMessages);
+      const chat = await mount();
+      await ready(chat);
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      receive(AO_EVENT.USER_MESSAGE, { text: 'Now suggest improvements' }, { turn_id: 't2' });
+      receive(AO_EVENT.TASK_LIST_UPDATE, { items: [oldTask] });
+      await flush();
+      expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
+
+      const newTask = {
+        id: reuseTaskIds ? '1' : '2', subject: 'Suggest improvements', status: 'pending',
+      };
+      receive(AO_EVENT.TOOL_CALL_START, {
+        tool_call_id: 'tc-new-task', tool_name: 'task_create', arguments: { subject: newTask.subject },
+      });
+      receive(AO_EVENT.TASK_LIST_UPDATE, { items: [newTask] });
+      receive(AO_EVENT.TOOL_CALL_END, { tool_call_id: 'tc-new-task', success: true, result: 'Created' });
+      await flush();
+      expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
+      expect(chat.shadowRoot.querySelector('.task-subject').textContent).to.equal(newTask.subject);
+      expect(chat.shadowRoot.querySelector('.task-reopen').dataset.taskBatchId).to.equal('t1');
+
+      restoredMessages = [
+        ...restoredMessages,
+        { role: 'assistant', toolCall: { status: 'summary', turnId: 't2', tasks: [newTask] } },
+      ];
+      chat.remove();
+      await flush();
+      const restored = await mount();
+      await ready(restored);
+      expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
+      expect(restored.shadowRoot.querySelector('.task-reopen').dataset.taskBatchId).to.equal('t1');
+    });
+  });
+
+  ['live', 'history'].forEach((source) => {
+    it(`reopens the right ${source} batch and persists each dismissal when task IDs are reused`, async () => {
+      const first = { id: '1', subject: 'Inspect the page', status: 'completed', result: 'Inspected' };
+      const second = { id: '1', subject: 'Publish changes', status: 'completed', result: 'Published' };
+      const messages = [
+        { role: 'user', content: 'First request' },
+        {
+          role: 'assistant',
+          toolCall: {
+            status: 'summary', turnId: 't1', toolCallId: 't1:summary', tasks: [first],
+          },
+        },
+        { role: 'user', content: 'Second request' },
+        {
+          role: 'assistant',
+          toolCall: {
+            status: 'summary', turnId: 't2', toolCallId: 't2:summary', tasks: [second],
+          },
+        },
+      ];
+      let restoredMessages = source === 'history' ? messages : [];
+      history = [{ id: 'ep-batches', updated_at: new Date().toISOString() }];
+      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => restoredMessages);
+      const chat = await mount();
+      await ready(chat);
+      if (source === 'live') {
+        [first, second].forEach((task, index) => {
+          const extra = { turn_id: `t${index + 1}` };
+          receive(AO_EVENT.USER_MESSAGE, { text: `${index ? 'Second' : 'First'} request` }, extra);
+          receive(AO_EVENT.TOOL_CALL_START, {
+            tool_call_id: `tc-${index}`, tool_name: 'task_create', arguments: { subject: task.subject },
+          }, extra);
+          receive(AO_EVENT.TASK_LIST_UPDATE, { items: [task] }, extra);
+          receive(AO_EVENT.TOOL_CALL_END, {
+            tool_call_id: `tc-${index}`, success: true,
+          }, extra);
+        });
+        await flush();
+      }
+      const panel = () => chat.shadowRoot.querySelector('.task-list');
+      const action = (id) => chat.shadowRoot.querySelector(`[data-task-batch-id="${id}"]`);
+      expect(panel().querySelector('.task-subject').textContent).to.equal(second.subject);
+      expect(action('t1')).to.exist;
+      expect(action('t2')).to.equal(null);
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      expect(chat.shadowRoot.querySelectorAll('.task-reopen')).to.have.length(2);
+      action('t1').click();
+      await flush();
+      expect(panel().open).to.equal(true);
+      expect(panel().querySelector('.task-subject').textContent).to.equal(first.subject);
+      expect(panel().querySelector('.task-list-label').title).to.equal('First request');
+
+      receive(AO_EVENT.TOOL_CALL_START, {
+        tool_call_id: 'tc-update', tool_name: 'task_update', arguments: { task_id: '1' },
+      }, { turn_id: 't2' });
+      receive(AO_EVENT.TASK_LIST_UPDATE, {
+        items: [{ ...second, result: 'Published again' }],
+      }, { turn_id: 't2' });
+      await flush();
+      expect(panel().querySelector('.task-result').textContent).to.equal(first.result);
+      expect(chat.taskBatches).to.have.length(2);
+      action('t2').click();
+      await flush();
+      expect(panel().querySelector('.task-subject').textContent).to.equal(second.subject);
+      expect(panel().querySelector('.task-result').textContent).to.equal('Published again');
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      action('t1').click();
+      await flush();
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      restoredMessages = messages;
+      chat.remove();
+      await flush();
+      const restored = await mount();
+      await ready(restored);
+      expect(restored.shadowRoot.querySelector('.task-list')).to.equal(null);
+      expect(restored.shadowRoot.querySelectorAll('.task-reopen')).to.have.length(2);
+      restored.shadowRoot.querySelector('[data-task-batch-id="t1"]').click();
+      await flush();
+      expect(restored.tasks).to.deep.equal([first]);
+      restored.remove();
+      await flush();
+      const again = await mount();
+      await ready(again);
+      expect(again.shadowRoot.querySelector('.task-list')).to.equal(null);
+      again.shadowRoot.querySelector('[data-task-batch-id="t2"]').click();
+      await flush();
+      expect(again.tasks).to.deep.equal([second]);
+    });
+  });
+
+  ['blocked', 'malformed'].forEach((storageState) => {
+    it(`keeps task dismissal usable with ${storageState} browser storage`, async () => {
+      const { getItem } = Storage.prototype;
+      patch(Storage.prototype, 'getItem', function read(key) {
+        if (!key.startsWith('nx2:chat-ao:dismissed-tasks:')) return getItem.call(this, key);
+        if (storageState === 'blocked') throw new DOMException('Storage blocked', 'SecurityError');
+        return '{invalid';
+      });
+      patch(Storage.prototype, 'setItem', () => { throw new DOMException('Storage blocked', 'SecurityError'); });
+      const tasks = [{ id: '1', subject: 'Inspect the page', status: 'pending' }];
+      history = [{ id: 'ep-storage', updated_at: new Date().toISOString() }];
+      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => [
+        { role: 'assistant', toolCall: { status: 'summary', turnId: 't1', tasks } },
+      ]);
+      const chat = await mount();
+      await ready(chat);
+      expect(chat.shadowRoot.querySelector('.task-list')).to.exist;
+      chat.shadowRoot.querySelector('.task-list-close').click();
+      await flush();
+      receive(AO_EVENT.TASK_LIST_UPDATE, { items: tasks });
+      await flush();
+      expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
+      expect(chat.tasks).to.deep.equal(tasks);
+    });
+  });
 
   beforeEach(() => {
     org = `shared-${crypto.randomUUID()}`;
@@ -214,6 +546,9 @@ describe('standalone input and full AO chat sharing', () => {
       const { org: ownerOrg, site } = element._context;
       sessionStorage.removeItem(`nx2:cma-episode:${ownerOrg}/${site}`);
     });
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith('nx2:chat-ao:dismissed-tasks:') && key.includes(org))
+      .forEach((key) => localStorage.removeItem(key));
     originals.reverse().forEach((restore) => restore());
     resetMockIms();
   });

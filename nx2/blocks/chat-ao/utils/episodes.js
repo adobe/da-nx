@@ -1,4 +1,5 @@
 import { aoContext } from './uploads.js';
+import { extractTaskList, updateTaskBatches } from './tasks.js';
 
 // AO owns episode history durably — nothing to persist client-side.
 export async function fetchEpisodes(limit) {
@@ -33,75 +34,6 @@ export function extractSelectionContext(events) {
       : { type: resource.type, blockName: resource.name }));
 }
 
-function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
-  // Endpoint pages newest-first; reverse for creation order within a turn.
-  const artifactsByTurn = new Map();
-  [...artifacts].reverse().forEach((artifact) => {
-    const list = artifactsByTurn.get(artifact.turn_id) ?? [];
-    list.push(artifact);
-    artifactsByTurn.set(artifact.turn_id, list);
-  });
-
-  const messages = [];
-  (turns ?? []).forEach((turn, index) => {
-    if (turn?.user_input) {
-      const selectionContext = extractSelectionContext(turnEventsList[index]);
-      messages.push({
-        role: 'user',
-        content: turn.user_input,
-        ...(selectionContext.length && { selectionContext }),
-      });
-    }
-    // tools_summary is declared but never actually written server-side — always [].
-    if (turn?.tool_call_count > 0) {
-      messages.push({
-        role: 'assistant',
-        toolCall: {
-          toolCallId: `${turn.id}:summary`,
-          status: 'summary',
-          summaryText: `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}`,
-          turnId: turn.id,
-        },
-      });
-    }
-    // Artifacts come from a mid-turn tool call, so they precede assistant text on the wire.
-    (artifactsByTurn.get(turn?.id) ?? []).forEach((artifact) => {
-      messages.push({ role: 'assistant', uiArtifact: toUiArtifact(artifact) });
-    });
-    // See docs/chat-ao-component.md#tool-call-activity and #question-flow.
-    const events = turnEventsList[index] ?? [];
-    const resultsByCallId = new Map();
-    events.forEach((event) => {
-      if (event.type === 'tool_result') resultsByCallId.set(event.tool_call_id, event);
-    });
-    events.forEach((event) => {
-      if (event.type !== 'assistant_message') return;
-      if (event.content) messages.push({ role: 'assistant', content: event.content });
-      (event.tool_calls ?? []).forEach((call) => {
-        if (call.name !== 'ask_user_question') return;
-        const resultEvent = resultsByCallId.get(call.id);
-        if (resultEvent?.metadata?.type !== 'ask_user_question') return;
-        let args = {};
-        try {
-          args = JSON.parse(call.arguments ?? '{}');
-        } catch {
-          args = {};
-        }
-        messages.push({
-          role: 'assistant',
-          questionResponse: {
-            context: args.context ?? null,
-            questions: args.questions ?? [],
-            answers: resultEvent.metadata.answers ?? [],
-            declined: !!resultEvent.metadata.declined,
-          },
-        });
-      });
-    });
-  });
-  return messages;
-}
-
 export function extractToolCalls(events) {
   const results = new Map();
   (events ?? []).forEach((event) => {
@@ -131,6 +63,102 @@ export function extractToolCalls(events) {
     });
   });
   return calls;
+}
+
+function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
+  // Endpoint pages newest-first; reverse for creation order within a turn.
+  const artifactsByTurn = new Map();
+  [...artifacts].reverse().forEach((artifact) => {
+    const list = artifactsByTurn.get(artifact.turn_id) ?? [];
+    list.push(artifact);
+    artifactsByTurn.set(artifact.turn_id, list);
+  });
+
+  const messages = [];
+  let taskBatches = [];
+  (turns ?? []).forEach((turn, index) => {
+    const events = turnEventsList[index] ?? [];
+    const taskCalls = new Map(extractToolCalls(events).map((call) => [call.toolCallId, call]));
+    events.filter((event) => event.type === 'tool_result').forEach((event) => {
+      const items = extractTaskList(event.metadata);
+      if (items === undefined) return;
+      const call = taskCalls.get(event.tool_call_id);
+      taskBatches = updateTaskBatches({
+        batches: taskBatches,
+        tasks: items,
+        turnId: turn.id,
+        anchorId: `${turn.id}:summary`,
+        label: turn.user_input,
+        createdSubjects: call?.toolName === 'task_create' && call.status !== 'error'
+          && call.arguments?.subject ? [call.arguments.subject] : [],
+      });
+    });
+    const tasks = events
+      .filter((event) => event.type === 'tool_result')
+      .map((event) => extractTaskList(event.metadata))
+      .findLast((items) => items !== undefined);
+    if (turn?.user_input) {
+      const selectionContext = extractSelectionContext(turnEventsList[index]);
+      messages.push({
+        role: 'user',
+        content: turn.user_input,
+        ...(selectionContext.length && { selectionContext }),
+      });
+    }
+    // tools_summary is declared but never actually written server-side — always [].
+    if (turn?.tool_call_count > 0 || tasks !== undefined) {
+      messages.push({
+        role: 'assistant',
+        toolCall: {
+          toolCallId: `${turn.id}:summary`,
+          status: 'summary',
+          summaryText: turn.tool_call_count > 0
+            ? `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}` : 'Tasks',
+          turnId: turn.id,
+          ...(tasks !== undefined && { tasks }),
+        },
+      });
+    }
+    // Artifacts come from a mid-turn tool call, so they precede assistant text on the wire.
+    (artifactsByTurn.get(turn?.id) ?? []).forEach((artifact) => {
+      messages.push({ role: 'assistant', uiArtifact: toUiArtifact(artifact) });
+    });
+    // See docs/chat-ao-component.md#tool-call-activity and #question-flow.
+    const resultsByCallId = new Map();
+    events.forEach((event) => {
+      if (event.type === 'tool_result') resultsByCallId.set(event.tool_call_id, event);
+    });
+    events.forEach((event) => {
+      if (event.type !== 'assistant_message') return;
+      if (event.content) messages.push({ role: 'assistant', content: event.content });
+      (event.tool_calls ?? []).forEach((call) => {
+        if (call.name !== 'ask_user_question') return;
+        const resultEvent = resultsByCallId.get(call.id);
+        if (resultEvent?.metadata?.type !== 'ask_user_question') return;
+        let args = {};
+        try {
+          args = JSON.parse(call.arguments ?? '{}');
+        } catch {
+          args = {};
+        }
+        messages.push({
+          role: 'assistant',
+          questionResponse: {
+            context: args.context ?? null,
+            questions: args.questions ?? [],
+            answers: resultEvent.metadata.answers ?? [],
+            declined: !!resultEvent.metadata.declined,
+          },
+        });
+      });
+    });
+  });
+  const batchesByAnchor = new Map(taskBatches.map((batch) => [batch.anchorId, batch]));
+  return messages.map((message) => {
+    const taskBatch = batchesByAnchor.get(message.toolCall?.toolCallId);
+    return taskBatch
+      ? { ...message, toolCall: { ...message.toolCall, taskBatch } } : message;
+  });
 }
 
 export async function fetchTurnEvents(turnId) {
