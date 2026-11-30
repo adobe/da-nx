@@ -89,7 +89,7 @@ class NxMarketplace extends LitElement {
         ${getActions({ ...item, view: this._view, listPath: window.location.pathname })
     .map(({ label, href, external }) => html`
           <a
-            class="item-action nx-btn-primary"
+            class="item-action nx-btn-outline"
             href=${href}
             target=${external ? '_blank' : nothing}
             rel=${external ? 'noopener noreferrer' : nothing}

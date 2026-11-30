@@ -160,7 +160,7 @@ class NxMarketplaceDetails extends LitElement {
           ${item.description ? html`<p class="description">${item.description}</p>` : nothing}
           <div class="actions">
             <a
-              class="action nx-btn-primary"
+              class="action nx-btn-outline"
               href=${item.docHref}
               target="_blank"
               rel="noopener noreferrer"
