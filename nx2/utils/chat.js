@@ -53,8 +53,8 @@ async function resolveAoChatConfig(context) {
   };
 }
 
-export async function useAoChat() {
-  const { useAoChat: enabled } = await resolveAoChatConfig();
+export async function useAoChat({ context } = {}) {
+  const { useAoChat: enabled } = await resolveAoChatConfig(context);
   return enabled;
 }
 
