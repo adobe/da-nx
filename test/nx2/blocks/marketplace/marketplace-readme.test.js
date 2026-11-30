@@ -7,6 +7,7 @@ import {
   preloadReadmeRenderer,
   fetchLastCommitDate,
   formatDate,
+  toUrl,
 } from '../../../../nx2/blocks/marketplace/marketplace-readme.js';
 
 const TRELLO = {
@@ -195,5 +196,17 @@ describe('formatDate', () => {
 
   it('returns undefined for empty or invalid values', () => {
     [undefined, '', 'soon'].forEach((value) => expect(formatDate(value), String(value)).to.equal(undefined));
+  });
+});
+
+describe('toUrl', () => {
+  it('returns a URL, resolving against a base', () => {
+    expect(toUrl('https://github.com/o/r').href).to.equal('https://github.com/o/r');
+    expect(toUrl('docs/a.md', 'https://github.com/o/r/blob/HEAD/').href)
+      .to.equal('https://github.com/o/r/blob/HEAD/docs/a.md');
+  });
+
+  it('returns undefined when the value cannot be parsed', () => {
+    [undefined, '', 'not a url'].forEach((value) => expect(toUrl(value), String(value)).to.equal(undefined));
   });
 });

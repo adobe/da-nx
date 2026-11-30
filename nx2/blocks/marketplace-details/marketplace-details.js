@@ -9,6 +9,7 @@ import {
   preloadReadmeRenderer,
   fetchLastCommitDate,
   formatDate,
+  toUrl,
 } from '../marketplace/marketplace-readme.js';
 
 const [buttonStyle, style] = await Promise.all([
@@ -18,13 +19,7 @@ const [buttonStyle, style] = await Promise.all([
 
 const README_ERROR = 'Could not load the README.';
 
-const normalizeHref = (value) => {
-  try {
-    return new URL(value).href.replace(/\/$/, '');
-  } catch {
-    return undefined;
-  }
-};
+const normalizeHref = (value) => toUrl(value)?.href.replace(/\/$/, '');
 
 const decodeHash = (hash = '') => {
   try {
