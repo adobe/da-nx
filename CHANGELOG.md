@@ -1,3 +1,10 @@
+## [1.68.11](https://github.com/adobe/da-nx/compare/v1.68.10...v1.68.11) (2026-11-30)
+
+
+### Bug Fixes
+
+* **quick-edit:** support lib-franklin.js projects ([fd913ef](https://github.com/adobe/da-nx/commit/fd913efd9ef2858c65e7f211fb60c7b5d738b7c9))
+
 ## [1.68.10](https://github.com/adobe/da-nx/compare/v1.68.9...v1.68.10) (2026-11-27)
 
 
