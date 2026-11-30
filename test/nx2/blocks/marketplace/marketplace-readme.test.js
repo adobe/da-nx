@@ -184,8 +184,13 @@ describe('fetchLastCommitDate', () => {
 
 describe('formatDate', () => {
   it('formats dates like Oct 28, 2026 without shifting the day', () => {
-    expect(formatDate('2026-10-28T23:30:00Z')).to.equal('Oct 28, 2026');
+    expect(formatDate('2026-10-28T12:00:00Z')).to.equal('Oct 28, 2026');
     expect(formatDate('2026-10-01')).to.equal('Oct 1, 2026');
+  });
+
+  it('keeps the authored day for non-ISO sheet dates in every timezone', () => {
+    expect(formatDate('Oct 28, 2026')).to.equal('Oct 28, 2026');
+    expect(formatDate('10/28/2026')).to.equal('Oct 28, 2026');
   });
 
   it('returns undefined for empty or invalid values', () => {

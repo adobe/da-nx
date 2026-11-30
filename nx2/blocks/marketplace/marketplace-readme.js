@@ -84,12 +84,14 @@ export async function fetchLastCommitDate({ commitsHref }) {
   }
 }
 
-const DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
-  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-});
+const DATE_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
+// Shown in the viewer's timezone, like GitHub.
+// `YYYY-MM-DD` would parse as UTC, so read it as local too.
 export function formatDate(value) {
-  const time = Date.parse(value ?? '');
+  const local = DATE_ONLY.test(value ?? '') ? `${value}T00:00` : value;
+  const time = Date.parse(local ?? '');
   return Number.isNaN(time) ? undefined : DATE_FORMAT.format(time);
 }
 
