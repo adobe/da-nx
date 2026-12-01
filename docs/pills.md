@@ -79,13 +79,21 @@ types.items = [
 ];
 ```
 
+### Comments
+
+Set an item's `comment` to plain text to show a comment button immediately after its close/pin button. It is also available on read-only pills without a close button. Missing, null, empty, or whitespace-only comments show no button.
+
+Click or press Enter/Space on the comment button to open an anchored `nx-popover`. Focus moves into the labeled comment dialog; hover or focus alone does not open it. Escape, Shift+Tab, the Close button, or activating the trigger again closes it and returns focus to the trigger. Tab out or clicking elsewhere dismisses without taking focus back. Comments wrap, preserve line breaks, and are never interpreted as HTML.
+
+The comment closes when the item list is replaced or the component is removed, so a filter or navigation cannot leave an old comment open. Comment controls do not remove, pin, or activate items.
+
 ## Item shape
 
 ```js
 {
   id: 'unique-id',       // required
   label: 'Display name', // required
-  title: 'Hover text',   // optional — defaults to label; use '' for no tooltip
+  comment: 'Details',    // optional — plain-text comment opened from a comment button
   type: 'block',         // 'block' | 'text' | 'image' | 'folder' | 'file' — picks the icon
   thumbnail: 'blob:...', // optional — shown instead of the type icon
   pinnable: true,        // optional — shows a pin button instead of remove; label becomes clickable
@@ -161,7 +169,7 @@ nx-pills {
 }
 ```
 
-Each pill is capped at 200px wide (240px at `size="m"`) and its label is truncated with an ellipsis beyond that; by default the full label is in the pill's tooltip. An item's `title` overrides that tooltip without changing the displayed label; an empty string disables it. Hosts showing labels that are only distinguishable in full (for example IDs or emails that share a long prefix) can change the cap:
+Each pill is capped at 200px wide (240px at `size="m"`) and its label is truncated with an ellipsis beyond that; the full label is in the pill's tooltip. Hosts showing labels that are only distinguishable in full (for example IDs or emails that share a long prefix) can change the cap:
 
 | Custom property        | Default                     | Applies to              |
 | ---------------------- | --------------------------- | ----------------------- |
