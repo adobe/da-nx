@@ -99,7 +99,7 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
           summaryText: turn.tool_call_count > 0
             ? `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}` : 'Tasks',
           turnId: turn.id,
-          ...(tasks !== undefined && { tasks, taskLabel: turn.user_input }),
+          ...(tasks !== undefined && { tasks }),
         },
       });
     }

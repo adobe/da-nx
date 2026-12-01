@@ -16,35 +16,24 @@ on tool results with `metadata.type: "task_list_update"` and `metadata.items`.
 The controller publishes the latest snapshot to the shared session,
 and chat renders a collapsible Tasks panel above the input, with pending,
 in-progress, and completed states, active-form labels, completion counts, and
-per-task results. Task tool results retain their complete snapshots, keyed by their
-existing tool-call IDs. There is no client-side task ID generation, batch reconstruction,
-subject matching, or ownership inference. Coworker history attaches each turn's final
-snapshot to its existing tool summary without expanding tool details.
-Empty live snapshots clear the live panel without deleting earlier tool snapshots;
+per-task results. There is one list: every valid snapshot replaces the previous
+list, with no client-side task IDs, batch reconstruction, or historical snapshot
+selection. Coworker history restores the latest snapshot from the already-fetched
+turn summaries without expanding tool details. Empty snapshots clear the panel;
 new or switched episodes clear the previous episode's tasks.
-Restored task panels start collapsed on refresh or session load. New live task
-panels start expanded; subsequent progress preserves the user's expand/collapse choice.
-Selecting an older tool snapshot pins that snapshot rather than following live updates.
-New task IDs or a successful new creation open live progress again, even if IDs are reused.
-The panel header identifies its originating prompt when available.
+Restored panels start collapsed on refresh, remount, or session load. The first
+live list starts expanded; later updates preserve the user's expand/collapse choice.
 Routine `task_create` and `task_update` cards are hidden from the transcript;
 failures and other work tools remain visible. Raw task calls are still available
 inside restored tool summaries.
-The close button remembers dismissal in localStorage, scoped to the chat scope,
-conversation, and server turn ID (or tool-call ID when the turn ID is unavailable).
-Progress updates stay quiet after dismissal. New work opens the live panel expanded.
-A new prompt without new tasks does not reopen it. Restoring the latest snapshot also
-honors legacy conversation-level dismissal.
-Dismissal is local to this browser. If storage is unavailable, dismissal still
-works for the mounted chat view without deleting task progress.
-Each task-producing tool result has a compact "View tasks" action with its snapshot's
-completion count, even while the panel is open. The routine task card itself stays hidden.
-Restored history has one link per turn summary. Each link opens exactly the tasks at
-that point, not their later statuses, and leaves the tool disclosure unchanged.
-Standalone live events update the panel immediately; the durable link is attached
-when the task tool finishes, using its metadata snapshot or, if absent, a live snapshot
-received during that call in the same turn. No synthetic transcript entry is created
-for standalone events.
+The close button dismisses the panel only in the mounted view. Progress, later turns,
+new task lists, and tool completion do not undo that dismissal. One compact
+"View tasks" control above the input shows the latest completion count and reopens
+the current list expanded, focusing its header. It does not depend on visible tool
+cards or create links beside old transcript entries.
+Reloading or switching sessions resets dismissal and restores the list collapsed.
+Task visibility never reads or writes localStorage; older saved dismissal keys are
+ignored. There is no inferred task-list identity or attempt to detect a new batch.
 The panel shows every task without an inner scrollbar. Titles and descriptions
 (or completion results) occupy one line each, with ellipses and full-text tooltips.
 

@@ -17,7 +17,6 @@ import { loadSiteConfig } from '../chat/utils/api.js';
 import { resolveHarness } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
 import { fetchResolvedManifestId } from './utils/manifest.js';
-import { loadDismissedTaskIds, saveDismissedTaskIds } from './utils/tasks.js';
 import {
   COWORKER_SKILLS_PATH, ENTERPRISE_CONTEXT_PATH, getCoworkerHref, loadCoworkerNav,
 } from './utils/coworker-nav.js';
@@ -28,7 +27,7 @@ import { getConfig } from '../../scripts/nx.js';
 import { CHAT_EVENT, skillsAppHref } from '../../utils/chat.js';
 import { PANEL_EVENT } from '../../utils/panel.js';
 import {
-  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList,
+  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList, renderTaskRecovery,
 } from './renderers.js';
 import { renderChatStatus, chatStatusStyle } from '../shared/chat/status/status.js';
 import { showToast } from '../shared/toast/toast.js';
@@ -51,7 +50,6 @@ export default class NxChatAo extends LitElement {
   static properties = {
     messages: { type: Array },
     tasks: { type: Array },
-    _taskLabel: { state: true },
     thinking: { type: Boolean },
     episodes: { type: Array },
     episodeId: { type: String },
@@ -197,7 +195,7 @@ export default class NxChatAo extends LitElement {
   _onControllerUpdate({
     messages, thinking, streamingText, episodes, episodeId,
     pendingQuestion, pendingPlanApproval, pendingPermission, loadingEpisode, staleEpisode,
-    access, tasks, taskTurnId, taskCreationId,
+    access, tasks,
   }) {
     this.messages = streamingText
       ? [...(messages ?? []), { role: 'assistant', content: streamingText, streaming: true }]
@@ -205,46 +203,14 @@ export default class NxChatAo extends LitElement {
     this.thinking = thinking;
     this.episodes = episodes;
     const scope = this._session?.scope;
-    const restoring = !this._taskViews || this._taskDismissalScope !== scope
-      || this.episodeId !== episodeId || loadingEpisode || this.loadingEpisode;
-    if (restoring) {
-      this._taskDismissalScope = scope;
-      this._taskViews = new Map();
-      this._selectedTaskCallId = undefined;
+    if (this._taskScope !== scope || this.episodeId !== episodeId
+      || loadingEpisode || this.loadingEpisode) {
+      this._tasksDismissed = false;
+      this._tasksExpanded = false;
+    } else if (tasks?.length && !this.tasks?.length && !this._tasksDismissed) {
+      this._tasksExpanded = true;
     }
-    const previousIds = new Set((this._liveTasks ?? []).map((task) => String(task.id)));
-    const newTasks = tasks?.some((task) => !previousIds.has(String(task.id)));
-    const newCreation = taskCreationId && taskCreationId !== this._taskCreationId;
-    const newWork = !restoring && tasks?.length && (newTasks || newCreation);
-    if (newWork) this._selectedTaskCallId = undefined;
-    const latestCall = messages?.findLast((message) => message.toolCall?.tasks)?.toolCall;
-    const selected = this._selectedTaskCallId
-      ? messages?.find((message) => (
-        message.toolCall?.toolCallId === this._selectedTaskCallId
-      ))?.toolCall
-      : undefined;
-    this._taskSourceId = selected?.turnId ?? (selected ? selected.toolCallId : taskTurnId)
-      ?? latestCall?.turnId ?? latestCall?.toolCallId;
-    if (!this._taskViews.has(this._taskSourceId)) {
-      const dismissedIds = loadDismissedTaskIds({
-        scope, episodeId, sourceId: this._taskSourceId, legacy: restoring,
-      });
-      this._taskViews.set(this._taskSourceId, {
-        dismissed: !!dismissedIds.length || (!restoring && !!this._tasksDismissed),
-        expanded: !restoring && !!this._tasksExpanded,
-      });
-    }
-    const taskView = this._taskViews.get(this._taskSourceId);
-    if (newWork) {
-      taskView.dismissed = false;
-      taskView.expanded = true;
-      saveDismissedTaskIds({ scope, episodeId, sourceId: this._taskSourceId, taskIds: [] });
-    }
-    this._tasksDismissed = taskView.dismissed;
-    this._tasksExpanded = taskView.expanded;
-    this._taskCreationId = taskCreationId;
-    this._liveTasks = tasks;
-    this._taskLabel = selected?.taskLabel ?? latestCall?.taskLabel;
+    this._taskScope = scope;
     this.episodeId = episodeId;
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
@@ -252,7 +218,7 @@ export default class NxChatAo extends LitElement {
     this.loadingEpisode = loadingEpisode;
     this.staleEpisode = staleEpisode;
     this.access = access;
-    this.tasks = selected?.tasks ?? tasks;
+    this.tasks = tasks;
     if (this._pendingAutoSend && ['denied', 'error'].includes(access?.status)) {
       this._pendingAutoSend = undefined;
       this._promptRequest = undefined;
@@ -310,34 +276,12 @@ export default class NxChatAo extends LitElement {
   }
 
   _dismissTasks() {
-    this._taskViews.get(this._taskSourceId).dismissed = true;
     this._tasksDismissed = true;
-    saveDismissedTaskIds({
-      scope: this._session?.scope,
-      episodeId: this.episodeId,
-      sourceId: this._taskSourceId,
-      taskIds: this.tasks.map((task) => String(task.id ?? task.subject)),
-    });
   }
 
-  async _reopenTasks(toolCallId) {
-    const call = this.messages.find((message) => (
-      message.toolCall?.toolCallId === toolCallId
-    ))?.toolCall;
-    if (!call?.tasks?.length) return;
-    this._selectedTaskCallId = toolCallId;
-    this._taskSourceId = call.turnId ?? toolCallId;
-    this._taskViews.set(this._taskSourceId, { dismissed: false, expanded: true });
-    this.tasks = call.tasks;
-    this._taskLabel = call.taskLabel;
+  async _reopenTasks() {
     this._tasksDismissed = false;
     this._tasksExpanded = true;
-    saveDismissedTaskIds({
-      scope: this._session?.scope,
-      episodeId: this.episodeId,
-      sourceId: this._taskSourceId,
-      taskIds: [],
-    });
     await this.updateComplete;
     this.shadowRoot.querySelector('.task-list-header')?.focus();
   }
@@ -524,6 +468,13 @@ export default class NxChatAo extends LitElement {
       ...this.access,
       onAction: this.access.status === 'denied' ? openProfileMenu : () => this._session.retryAccess(),
     }) : undefined;
+    const taskView = this._tasksDismissed
+      ? renderTaskRecovery(this.tasks, { onShowTasks: () => this._reopenTasks() })
+      : renderTaskList(this.tasks, {
+        onDismiss: () => this._dismissTasks(),
+        expanded: !!this._tasksExpanded,
+        onToggle: (expanded) => { this._tasksExpanded = expanded; },
+      });
 
     return html`
       <div class="chat-header">
@@ -571,7 +522,6 @@ export default class NxChatAo extends LitElement {
             thinking: this.thinking || !!this.pendingQuestion
               || !!this.pendingPlanApproval || !!this.pendingPermission,
             onExpandToolCall: (toolCallId) => this._controller.hydrateToolCall(toolCallId),
-            onShowTasks: (toolCallId) => this._reopenTasks(toolCallId),
           })}
             ${this.pendingQuestion ? html`
               <div class="message message-assistant">
@@ -602,15 +552,7 @@ export default class NxChatAo extends LitElement {
         </div>
       </div>
       <div class="chat-form-wrap">
-        ${!this.access && !this.loadingEpisode && !this._tasksDismissed ? renderTaskList(this.tasks, {
-          onDismiss: () => this._dismissTasks(),
-          expanded: !!this._tasksExpanded,
-          label: this._taskLabel,
-          onToggle: (expanded) => {
-            this._tasksExpanded = expanded;
-            this._taskViews.get(this._taskSourceId).expanded = expanded;
-          },
-        }) : nothing}
+        ${!this.access && !this.loadingEpisode ? taskView : nothing}
         <nx-ao-input
           .disabled=${!!this.access}
           .blocked=${this._blocked}

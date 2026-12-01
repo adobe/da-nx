@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import { render } from 'da-lit';
 import {
-  renderMessages as renderAoMessages, renderPermissionCard, renderTaskList,
+  renderMessages as renderAoMessages, renderPermissionCard, renderTaskList, renderTaskRecovery,
 } from '../../../../nx2/blocks/chat-ao/renderers.js';
 import { renderMessages as renderChatMessages } from '../../../../nx2/blocks/chat/renderers/renderers.js';
 import { getResponseCopies } from '../../../../nx2/blocks/shared/chat/copy-button.js';
@@ -12,96 +12,47 @@ function mount(pending, onDecide) {
   return host;
 }
 
-describe('dismissed task recovery', () => {
-  ['history', 'live'].forEach((source) => {
-    it(`keeps a snapshot link at each ${source} activity even while the panel is open`, () => {
-      const host = document.createElement('div');
-      const tasks = [{ id: '1', subject: 'Inspect the page', status: 'completed' }];
-      const taskCalls = source === 'history'
-        ? [
-          { toolCallId: 'origin', status: 'summary', summaryText: 'Used 2 tools', tasks },
-          {
-            toolCallId: 'later',
-            status: 'summary',
-            summaryText: 'Used 3 tools',
-            tasks: [
-              { ...tasks[0], status: 'pending' },
-            ],
-          },
-        ]
-        : [
-          { toolCallId: 'origin', toolName: 'task_create', status: 'success', tasks },
-          {
-            toolCallId: 'later',
-            toolName: 'task_update',
-            status: 'success',
-            tasks: [
-              { ...tasks[0], status: 'pending' },
-            ],
-          },
-        ];
-      const messages = [...taskCalls, { status: 'summary', summaryText: 'Used 1 tool' }]
-        .map((toolCall) => ({ role: 'assistant', toolCall }));
-      const shown = [];
-      render(renderAoMessages({
-        messages, onShowTasks: (id) => shown.push(id),
-      }), host);
-      const actions = host.querySelectorAll('.task-reopen');
-      expect(actions).to.have.length(2);
-      expect(actions[0].closest('.message'))
-        .to.equal(host.querySelectorAll('.message')[0]);
-      expect(actions[0].textContent).to.equal('View tasks · 1/1');
-      expect(actions[1].textContent).to.equal('View tasks · 0/1');
-      actions[0].click();
-      actions[1].click();
-      expect(shown).to.deep.equal(['origin', 'later']);
-      expect(host.querySelector('details').open).to.equal(false);
-
-      render(renderAoMessages({
-        messages, onShowTasks: (id) => shown.push(id),
-      }), host);
-      expect(host.querySelectorAll('.task-reopen')).to.have.length(2);
-      expect(host.querySelectorAll('.message')).to.have.length(3);
-    });
-  });
-
-  it('uses each tool snapshot count and prompt label', () => {
+describe('task recovery and activity', () => {
+  it('renders a single recovery button with current progress', () => {
     const host = document.createElement('div');
-    const messages = ['first', 'second'].map((toolCallId) => ({
-      role: 'assistant',
-      toolCall: {
-        toolCallId,
-        toolName: 'task_create',
-        status: 'success',
-        taskLabel: toolCallId,
-        tasks: toolCallId === 'first'
-          ? [{ id: '1', subject: 'Inspect', status: 'completed' }]
-          : [
-            { id: '1', subject: 'Publish', status: 'pending' },
-            { id: '2', subject: 'Review', status: 'completed' },
-          ],
-      },
-    }));
-    const shown = [];
-    render(renderAoMessages({ messages, onShowTasks: (id) => shown.push(id) }), host);
-    const actions = [...host.querySelectorAll('.task-reopen')];
-    expect(actions.map((action) => action.textContent)).to.deep.equal([
-      'View tasks · 1/1', 'View tasks · 1/2',
-    ]);
-    actions.forEach((action) => action.click());
-    expect(shown).to.deep.equal(['first', 'second']);
-    expect(actions[0].getAttribute('aria-label')).to.include('for first');
+    let shown = false;
+    render(renderTaskRecovery([
+      { id: '1', subject: 'Inspect', status: 'completed' },
+      { id: '2', subject: 'Publish', status: 'pending' },
+    ], { onShowTasks: () => { shown = true; } }), host);
+    const action = host.querySelector('.task-reopen');
+    expect(action.textContent).to.equal('View tasks · 1/2');
+    expect(action.getAttribute('aria-label')).to.equal('View latest tasks, 1 of 2 completed');
+    action.click();
+    expect(shown).to.equal(true);
+    render(renderTaskRecovery([]), host);
+    expect(host.querySelector('.task-reopen')).to.equal(null);
   });
 
-  it('does not invent recovery links for standalone updates without a tool result', () => {
+  it('does not render historical recovery links in tool activity', () => {
     const host = document.createElement('div');
     const messages = [
-      { role: 'user', content: 'Inspect the page' },
-      { role: 'assistant', content: 'Done' },
-      { role: 'user', content: 'An unrelated question' },
+      {
+        role: 'assistant',
+        toolCall: {
+          toolCallId: 't1:summary',
+          status: 'summary',
+          tasks: [{ id: '1', subject: 'Inspect', status: 'completed' }],
+        },
+      },
+      {
+        role: 'assistant',
+        toolCall: {
+          toolCallId: 'create-1',
+          toolName: 'task_create',
+          status: 'success',
+          tasks: [{ id: '1', subject: 'Publish', status: 'pending' }],
+        },
+      },
     ];
-    render(renderAoMessages({ messages, onShowTasks: () => {} }), host);
+    render(renderAoMessages({ messages }), host);
     expect(host.querySelector('.task-reopen')).to.equal(null);
+    expect(host.querySelectorAll('.message')).to.have.length(1);
   });
 
   it('hides routine task rows without hiding failures or actual work tools', () => {

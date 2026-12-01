@@ -31,18 +31,16 @@ const PERMISSION_TOOL_LABELS = {
 };
 
 export function renderTaskList(tasks, {
-  onDismiss, expanded = true, onToggle, label,
+  onDismiss, expanded = true, onToggle,
 } = {}) {
   if (!tasks?.length) return nothing;
   const completed = tasks.filter((task) => task.status === 'completed').length;
   return html`
     <div class="task-list-wrap">
       <details class="task-list" ?open=${expanded} @toggle=${(event) => onToggle?.(event.currentTarget.open)}>
-        <summary class="task-list-header" aria-label=${label ? `Tasks for ${label}` : 'Tasks'}>
+        <summary class="task-list-header">
           <svg class="task-list-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>
-          <span class="task-list-label" title=${label ?? 'Tasks'}>
-            Tasks${label ? html` &middot; ${label}` : nothing}
-          </span>
+          <span>Tasks</span>
           <span class="task-list-count" role="status">${completed}/${tasks.length} completed</span>
         </summary>
         <ol>
@@ -160,34 +158,25 @@ function isRoutineTaskCall(toolCall) {
     && toolCall.status !== 'error';
 }
 
-function renderTaskRecovery({ toolCall, onShowTasks }) {
-  const { tasks, toolCallId, taskLabel } = toolCall;
+export function renderTaskRecovery(tasks, { onShowTasks } = {}) {
+  if (!tasks?.length) return nothing;
   const completed = tasks.filter((task) => task.status === 'completed').length;
   return html`
     <button
       type="button"
       class="task-reopen"
-      data-task-tool-call-id=${toolCallId}
-      title=${taskLabel ? `Tasks for ${taskLabel} at this point` : 'Tasks at this point'}
-      aria-label=${`View tasks${taskLabel ? ` for ${taskLabel}` : ''}, ${completed} of ${tasks.length} completed at this point`}
-      @click=${() => onShowTasks(toolCallId)}
+      aria-label=${`View latest tasks, ${completed} of ${tasks.length} completed`}
+      @click=${onShowTasks}
     >View tasks &middot; ${completed}/${tasks.length}</button>
   `;
 }
 
 export function renderAssistantMessageBody(msg, {
-  onExpandToolCall, onShowTasks,
+  onExpandToolCall,
 } = {}) {
   if (msg.toolCall) {
-    const hideTaskCall = isRoutineTaskCall(msg.toolCall);
-    const showTasks = onShowTasks && msg.toolCall.toolCallId && msg.toolCall.tasks?.length;
-    if (hideTaskCall && !showTasks) return nothing;
-    return html`
-      <div class="tool-call-activity">
-        ${hideTaskCall ? nothing : renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall })}
-        ${showTasks ? renderTaskRecovery({ toolCall: msg.toolCall, onShowTasks }) : nothing}
-      </div>
-    `;
+    if (isRoutineTaskCall(msg.toolCall)) return nothing;
+    return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
   }
   if (msg.uiArtifact) return renderUiArtifact(msg.uiArtifact);
   if (msg.questionResponse) return renderQuestionResponseCard(msg.questionResponse);
@@ -221,19 +210,17 @@ function renderPermissionArguments(value) {
 }
 
 export function renderMessages({
-  messages = [], thinking, onExpandToolCall, onShowTasks,
+  messages = [], thinking, onExpandToolCall,
 } = {}) {
   const copies = getResponseCopies({ messages, thinking });
   return messages.map((msg, index) => {
-    const showTasks = onShowTasks && msg.toolCall?.toolCallId && msg.toolCall.tasks?.length;
-    if (msg.role === 'assistant' && isRoutineTaskCall(msg.toolCall) && !showTasks) {
+    if (msg.role === 'assistant' && isRoutineTaskCall(msg.toolCall)) {
       return nothing;
     }
     return msg.role === 'assistant' ? html`
     <div class="message message-assistant">
       ${renderAssistantMessageBody(msg, {
     onExpandToolCall,
-    onShowTasks,
   })}
       ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
     </div>

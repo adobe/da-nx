@@ -73,8 +73,6 @@ export default class BaseChatController {
     this._onUpdate({
       messages: this._messages,
       tasks: this._tasks,
-      taskTurnId: this._taskTurnId,
-      taskCreationId: this._taskCreationId,
       thinking: this._thinking,
       streamingText: this._streamingText,
       episodes: this._episodes,
@@ -190,9 +188,6 @@ export default class BaseChatController {
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
     this._tasks = undefined;
-    this._taskTurnId = undefined;
-    this._taskCreationId = undefined;
-    this._taskSnapshotsAtStart = undefined;
     this._thinking = false;
     this._loadingEpisode = false;
     this._warmedEpisodeId = undefined;
@@ -382,19 +377,10 @@ export default class BaseChatController {
     } = evt.data ?? {};
     if (DEDICATED_SUMMARY_TOOLS.has(toolName)) return;
     const title = metadata?.skill_title;
-    const turnId = evt.turn_id ?? evt.data?.turn_id;
-    const taskLabel = ['task_create', 'task_update'].includes(toolName)
-      ? this._messages.findLast((message) => message.role === 'user')?.content : undefined;
-    if (['task_create', 'task_update'].includes(toolName)) {
-      this._taskSnapshotsAtStart ??= new Map();
-      this._taskSnapshotsAtStart.set(toolCallId, this._tasks);
-    }
     const patch = {
       toolName,
       status: 'running',
       arguments: args,
-      ...(turnId && { turnId }),
-      ...(taskLabel && { taskLabel }),
       ...(title && { title }),
     };
     if (this._messages.some((m) => m.toolCall?.toolCallId === toolCallId)) {
@@ -409,7 +395,6 @@ export default class BaseChatController {
     const tasks = extractTaskList({ type: evt.type, items: evt.data?.items });
     if (tasks === undefined) return;
     this._tasks = tasks;
-    this._taskTurnId = evt.turn_id ?? evt.data?.turn_id ?? this._taskTurnId;
     this._update();
   }
 
@@ -418,24 +403,8 @@ export default class BaseChatController {
       tool_call_id: toolCallId, result, success, duration_s: durationS, metadata,
     } = evt.data ?? {};
     const status = success ? 'success' : 'error';
-    const toolCall = this._messages.find((message) => (
-      message.toolCall?.toolCallId === toolCallId
-    ))?.toolCall;
-    const isTaskCall = ['task_create', 'task_update'].includes(toolCall?.toolName);
-    const turnId = evt.turn_id ?? evt.data?.turn_id ?? toolCall?.turnId;
-    const hasLiveSnapshot = this._taskSnapshotsAtStart?.has(toolCallId)
-      && this._taskSnapshotsAtStart.get(toolCallId) !== this._tasks
-      && (!turnId || !this._taskTurnId || turnId === this._taskTurnId);
-    const tasks = extractTaskList(metadata)
-      ?? (success && isTaskCall && hasLiveSnapshot ? this._tasks : undefined);
-    this._taskSnapshotsAtStart?.delete(toolCallId);
-    if (tasks !== undefined) {
-      this._tasks = tasks;
-      this._taskTurnId = evt.turn_id ?? evt.data?.turn_id ?? toolCall?.turnId ?? this._taskTurnId;
-    }
-    if (success && toolCall?.toolName === 'task_create' && tasks !== undefined) {
-      this._taskCreationId = toolCallId;
-    }
+    const tasks = extractTaskList(metadata);
+    if (tasks !== undefined) this._tasks = tasks;
     this._messages = this._messages.map((m) => {
       if (m.toolCall?.toolCallId !== toolCallId) return m;
       const title = m.toolCall.title ?? metadata?.skill_title;
@@ -447,8 +416,6 @@ export default class BaseChatController {
           result,
           durationS,
           ...(title && { title }),
-          ...(tasks !== undefined && { tasks }),
-          ...(turnId && { turnId }),
         },
       };
     });
