@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import {
   getReadmeSource,
-  resolveReadmeUrls,
+  sanitizeReadme,
   fetchReadme,
   renderReadme,
   preloadReadmeRenderer,
@@ -13,7 +13,6 @@ import {
 const TRELLO = {
   rawHref: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/README.md',
   rawBase: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/',
-  htmlBase: 'https://github.com/markszulc/ew-ext-trello/blob/HEAD/',
   owner: 'markszulc',
   commitsHref: 'https://api.github.com/repos/markszulc/ew-ext-trello/commits?per_page=1',
 };
@@ -32,7 +31,6 @@ describe('getReadmeSource', () => {
     expect(getReadmeSource('https://github.com/adobe-rnd/aem-apps/tree/main/tools/apps/msm')).to.deep.equal({
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/',
-      htmlBase: 'https://github.com/adobe-rnd/aem-apps/blob/main/tools/apps/msm/',
       owner: 'adobe-rnd',
       commitsHref: 'https://api.github.com/repos/adobe-rnd/aem-apps/commits?per_page=1&sha=main&path=tools%2Fapps%2Fmsm',
     });
@@ -42,7 +40,6 @@ describe('getReadmeSource', () => {
     expect(getReadmeSource('https://github.com/adobe-rnd/ew-extensions/blob/main/tools/block-editor/README.md')).to.deep.equal({
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/',
-      htmlBase: 'https://github.com/adobe-rnd/ew-extensions/blob/main/tools/block-editor/',
       owner: 'adobe-rnd',
       commitsHref: 'https://api.github.com/repos/adobe-rnd/ew-extensions/commits?per_page=1&sha=main&path=tools%2Fblock-editor%2FREADME.md',
     });
@@ -67,35 +64,77 @@ const el = (tagName, properties, children = []) => ({
   type: 'element', tagName, properties, children,
 });
 
-describe('resolveReadmeUrls', () => {
-  const { rawBase, htmlBase } = TRELLO;
+describe('sanitizeReadme', () => {
+  const { rawBase } = TRELLO;
+  const root = (children) => ({ type: 'root', children });
+  const text = (value) => ({ type: 'text', value });
 
-  it('resolves relative images and links against the repo', () => {
-    const hast = {
-      type: 'root',
-      children: [
-        el('p', {}, [el('img', { src: 'docs/shot.png' }), el('a', { href: 'CONTRIBUTING.md' })]),
-        el('a', { href: 'https://example.com/' }),
-      ],
-    };
-    resolveReadmeUrls({ hast, rawBase, htmlBase });
-    const [p, external] = hast.children;
-    expect(p.children[0].properties.src).to.equal(`${rawBase}docs/shot.png`);
-    expect(p.children[1].properties.href).to.equal(`${htmlBase}CONTRIBUTING.md`);
-    expect(external.properties.href).to.equal('https://example.com/');
+  it('unwraps links and keeps their text', () => {
+    const hast = root([el('p', {}, [
+      el('a', { href: 'https://example.com/' }, [text('docs')]),
+      text(' and '),
+      // eslint-disable-next-line no-script-url -- the payload under test
+      el('a', { href: 'javascript:alert(1)' }, [el('strong', {}, [text('bold')])]),
+    ])]);
+    sanitizeReadme({ hast, rawBase });
+    const [p] = hast.children;
+    expect(p.children.map(({ type, tagName }) => tagName ?? type)).to.deep.equal(['text', 'text', 'strong']);
+    expect(p.children.map((n) => n.value ?? n.children[0].value).join('')).to.equal('docs and bold');
   });
 
-  it('drops images that are not https', () => {
-    const hast = {
-      type: 'root',
-      children: [el('p', {}, [
-        el('img', { src: 'data:image/png;base64,AAAA' }),
-        el('img', { src: 'http://x.test/a.png' }),
-        el('img', { src: 'https://x.test/b.png' }),
-      ])],
-    };
-    resolveReadmeUrls({ hast, rawBase, htmlBase });
-    expect(hast.children[0].children.map(({ properties }) => properties.src)).to.deep.equal(['https://x.test/b.png']);
+  it('keeps images from GitHub hosts only, resolving relative ones against the repo', () => {
+    const srcs = [
+      'docs/shot.png',
+      'https://raw.githubusercontent.com/o/r/main/a.png',
+      'https://user-images.githubusercontent.com/1/b.png',
+      'https://github.com/user-attachments/assets/c',
+      'https://img.shields.io/badge/x',
+      'https://evil.example/github.com/x.png',
+      'https://github.com.evil.example/x.png',
+      'http://raw.githubusercontent.com/o/r/main/a.png',
+      'data:image/png;base64,AAAA',
+      // eslint-disable-next-line no-script-url -- the payload under test
+      'javascript:alert(1)',
+    ];
+    const hast = root([el('p', {}, srcs.map((src) => el('img', { src, alt: '' })))]);
+    sanitizeReadme({ hast, rawBase });
+    expect(hast.children[0].children.map(({ properties }) => properties.src)).to.deep.equal([
+      `${rawBase}docs/shot.png`,
+      'https://raw.githubusercontent.com/o/r/main/a.png',
+      'https://user-images.githubusercontent.com/1/b.png',
+      'https://github.com/user-attachments/assets/c',
+    ]);
+  });
+
+  it('removes elements that are not allowed, with their content', () => {
+    const hast = root([
+      el('script', {}, [text('alert(1)')]),
+      el('iframe', { src: 'https://example.com' }),
+      el('p', {}, [text('kept')]),
+      { type: 'raw', value: '<img src=x onerror=alert(1)>' },
+      { type: 'comment', value: 'x' },
+    ]);
+    sanitizeReadme({ hast, rawBase });
+    expect(hast.children).to.deep.equal([el('p', {}, [text('kept')])]);
+  });
+
+  it('keeps only allowed attributes', () => {
+    const hast = root([
+      el('p', { onClick: 'alert(1)', style: 'color:red', id: 'x' }, [text('t')]),
+      el('img', {
+        src: 'a.png', alt: 'a', title: 't', onError: 'alert(1)', srcSet: 'https://evil.example/a.png 2x',
+      }),
+      el('td', { align: 'right', onMouseOver: 'x' }, [text('1')]),
+      el('input', { type: 'checkbox', checked: true, disabled: true }),
+      el('input', { type: 'text', value: 'x' }),
+    ]);
+    sanitizeReadme({ hast, rawBase });
+    expect(hast.children.map(({ properties }) => properties)).to.deep.equal([
+      {},
+      { src: `${rawBase}a.png`, alt: 'a', title: 't' },
+      { align: 'right' },
+      { type: 'checkbox', checked: true, disabled: true },
+    ]);
   });
 });
 
@@ -121,18 +160,30 @@ describe('fetchReadme', () => {
 });
 
 describe('renderReadme', () => {
-  it('renders markdown as safe DOM', async () => {
-    const text = '## Hi\n\n[x](javascript:alert(1)) [rel](docs/a.md)\n\n<b>raw</b>\n\n| a | b |\n|---|---|\n| 1 | 2 |';
-    const fragment = await renderReadme({ text, ...TRELLO });
+  it('renders markdown as DOM without links, scripts or foreign images', async () => {
+    const md = [
+      '## Hi',
+      '[x](javascript:alert(1)) [rel](docs/a.md) <https://auto.example.com>',
+      '<script>alert(1)</script>',
+      '<img src="x" onerror="alert(1)">',
+      '![bad](javascript:alert(1)) ![badge](https://img.shields.io/b) ![ok](img/ok.png)',
+      '| a | b |\n|---|---|\n| 1 | 2 |',
+      '- [x] done',
+    ].join('\n\n');
+    const fragment = await renderReadme({ text: md, ...TRELLO });
     const div = document.createElement('div');
     div.append(fragment);
     expect(div.querySelector('h2').textContent).to.equal('Hi');
-    const [bad, rel] = div.querySelectorAll('a');
-    expect(bad.getAttribute('href')).to.equal('#');
-    expect(bad.getAttribute('target')).to.equal('_blank');
-    expect(rel.getAttribute('href')).to.equal(`${TRELLO.htmlBase}docs/a.md`);
-    expect(div.querySelector('b')).to.equal(null);
+    expect(div.querySelector('a')).to.equal(null);
+    expect(div.querySelector('p').textContent).to.contain('x rel');
+    expect(div.querySelector('script')).to.equal(null);
+    expect([...div.querySelectorAll('img')].map((img) => img.getAttribute('src')))
+      .to.deep.equal([`${TRELLO.rawBase}img/ok.png`]);
+    const withHandlers = [...div.querySelectorAll('*')]
+      .filter((node) => [...node.attributes].some(({ name }) => name.startsWith('on') || name === 'style'));
+    expect(withHandlers).to.deep.equal([]);
     expect(div.querySelector('table')).to.not.equal(null);
+    expect(div.querySelector('input[type="checkbox"]').disabled).to.equal(true);
   });
 });
 

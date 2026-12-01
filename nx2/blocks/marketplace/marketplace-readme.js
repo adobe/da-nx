@@ -1,8 +1,6 @@
 // Turns a GitHub Doc Url into its README and renders it as safe DOM.
-import { sanitizeLinks } from '../chat/utils/links.js';
 
 const RAW_ORIGIN = 'https://raw.githubusercontent.com';
-const HTML_ORIGIN = 'https://github.com';
 const API_ORIGIN = 'https://api.github.com';
 const README = 'README.md';
 const ERROR = 'Could not load README.';
@@ -50,11 +48,9 @@ export function getReadmeSource(docHref) {
   if (!path) return undefined;
 
   const dir = path.slice(0, path.lastIndexOf('/') + 1);
-  const [ref, ...dirPath] = dir.split('/');
   return {
     rawHref: `${RAW_ORIGIN}/${owner}/${repo}/${path}`,
     rawBase: `${RAW_ORIGIN}/${owner}/${repo}/${dir}`,
-    htmlBase: `${HTML_ORIGIN}/${owner}/${repo}/blob/${ref}/${dirPath.join('/')}`,
     owner,
     commitsHref: getCommitsHref({ owner, repo, kind: segments[0], path }),
   };
@@ -96,27 +92,55 @@ export function formatDate(value) {
   return Number.isNaN(time) ? undefined : DATE_FORMAT.format(time);
 }
 
-const resolve = ({ value, base }) => toUrl(value ?? '', base)?.href;
+// README content is third-party: only these elements (what the markdown renderer emits) and
+// attributes survive. Anything else is removed with its content; raw HTML never gets this far.
+const ALLOWED_TAGS = new Set([
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'blockquote',
+  'ul', 'ol', 'li', 'input', 'strong', 'em', 'del', 'code', 'pre', 'sup', 'section',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img',
+]);
+const ALLOWED_PROPS = {
+  '*': ['className'],
+  img: ['src', 'alt', 'title'],
+  ol: ['start'],
+  th: ['align'],
+  td: ['align'],
+  input: ['type', 'checked', 'disabled'],
+};
 
-// Relative images load from raw.githubusercontent, relative links open on github.com.
-// Images that are not https are dropped. Anchors are made safe later by sanitizeLinks.
-export function resolveReadmeUrls({ hast, rawBase, htmlBase }) {
-  if (!hast.children) return hast;
-  hast.children = hast.children.filter((child) => {
-    if (child.type !== 'element') return true;
-    if (child.tagName === 'img') {
-      const src = resolve({ value: child.properties?.src, base: rawBase });
-      if (!src?.startsWith('https:')) return false;
-      child.properties = { ...child.properties, src };
-    } else if (child.tagName === 'a' && child.properties?.href) {
-      child.properties = {
-        ...child.properties,
-        href: resolve({ value: child.properties.href, base: htmlBase }),
-      };
-    }
-    resolveReadmeUrls({ hast: child, rawBase, htmlBase });
-    return true;
-  });
+// Images may only load from GitHub, so a README can't pull in tracking pixels.
+const isGitHubImage = (url) => url?.protocol === 'https:'
+  && (url.hostname === 'github.com' || url.hostname.endsWith('.githubusercontent.com'));
+
+const pickProps = ({ tagName, properties = {} }) => {
+  const allowed = [...ALLOWED_PROPS['*'], ...(ALLOWED_PROPS[tagName] ?? [])];
+  return Object.fromEntries(Object.entries(properties).filter(([key]) => allowed.includes(key)));
+};
+
+function sanitizeNode({ node, rawBase }) {
+  if (node.type === 'text') return [node];
+  if (node.type !== 'element') return [];
+  const children = () => (node.children ?? [])
+    .flatMap((child) => sanitizeNode({ node: child, rawBase }));
+  // Links are unwrapped: their text stays, nothing in the README navigates anywhere.
+  if (node.tagName === 'a') return children();
+  if (!ALLOWED_TAGS.has(node.tagName)) return [];
+
+  const properties = pickProps(node);
+  if (node.tagName === 'img') {
+    const url = toUrl(properties.src ?? '', rawBase);
+    if (!isGitHubImage(url)) return [];
+    properties.src = url.href;
+  }
+  if (node.tagName === 'input') {
+    if (properties.type !== 'checkbox') return [];
+    properties.disabled = true;
+  }
+  return [{ ...node, properties, children: children() }];
+}
+
+export function sanitizeReadme({ hast, rawBase }) {
+  hast.children = (hast.children ?? []).flatMap((node) => sanitizeNode({ node, rawBase }));
   return hast;
 }
 
@@ -136,11 +160,11 @@ function dropLeadingTitle(hast) {
   return hast;
 }
 
-export async function renderReadme({ text, rawBase, htmlBase }) {
+export async function renderReadme({ text, rawBase }) {
   const {
     unified, remarkParse, remarkGfmNoLink, mdast2hast, hastToDom,
   } = await preloadReadmeRenderer();
   const mdast = unified().use(remarkParse).use(remarkGfmNoLink).parse(text);
-  const hast = resolveReadmeUrls({ hast: dropLeadingTitle(mdast2hast(mdast)), rawBase, htmlBase });
-  return hastToDom(sanitizeLinks(hast), { fragment: true });
+  const hast = sanitizeReadme({ hast: dropLeadingTitle(mdast2hast(mdast)), rawBase });
+  return hastToDom(hast, { fragment: true });
 }
