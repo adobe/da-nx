@@ -203,13 +203,27 @@ export default class NxChatAo extends LitElement {
     this.thinking = thinking;
     this.episodes = episodes;
     const scope = this._session?.scope;
+    const creation = messages?.findLast(({ toolCall }) => (
+      toolCall?.toolName === 'task_create'
+    ))?.toolCall;
+    const creationId = ['running', 'success'].includes(creation?.status)
+      ? creation.toolCallId : undefined;
+    const previousIds = new Set(this.tasks?.map(({ id }) => id));
+    const newTasks = tasks !== this.tasks && tasks?.length && (
+      tasks.some(({ id }) => id !== undefined && !previousIds.has(id))
+      || (creationId && creationId !== this._taskCreationId)
+    );
     if (this._taskScope !== scope || this.episodeId !== episodeId
       || loadingEpisode || this.loadingEpisode) {
       this._tasksDismissed = false;
       this._tasksExpanded = false;
+    } else if (newTasks) {
+      this._tasksDismissed = false;
+      this._tasksExpanded = true;
     } else if (tasks?.length && !this.tasks?.length && !this._tasksDismissed) {
       this._tasksExpanded = true;
     }
+    if (tasks !== this.tasks) this._taskCreationId = creationId;
     this._taskScope = scope;
     this.episodeId = episodeId;
     this.pendingQuestion = pendingQuestion;

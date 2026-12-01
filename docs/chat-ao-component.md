@@ -22,12 +22,14 @@ selection. Coworker history restores the latest snapshot from the already-fetche
 turn summaries without expanding tool details. Empty snapshots clear the panel;
 new or switched episodes clear the previous episode's tasks.
 Restored panels start collapsed on refresh, remount, or session load. The first
-live list starts expanded; later updates preserve the user's expand/collapse choice.
+live list starts expanded; progress updates preserve the user's expand/collapse choice.
 Routine `task_create` and `task_update` cards are hidden from the transcript;
 failures and other work tools remain visible. Raw task calls are still available
 inside restored tool summaries.
-The close button dismisses the panel only in the mounted view. Progress, later turns,
-new task lists, and tool completion do not undo that dismissal. One compact
+The close button dismisses the panel only in the mounted view. Newly added task IDs
+or a fresh `task_create` snapshot reopen the panel expanded, using the backend's
+task and tool-call IDs, including when a new creation reuses task IDs.
+Progress, later turns alone, and completion of the same creation do not undo dismissal. One compact
 "View tasks" control above the input shows the latest completion count and reopens
 the current list expanded, focusing its header. It does not depend on visible tool
 cards or create links beside old transcript entries.

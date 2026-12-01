@@ -312,63 +312,69 @@ describe('standalone input and full AO chat sharing', () => {
       items: [...tasks, { id: '2', subject: 'Suggest improvements', status: 'pending' }],
     });
     await flush();
-    expect(panel().open).to.equal(false);
+    expect(panel().open).to.equal(true);
     expect(panel().querySelectorAll('.task-item')).to.have.length(2);
   });
 
   [false, true].forEach((reuseTaskIds) => {
-    it(`keeps dismissal during new prompts and task completion${reuseTaskIds ? ' with reused IDs' : ''}`, async () => {
-      const oldTask = { id: '1', subject: 'Inspect the page', status: 'completed', result: 'Done' };
-      let restoredMessages = [
-        {
-          role: 'assistant',
-          toolCall: {
-            status: 'summary', turnId: 't1', toolCallId: 't1:summary', tasks: [oldTask],
+    [false, true].forEach((metadataOnly) => {
+      it(`reopens new tasks${reuseTaskIds ? ' with reused IDs' : ''} from ${metadataOnly ? 'tool metadata' : 'live snapshots'}`, async () => {
+        const oldTask = { id: '1', subject: 'Inspect the page', status: 'completed', result: 'Done' };
+        let restoredMessages = [
+          {
+            role: 'assistant',
+            toolCall: {
+              status: 'summary', turnId: 't1', toolCallId: 't1:summary', tasks: [oldTask],
+            },
           },
-        },
-      ];
-      history = [{ id: 'ep-new-work', updated_at: new Date().toISOString() }];
-      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => restoredMessages);
-      const chat = await mount();
-      await ready(chat);
-      chat.shadowRoot.querySelector('.task-list-close').click();
-      await flush();
-      receive(AO_EVENT.USER_MESSAGE, { text: 'Now suggest improvements' }, { turn_id: 't2' });
-      receive(AO_EVENT.TASK_LIST_UPDATE, { items: [oldTask] });
-      await flush();
-      expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
+        ];
+        history = [{ id: 'ep-new-work', updated_at: new Date().toISOString() }];
+        patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => restoredMessages);
+        const chat = await mount();
+        await ready(chat);
+        chat.shadowRoot.querySelector('.task-list-close').click();
+        await flush();
+        receive(AO_EVENT.USER_MESSAGE, { text: 'Now suggest improvements' }, { turn_id: 't2' });
+        receive(AO_EVENT.TASK_LIST_UPDATE, { items: [oldTask] });
+        await flush();
+        expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
 
-      const newTask = {
-        id: reuseTaskIds ? '1' : '2', subject: 'Suggest improvements', status: 'pending',
-      };
-      receive(AO_EVENT.TOOL_CALL_START, {
-        tool_call_id: 'tc-new-task', tool_name: 'task_create', arguments: { subject: newTask.subject },
+        const newTask = {
+          id: reuseTaskIds ? '1' : '2', subject: oldTask.subject, status: 'pending',
+        };
+        receive(AO_EVENT.TOOL_CALL_START, {
+          tool_call_id: 'tc-new-task', tool_name: 'task_create', arguments: { subject: newTask.subject },
+        });
+        await flush();
+        expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
+        if (!metadataOnly) receive(AO_EVENT.TASK_LIST_UPDATE, { items: [newTask] });
+        receive(AO_EVENT.TOOL_CALL_END, {
+          tool_call_id: 'tc-new-task',
+          success: true,
+          result: 'Created',
+          metadata: { type: 'task_list_update', items: [newTask] },
+        });
+        await flush();
+        expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
+        expect(chat.shadowRoot.querySelector('.task-reopen')).to.equal(null);
+        expect(chat.shadowRoot.querySelector('.task-subject').textContent).to.equal(newTask.subject);
+
+        restoredMessages = [
+          ...restoredMessages,
+          {
+            role: 'assistant',
+            toolCall: {
+              status: 'summary', turnId: 't2', toolCallId: 't2:summary', tasks: [newTask],
+            },
+          },
+        ];
+        chat.remove();
+        await flush();
+        const restored = await mount();
+        await ready(restored);
+        expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
+        expect(restored.shadowRoot.querySelector('.task-reopen')).to.equal(null);
       });
-      receive(AO_EVENT.TASK_LIST_UPDATE, { items: [newTask] });
-      receive(AO_EVENT.TOOL_CALL_END, { tool_call_id: 'tc-new-task', success: true, result: 'Created' });
-      await flush();
-      expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
-      expect(chat.shadowRoot.querySelectorAll('.task-reopen')).to.have.length(1);
-      chat.shadowRoot.querySelector('.task-reopen').click();
-      await flush();
-      expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
-      expect(chat.shadowRoot.querySelector('.task-subject').textContent).to.equal(newTask.subject);
-
-      restoredMessages = [
-        ...restoredMessages,
-        {
-          role: 'assistant',
-          toolCall: {
-            status: 'summary', turnId: 't2', toolCallId: 't2:summary', tasks: [newTask],
-          },
-        },
-      ];
-      chat.remove();
-      await flush();
-      const restored = await mount();
-      await ready(restored);
-      expect(restored.shadowRoot.querySelector('.task-list').open).to.equal(false);
-      expect(restored.shadowRoot.querySelector('.task-reopen')).to.equal(null);
     });
   });
 
@@ -415,6 +421,14 @@ describe('standalone input and full AO chat sharing', () => {
     expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
     expect(chat.shadowRoot.activeElement)
       .to.equal(chat.shadowRoot.querySelector('.task-list-header'));
+    chat.shadowRoot.querySelector('.task-list-close').click();
+    await flush();
+    receive(AO_EVENT.TASK_LIST_UPDATE, {
+      items: [...completed, { id: '2', subject: 'Publish the page', status: 'pending' }],
+    });
+    await flush();
+    expect(chat.shadowRoot.querySelector('.task-list').open).to.equal(true);
+    expect(chat.shadowRoot.querySelectorAll('.task-item')).to.have.length(2);
     receive(AO_EVENT.TASK_LIST_UPDATE, { items: [] });
     await flush();
     expect(chat.shadowRoot.querySelector('.task-list')).to.equal(null);
