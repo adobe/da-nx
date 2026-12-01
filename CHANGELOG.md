@@ -1,3 +1,10 @@
+## [1.68.15](https://github.com/adobe/da-nx/compare/v1.68.14...v1.68.15) (2026-12-01)
+
+
+### Bug Fixes
+
+* use access check for coworker ([#1064](https://github.com/adobe/da-nx/issues/1064)) ([aca5601](https://github.com/adobe/da-nx/commit/aca56013b0bf11e59aa0ee01b400f46321d2b021))
+
 ## [1.68.14](https://github.com/adobe/da-nx/compare/v1.68.13...v1.68.14) (2026-11-30)
 
 
