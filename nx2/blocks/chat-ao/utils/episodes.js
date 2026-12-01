@@ -1,5 +1,5 @@
 import { aoContext } from './uploads.js';
-import { extractTaskList, updateTaskBatches } from './tasks.js';
+import { extractTaskList } from './tasks.js';
 
 // AO owns episode history durably — nothing to persist client-side.
 export async function fetchEpisodes(limit) {
@@ -75,24 +75,8 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
   });
 
   const messages = [];
-  let taskBatches = [];
   (turns ?? []).forEach((turn, index) => {
     const events = turnEventsList[index] ?? [];
-    const taskCalls = new Map(extractToolCalls(events).map((call) => [call.toolCallId, call]));
-    events.filter((event) => event.type === 'tool_result').forEach((event) => {
-      const items = extractTaskList(event.metadata);
-      if (items === undefined) return;
-      const call = taskCalls.get(event.tool_call_id);
-      taskBatches = updateTaskBatches({
-        batches: taskBatches,
-        tasks: items,
-        turnId: turn.id,
-        anchorId: `${turn.id}:summary`,
-        label: turn.user_input,
-        createdSubjects: call?.toolName === 'task_create' && call.status !== 'error'
-          && call.arguments?.subject ? [call.arguments.subject] : [],
-      });
-    });
     const tasks = events
       .filter((event) => event.type === 'tool_result')
       .map((event) => extractTaskList(event.metadata))
@@ -115,7 +99,7 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
           summaryText: turn.tool_call_count > 0
             ? `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}` : 'Tasks',
           turnId: turn.id,
-          ...(tasks !== undefined && { tasks }),
+          ...(tasks !== undefined && { tasks, taskLabel: turn.user_input }),
         },
       });
     }
@@ -153,12 +137,7 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
       });
     });
   });
-  const batchesByAnchor = new Map(taskBatches.map((batch) => [batch.anchorId, batch]));
-  return messages.map((message) => {
-    const taskBatch = batchesByAnchor.get(message.toolCall?.toolCallId);
-    return taskBatch
-      ? { ...message, toolCall: { ...message.toolCall, taskBatch } } : message;
-  });
+  return messages;
 }
 
 export async function fetchTurnEvents(turnId) {

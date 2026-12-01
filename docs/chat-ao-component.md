@@ -13,34 +13,38 @@ per backend. Which client loads for a given org/site is decided by
 Live task progress arrives as a standalone `task_list_update` WebSocket event
 with a complete snapshot in `data.items`. Saved history carries the same snapshot
 on tool results with `metadata.type: "task_list_update"` and `metadata.items`.
-The controller publishes the latest snapshot and its task batches to the shared session,
+The controller publishes the latest snapshot to the shared session,
 and chat renders a collapsible Tasks panel above the input, with pending,
 in-progress, and completed states, active-form labels, completion counts, and
-per-task results. Each batch belongs to the prompt/turn that created its tasks;
-updates in later turns keep that ownership. Cumulative snapshots do not duplicate
-old tasks into a new batch, and reused IDs in new creation turns do not overwrite
-earlier batches. Empty snapshots clear the panel without deleting earlier batches;
-new or switched episodes clear the previous episode's tasks. Coworker history
-reconstructs batches from the already-fetched turn events without expanding tool details.
+per-task results. Task tool results retain their complete snapshots, keyed by their
+existing tool-call IDs. There is no client-side task ID generation, batch reconstruction,
+subject matching, or ownership inference. Coworker history attaches each turn's final
+snapshot to its existing tool summary without expanding tool details.
+Empty live snapshots clear the live panel without deleting earlier tool snapshots;
+new or switched episodes clear the previous episode's tasks.
 Restored task panels start collapsed on refresh or session load. New live task
-panels start expanded; subsequent updates preserve the user's selected batch and
-expand/collapse choice. The panel header identifies its originating prompt.
+panels start expanded; subsequent progress preserves the user's expand/collapse choice.
+Selecting an older tool snapshot pins that snapshot rather than following live updates.
+New task IDs or a successful new creation open live progress again, even if IDs are reused.
+The panel header identifies its originating prompt when available.
 Routine `task_create` and `task_update` cards are hidden from the transcript;
 failures and other work tools remain visible. Raw task calls are still available
 inside restored tool summaries.
 The close button remembers dismissal in localStorage, scoped to the chat scope,
-conversation, and batch. The same batch stays hidden across refreshes and conversation
-reopening, including status and result updates. New live batches show the panel
-expanded without clearing other batches' dismissals. A new prompt without new tasks
-does not reopen it. Legacy conversation-level dismissal applies only to the latest
-restored batch; new live batches never inherit it.
+conversation, and server turn ID (or tool-call ID when the turn ID is unavailable).
+Progress updates stay quiet after dismissal. New work opens the live panel expanded.
+A new prompt without new tasks does not reopen it. Restoring the latest snapshot also
+honors legacy conversation-level dismissal.
 Dismissal is local to this browser. If storage is unavailable, dismissal still
 works for the mounted chat view without deleting task progress.
-Each batch not currently shown has one compact "View tasks" action with its own
-completion count beside its originating restored summary, or in place of its first
-live task card. Earlier completed batches remain accessible when newer work is shown.
-It opens that specific batch expanded, clears only its saved dismissal, and
-leaves the tool disclosure unchanged.
+Each task-producing tool result has a compact "View tasks" action with its snapshot's
+completion count, even while the panel is open. The routine task card itself stays hidden.
+Restored history has one link per turn summary. Each link opens exactly the tasks at
+that point, not their later statuses, and leaves the tool disclosure unchanged.
+Standalone live events update the panel immediately; the durable link is attached
+when the task tool finishes, using its metadata snapshot or, if absent, a live snapshot
+received during that call in the same turn. No synthetic transcript entry is created
+for standalone events.
 The panel shows every task without an inner scrollbar. Titles and descriptions
 (or completion results) occupy one line each, with ellipses and full-text tooltips.
 

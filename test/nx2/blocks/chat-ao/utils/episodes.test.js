@@ -83,30 +83,35 @@ describe('episodes.js', () => {
   });
 
   describe('fetchEpisodeMessages', () => {
-    it('restores distinct batches with identical task IDs and titles, keeping later updates on their owner', async () => {
-      const first = { id: '1', subject: 'Review the page', status: 'completed', result: 'First review' };
-      const second = { ...first, result: 'Second review' };
-      const updated = { ...second, result: 'Updated review' };
-      const turnEvents = (id, task, create) => [
+    it('restores each turn final snapshot without merging reused task IDs and titles', async () => {
+      const old = ['1', '2'].map((id) => ({
+        id, subject: 'Review the page', status: 'pending', description: `Old ${id}`,
+      }));
+      const fresh = old.map((task) => ({ ...task, description: `New ${task.id}` }));
+      const completed = fresh.map((task) => ({ ...task, status: 'completed' }));
+      const turnEvents = (id, tasks, create) => [
         {
           type: 'assistant_message',
           tool_calls: [{
             id,
             name: create ? 'task_create' : 'task_update',
-            arguments: JSON.stringify(create ? { subject: task.subject } : { task_id: task.id }),
+            arguments: JSON.stringify(create ? { subject: old[0].subject } : { task_id: '2' }),
           }],
         },
         {
           type: 'tool_result',
           tool_call_id: id,
           status: 'success',
-          metadata: { type: 'task_list_update', items: [task] },
+          metadata: { type: 'task_list_update', items: tasks },
         },
       ];
       const events = {
-        t1: turnEvents('create-1', first, true),
-        t2: turnEvents('create-2', second, true),
-        t3: turnEvents('update-2', updated, false),
+        t1: turnEvents('create-old', old, true),
+        t2: [
+          ...turnEvents('create-1', fresh.slice(0, 1), true),
+          ...turnEvents('create-2', fresh, true),
+        ],
+        t3: turnEvents('update-2', completed, false),
       };
       restoreFetch();
       origFetch = window.fetch;
@@ -124,11 +129,10 @@ describe('episodes.js', () => {
       };
       const messages = await fetchEpisodeMessages('ep-batches');
       const summaries = messages.filter((message) => message.toolCall);
-      expect(summaries[0].toolCall.taskBatch.tasks).to.deep.equal([first]);
-      expect(summaries[1].toolCall.taskBatch.tasks).to.deep.equal([updated]);
-      expect(summaries[2].toolCall.taskBatch).to.equal(undefined);
-      expect(summaries[0].toolCall.taskBatch.anchorId).to.equal('t1:summary');
-      expect(summaries[1].toolCall.taskBatch.anchorId).to.equal('t2:summary');
+      expect(summaries.map((message) => message.toolCall.tasks)).to.deep.equal([
+        old, fresh, completed,
+      ]);
+      expect(summaries.map((message) => message.toolCall.turnId)).to.deep.equal(['t1', 't2', 't3']);
     });
 
     [false, true].forEach((clear) => {

@@ -14,96 +14,94 @@ function mount(pending, onDecide) {
 
 describe('dismissed task recovery', () => {
   ['history', 'live'].forEach((source) => {
-    it(`binds recovery to its originating ${source} activity, not a later task update`, () => {
+    it(`keeps a snapshot link at each ${source} activity even while the panel is open`, () => {
       const host = document.createElement('div');
       const tasks = [{ id: '1', subject: 'Inspect the page', status: 'completed' }];
       const taskCalls = source === 'history'
         ? [
           { toolCallId: 'origin', status: 'summary', summaryText: 'Used 2 tools', tasks },
-          { toolCallId: 'later', status: 'summary', summaryText: 'Used 3 tools', tasks },
+          {
+            toolCallId: 'later',
+            status: 'summary',
+            summaryText: 'Used 3 tools',
+            tasks: [
+              { ...tasks[0], status: 'pending' },
+            ],
+          },
         ]
         : [
-          { toolCallId: 'origin', toolName: 'task_create', status: 'success', result: 'Created' },
-          { toolCallId: 'later', toolName: 'task_update', status: 'success', result: 'Completed' },
+          { toolCallId: 'origin', toolName: 'task_create', status: 'success', tasks },
+          {
+            toolCallId: 'later',
+            toolName: 'task_update',
+            status: 'success',
+            tasks: [
+              { ...tasks[0], status: 'pending' },
+            ],
+          },
         ];
       const messages = [...taskCalls, { status: 'summary', summaryText: 'Used 1 tool' }]
         .map((toolCall) => ({ role: 'assistant', toolCall }));
       const shown = [];
-      const taskBatches = [{ id: 'batch-1', anchorId: 'origin', tasks }];
       render(renderAoMessages({
-        messages, taskBatches, onShowTasks: (id) => shown.push(id),
+        messages, onShowTasks: (id) => shown.push(id),
       }), host);
       const actions = host.querySelectorAll('.task-reopen');
-      expect(actions).to.have.length(1);
+      expect(actions).to.have.length(2);
       expect(actions[0].closest('.message'))
         .to.equal(host.querySelectorAll('.message')[0]);
       expect(actions[0].textContent).to.equal('View tasks · 1/1');
+      expect(actions[1].textContent).to.equal('View tasks · 0/1');
       actions[0].click();
-      expect(shown).to.deep.equal(['batch-1']);
+      actions[1].click();
+      expect(shown).to.deep.equal(['origin', 'later']);
       expect(host.querySelector('details').open).to.equal(false);
 
       render(renderAoMessages({
-        messages, taskBatches, visibleTaskBatchId: 'batch-1', onShowTasks: (id) => shown.push(id),
+        messages, onShowTasks: (id) => shown.push(id),
       }), host);
-      expect(host.querySelector('.task-reopen')).to.equal(null);
-      expect(host.querySelectorAll('.message')).to.have.length(source === 'history' ? 3 : 1);
+      expect(host.querySelectorAll('.task-reopen')).to.have.length(2);
+      expect(host.querySelectorAll('.message')).to.have.length(3);
     });
   });
 
-  it('uses independent counts and callbacks for inactive task batches', () => {
+  it('uses each tool snapshot count and prompt label', () => {
     const host = document.createElement('div');
     const messages = ['first', 'second'].map((toolCallId) => ({
       role: 'assistant',
-      toolCall: { toolCallId, toolName: 'task_create', status: 'success' },
+      toolCall: {
+        toolCallId,
+        toolName: 'task_create',
+        status: 'success',
+        taskLabel: toolCallId,
+        tasks: toolCallId === 'first'
+          ? [{ id: '1', subject: 'Inspect', status: 'completed' }]
+          : [
+            { id: '1', subject: 'Publish', status: 'pending' },
+            { id: '2', subject: 'Review', status: 'completed' },
+          ],
+      },
     }));
-    const taskBatches = [
-      {
-        id: 't1',
-        anchorId: 'first',
-        label: 'Inspect',
-        tasks: [
-          { id: '1', subject: 'Inspect', status: 'completed' },
-        ],
-      },
-      {
-        id: 't2',
-        anchorId: 'second',
-        label: 'Publish',
-        tasks: [
-          { id: '1', subject: 'Publish', status: 'pending' },
-          { id: '2', subject: 'Review', status: 'completed' },
-        ],
-      },
-    ];
     const shown = [];
-    render(renderAoMessages({ messages, taskBatches, onShowTasks: (id) => shown.push(id) }), host);
+    render(renderAoMessages({ messages, onShowTasks: (id) => shown.push(id) }), host);
     const actions = [...host.querySelectorAll('.task-reopen')];
     expect(actions.map((action) => action.textContent)).to.deep.equal([
       'View tasks · 1/1', 'View tasks · 1/2',
     ]);
     actions.forEach((action) => action.click());
-    expect(shown).to.deep.equal(['t1', 't2']);
-    expect(actions[0].getAttribute('aria-label')).to.include('for Inspect');
+    expect(shown).to.deep.equal(['first', 'second']);
+    expect(actions[0].getAttribute('aria-label')).to.include('for first');
   });
 
-  it('anchors snapshots without a tool card after their originating prompt', () => {
+  it('does not invent recovery links for standalone updates without a tool result', () => {
     const host = document.createElement('div');
     const messages = [
       { role: 'user', content: 'Inspect the page' },
       { role: 'assistant', content: 'Done' },
       { role: 'user', content: 'An unrelated question' },
     ];
-    const taskBatches = [{
-      id: 't1',
-      anchorId: 't1:tasks',
-      promptIndex: 0,
-      tasks: [{ id: '1', subject: 'Inspect', status: 'completed' }],
-    }];
-    render(renderAoMessages({ messages, taskBatches, onShowTasks: () => {} }), host);
-    const action = host.querySelector('.task-reopen');
-    expect(action.closest('.message').previousElementSibling.textContent)
-      .to.include('Inspect the page');
-    expect(host.querySelectorAll('.task-reopen')).to.have.length(1);
+    render(renderAoMessages({ messages, onShowTasks: () => {} }), host);
+    expect(host.querySelector('.task-reopen')).to.equal(null);
   });
 
   it('hides routine task rows without hiding failures or actual work tools', () => {

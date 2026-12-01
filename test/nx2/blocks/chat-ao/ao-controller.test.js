@@ -25,42 +25,45 @@ function makeController() {
 }
 
 describe('ao-controller live tasks', () => {
-  [false, true].forEach((reuseIds) => {
-    it(`preserves task ownership across creation and update turns${reuseIds ? ' with reused IDs' : ''}`, () => {
+  [false, true].forEach((metadataOnly) => {
+    it(`keeps each tool's exact snapshot with consecutive reused IDs and subjects${metadataOnly ? ' from metadata' : ' from live events'}`, () => {
       const { controller, updates } = makeController();
-      const first = { id: '1', subject: 'Review the page', status: 'completed', result: 'First review' };
-      const second = { ...first, id: reuseIds ? '1' : '2', result: 'Second review' };
+      const old = ['1', '2'].map((id) => ({
+        id, subject: 'Review the page', status: 'pending', description: `Old ${id}`,
+      }));
+      const fresh = old.map((task) => ({ ...task, description: `New ${task.id}` }));
       const receive = (type, turnId, data) => controller._handleServerEvent({
         type, turn_id: turnId, data,
       });
-      [first, second].forEach((task, index) => {
-        const turnId = `t${index + 1}`;
-        receive('user_message', turnId, { text: `Request ${index + 1}` });
+      const snapshots = [old, fresh.slice(0, 1), fresh];
+      snapshots.forEach((tasks, index) => {
+        const turnId = index ? 't2' : 't1';
+        const toolCallId = `create-${index}`;
         receive('tool_call_start', turnId, {
-          tool_call_id: `create-${index}`, tool_name: 'task_create', arguments: { subject: task.subject },
+          tool_call_id: toolCallId, tool_name: 'task_create', arguments: { subject: old[0].subject },
         });
-        receive('task_list_update', turnId, {
-          items: index && !reuseIds ? [first, second] : [task],
+        if (!metadataOnly) receive('task_list_update', turnId, { items: tasks });
+        receive('tool_call_end', turnId, {
+          tool_call_id: toolCallId,
+          success: true,
+          ...(metadataOnly && { metadata: { type: 'task_list_update', items: tasks } }),
         });
       });
-      expect(updates.at(-1).taskBatches.map((batch) => batch.tasks))
-        .to.deep.equal([[first], [second]]);
-      receive('user_message', 't3', { text: 'Update the latest review' });
+      expect(controller._messages.map((message) => message.toolCall.tasks))
+        .to.deep.equal(snapshots);
+      expect(updates.at(-1).taskCreationId).to.equal('create-2');
+      const completed = fresh.map((task) => ({ ...task, status: 'completed' }));
       receive('tool_call_start', 't3', {
-        tool_call_id: 'update-latest', tool_name: 'task_update', arguments: { task_id: second.id },
+        tool_call_id: 'update-latest', tool_name: 'task_update', arguments: { task_id: '2' },
       });
-      const revised = { ...second, subject: 'Revised review', result: 'Updated from another turn' };
-      receive('task_list_update', 't3', { items: [revised] });
-      expect(updates.at(-1).taskBatches).to.have.length(2);
-      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([revised]);
-      receive('user_message', 't4', { text: 'Rename the latest review' });
-      const renamed = { ...revised, subject: 'Final review' };
-      receive('task_list_update', 't4', { items: [renamed] });
-      expect(updates.at(-1).taskBatches).to.have.length(2);
-      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([renamed]);
-      receive('task_list_update', 't1', { items: [{ ...first, result: 'Late first review' }] });
-      expect(updates.at(-1).taskBatches[0].tasks[0].result).to.equal('Late first review');
-      expect(updates.at(-1).taskBatches[1].tasks).to.deep.equal([renamed]);
+      receive('tool_call_end', 't3', {
+        tool_call_id: 'update-latest',
+        success: true,
+        metadata: { type: 'task_list_update', items: completed },
+      });
+      expect(controller._messages.slice(0, 3).map((message) => message.toolCall.tasks))
+        .to.deep.equal(snapshots);
+      expect(updates.at(-1).tasks).to.deep.equal(completed);
     });
   });
 
@@ -80,6 +83,32 @@ describe('ao-controller live tasks', () => {
     expect(controller._messages).to.deep.equal([]);
     receive([]);
     expect(updates.at(-1).tasks).to.deep.equal([]);
+  });
+
+  it('does not attach a stale live snapshot to an unrelated or failed task call', () => {
+    const { controller } = makeController();
+    const receive = (type, turnId, data) => controller._handleServerEvent({
+      type, turn_id: turnId, data,
+    });
+    const tasks = [{ id: '1', subject: 'Old task', status: 'completed' }];
+    receive('task_list_update', 'old-turn', { items: tasks });
+    receive('tool_call_start', 'new-turn', {
+      tool_call_id: 'no-snapshot', tool_name: 'task_create',
+    });
+    receive('tool_call_end', 'new-turn', { tool_call_id: 'no-snapshot', success: true });
+    expect(controller._messages[0].toolCall.tasks).to.equal(undefined);
+    receive('tool_call_start', 'new-turn', {
+      tool_call_id: 'other-turn', tool_name: 'task_update',
+    });
+    receive('task_list_update', 'old-turn', { items: tasks });
+    receive('tool_call_end', 'new-turn', { tool_call_id: 'other-turn', success: true });
+    expect(controller._messages[1].toolCall.tasks).to.equal(undefined);
+    receive('tool_call_start', 'new-turn', {
+      tool_call_id: 'failed', tool_name: 'task_create',
+    });
+    receive('task_list_update', 'new-turn', { items: tasks });
+    receive('tool_call_end', 'new-turn', { tool_call_id: 'failed', success: false });
+    expect(controller._messages[2].toolCall.tasks).to.equal(undefined);
   });
 
   it('ignores malformed and interrupted live task updates', () => {
