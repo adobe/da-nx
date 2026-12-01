@@ -102,6 +102,11 @@ export default class BaseChatController {
     return this._skills;
   }
 
+  clearTasks() {
+    this._tasks = [];
+    this._update();
+  }
+
   async loadSkills() {
     const cached = await this._loadCachedSkills();
     if (cached) this._skills = cached;

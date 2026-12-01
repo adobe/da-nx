@@ -10,34 +10,18 @@ per backend. Which client loads for a given org/site is decided by
 `loadChat()` in `nx2/utils/chat.js` (the `ew.coworker` flag, or the
 `?nx-chat-ao=true` dev override).
 
-Live task progress arrives as a standalone `task_list_update` WebSocket event
-with a complete snapshot in `data.items`. Saved history carries the same snapshot
-on tool results with `metadata.type: "task_list_update"` and `metadata.items`.
-The controller publishes the latest snapshot to the shared session,
-and chat renders a collapsible Tasks panel above the input, with pending,
-in-progress, and completed states, active-form labels, completion counts, and
-per-task results. There is one list: every valid snapshot replaces the previous
-list, with no client-side task IDs, batch reconstruction, or historical snapshot
-selection. Coworker history restores the latest snapshot from the already-fetched
-turn summaries without expanding tool details. Empty snapshots clear the panel;
-new or switched episodes clear the previous episode's tasks.
-Restored panels start collapsed on refresh, remount, or session load. The first
-live list starts expanded; progress updates preserve the user's expand/collapse choice.
-Routine `task_create` and `task_update` cards are hidden from the transcript;
-failures and other work tools remain visible. Raw task calls are still available
-inside restored tool summaries.
-The close button dismisses the panel only in the mounted view. Newly added task IDs
-or a fresh `task_create` snapshot reopen the panel expanded, using the backend's
-task and tool-call IDs, including when a new creation reuses task IDs.
-Progress, later turns alone, and completion of the same creation do not undo dismissal. One compact
-"View tasks" control above the input shows the latest completion count and reopens
-the current list expanded, focusing its header. It does not depend on visible tool
-cards or create links beside old transcript entries.
-Reloading or switching sessions resets dismissal and restores the list collapsed.
-Task visibility never reads or writes localStorage; older saved dismissal keys are
-ignored. There is no inferred task-list identity or attempt to detect a new batch.
-The panel shows every task without an inner scrollbar. Titles and descriptions
-(or completion results) occupy one line each, with ellipses and full-text tooltips.
+Tasks use complete snapshots: live `task_list_update` events carry `data.items`;
+saved tool results carry `metadata.type: "task_list_update"` and `metadata.items`.
+Only the latest list appears above the input, with statuses, results, and a
+completion count. Empty snapshots clear it; session changes clear previous tasks.
+
+Like Coworker, dismissing clears the current task list; the next snapshot can
+show it again, including progress updates. Lists start collapsed only when all
+tasks are complete and collapse on completion. Manual toggles are otherwise
+preserved. There is no persisted dismissal, creation tracking, or reopen control.
+
+Routine task tool cards are hidden; failures and other tools remain visible.
+Task rows have no inner scrollbar and use single-line text with full-text tooltips.
 
 Because either element can be mounted for a given org/site, `nx-chat-ao`
 exposes `setPrompt(text, { autoSend? })` with the same signature as

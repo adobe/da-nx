@@ -717,30 +717,6 @@
   }
 }
 
-.task-reopen {
-  display: block;
-  margin-bottom: var(--s2-spacing-100);
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--s2-gray-600);
-  font: inherit;
-  font-size: var(--s2-body-size-xs);
-  cursor: pointer;
-  white-space: nowrap;
-
-  &:hover {
-    color: var(--s2-gray-900);
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--s2-blue-800);
-    outline-offset: 2px;
-    border-radius: var(--s2-corner-radius-100);
-  }
-}
-
 .task-list-wrap {
   position: relative;
   margin-bottom: var(--s2-spacing-200);

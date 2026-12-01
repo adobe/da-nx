@@ -27,7 +27,7 @@ import { getConfig } from '../../scripts/nx.js';
 import { CHAT_EVENT, skillsAppHref } from '../../utils/chat.js';
 import { PANEL_EVENT } from '../../utils/panel.js';
 import {
-  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList, renderTaskRecovery,
+  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList,
 } from './renderers.js';
 import { renderChatStatus, chatStatusStyle } from '../shared/chat/status/status.js';
 import { showToast } from '../shared/toast/toast.js';
@@ -61,7 +61,6 @@ export default class NxChatAo extends LitElement {
     access: { state: true },
     _prompts: { state: true },
     _planFeedback: { state: true },
-    _tasksDismissed: { state: true },
     _tasksExpanded: { state: true },
   };
 
@@ -202,29 +201,13 @@ export default class NxChatAo extends LitElement {
       : messages;
     this.thinking = thinking;
     this.episodes = episodes;
-    const scope = this._session?.scope;
-    const creation = messages?.findLast(({ toolCall }) => (
-      toolCall?.toolName === 'task_create'
-    ))?.toolCall;
-    const creationId = ['running', 'success'].includes(creation?.status)
-      ? creation.toolCallId : undefined;
-    const previousIds = new Set(this.tasks?.map(({ id }) => id));
-    const newTasks = tasks !== this.tasks && tasks?.length && (
-      tasks.some(({ id }) => id !== undefined && !previousIds.has(id))
-      || (creationId && creationId !== this._taskCreationId)
-    );
-    if (this._taskScope !== scope || this.episodeId !== episodeId
-      || loadingEpisode || this.loadingEpisode) {
-      this._tasksDismissed = false;
+    const allCompleted = tasks?.length && tasks.every((task) => task.status === 'completed');
+    const wasCompleted = this.tasks?.length && this.tasks.every((task) => task.status === 'completed');
+    if (tasks?.length && !this.tasks?.length) {
+      this._tasksExpanded = !allCompleted;
+    } else if (allCompleted && !wasCompleted) {
       this._tasksExpanded = false;
-    } else if (newTasks) {
-      this._tasksDismissed = false;
-      this._tasksExpanded = true;
-    } else if (tasks?.length && !this.tasks?.length && !this._tasksDismissed) {
-      this._tasksExpanded = true;
     }
-    if (tasks !== this.tasks) this._taskCreationId = creationId;
-    this._taskScope = scope;
     this.episodeId = episodeId;
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
@@ -287,17 +270,6 @@ export default class NxChatAo extends LitElement {
 
   _closePanel() {
     this.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { bubbles: true, composed: true }));
-  }
-
-  _dismissTasks() {
-    this._tasksDismissed = true;
-  }
-
-  async _reopenTasks() {
-    this._tasksDismissed = false;
-    this._tasksExpanded = true;
-    await this.updateComplete;
-    this.shadowRoot.querySelector('.task-list-header')?.focus();
   }
 
   _openPrompts() {
@@ -380,14 +352,16 @@ export default class NxChatAo extends LitElement {
     if (changed.has('pendingPlanApproval') && this.pendingPlanApproval?.turnId !== changed.get('pendingPlanApproval')?.turnId) {
       this._planFeedback = '';
     }
-    if (changed.has('messages') || changed.has('pendingQuestion') || changed.has('pendingPermission')) {
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+      .some((property) => changed.has(property))) {
       const log = this.shadowRoot?.querySelector('.chat-scroll-container');
       this._wasNearBottom = !log || (log.scrollHeight - log.scrollTop - log.clientHeight < 50);
     }
   }
 
   updated(changed) {
-    if (changed.has('messages') || changed.has('pendingQuestion') || changed.has('pendingPermission')) {
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+      .some((property) => changed.has(property))) {
       const log = this.shadowRoot.querySelector('.chat-scroll-container');
       cancelAnimationFrame(this._scrollRaf);
       if (log && this._wasNearBottom) {
@@ -482,13 +456,11 @@ export default class NxChatAo extends LitElement {
       ...this.access,
       onAction: this.access.status === 'denied' ? openProfileMenu : () => this._session.retryAccess(),
     }) : undefined;
-    const taskView = this._tasksDismissed
-      ? renderTaskRecovery(this.tasks, { onShowTasks: () => this._reopenTasks() })
-      : renderTaskList(this.tasks, {
-        onDismiss: () => this._dismissTasks(),
-        expanded: !!this._tasksExpanded,
-        onToggle: (expanded) => { this._tasksExpanded = expanded; },
-      });
+    const taskView = renderTaskList(this.tasks, {
+      onDismiss: () => this._controller.clearTasks(),
+      expanded: !!this._tasksExpanded,
+      onToggle: (expanded) => { this._tasksExpanded = expanded; },
+    });
 
     return html`
       <div class="chat-header">

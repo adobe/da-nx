@@ -158,19 +158,6 @@ function isRoutineTaskCall(toolCall) {
     && toolCall.status !== 'error';
 }
 
-export function renderTaskRecovery(tasks, { onShowTasks } = {}) {
-  if (!tasks?.length) return nothing;
-  const completed = tasks.filter((task) => task.status === 'completed').length;
-  return html`
-    <button
-      type="button"
-      class="task-reopen"
-      aria-label=${`View latest tasks, ${completed} of ${tasks.length} completed`}
-      @click=${onShowTasks}
-    >View tasks &middot; ${completed}/${tasks.length}</button>
-  `;
-}
-
 export function renderAssistantMessageBody(msg, {
   onExpandToolCall,
 } = {}) {
@@ -212,12 +199,11 @@ function renderPermissionArguments(value) {
 export function renderMessages({
   messages = [], thinking, onExpandToolCall,
 } = {}) {
-  const copies = getResponseCopies({ messages, thinking });
-  return messages.map((msg, index) => {
-    if (msg.role === 'assistant' && isRoutineTaskCall(msg.toolCall)) {
-      return nothing;
-    }
-    return msg.role === 'assistant' ? html`
+  const visibleMessages = messages.filter((msg) => (
+    msg.role !== 'assistant' || !isRoutineTaskCall(msg.toolCall)
+  ));
+  const copies = getResponseCopies({ messages: visibleMessages, thinking });
+  return visibleMessages.map((msg, index) => (msg.role === 'assistant' ? html`
     <div class="message message-assistant">
       ${renderAssistantMessageBody(msg, {
     onExpandToolCall,
@@ -229,8 +215,7 @@ export function renderMessages({
       ${renderSelectionPills(msg)}
       <div class="message-content">${msg.content}</div>
     </div>
-  `;
-  });
+  `));
 }
 
 // See docs/chat-ao-component.md#permission-requests for the nx-chat visual-parity rationale.
