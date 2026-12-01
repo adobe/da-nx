@@ -48,9 +48,11 @@ export function getReadmeSource(docHref) {
   if (!path) return undefined;
 
   const dir = path.slice(0, path.lastIndexOf('/') + 1);
+  const [ref] = path.split('/');
   return {
     rawHref: `${RAW_ORIGIN}/${owner}/${repo}/${path}`,
     rawBase: `${RAW_ORIGIN}/${owner}/${repo}/${dir}`,
+    rawRoot: `${RAW_ORIGIN}/${owner}/${repo}/${ref}/`,
     owner,
     commitsHref: getCommitsHref({ owner, repo, kind: segments[0], path }),
   };
@@ -92,56 +94,90 @@ export function formatDate(value) {
   return Number.isNaN(time) ? undefined : DATE_FORMAT.format(time);
 }
 
-// README content is third-party: only these elements (what the markdown renderer emits) and
-// attributes survive. Anything else is removed with its content; raw HTML never gets this far.
-const ALLOWED_TAGS = new Set([
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'blockquote',
-  'ul', 'ol', 'li', 'input', 'strong', 'em', 'del', 'code', 'pre', 'sup', 'section',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img',
+// README content is third-party. Like Home Assistant's marketplace, raw HTML in a README is
+// allowed but goes through an allowlist: these elements keep the listed attributes, dangerous
+// ones are removed with their content, unknown ones are unwrapped so their text survives.
+const ALLOWED = Object.fromEntries([
+  [['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'table'], ['align']],
+  [['th', 'td'], ['align', 'colspan', 'rowspan']],
+  [['ol'], ['start']],
+  [['details'], ['open']],
+  [['img'], ['src', 'alt', 'title', 'width', 'height', 'align']],
+  [['input'], ['type', 'checked', 'disabled']],
+  [[
+    'br', 'hr', 'blockquote', 'ul', 'li', 'dl', 'dt', 'dd', 'strong', 'em', 'b', 'i', 'u', 's',
+    'del', 'ins', 'mark', 'small', 'code', 'pre', 'kbd', 'samp', 'sub', 'sup', 'span', 'section',
+    'summary', 'picture', 'caption', 'thead', 'tbody', 'tfoot', 'tr',
+  ], []],
+].flatMap(([tags, attributes]) => tags.map((tag) => [tag, attributes])));
+const DROPPED = new Set([
+  'script', 'style', 'link', 'meta', 'base', 'title', 'template', 'noscript', 'slot',
+  'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'portal',
+  'form', 'button', 'textarea', 'select', 'option', 'dialog',
+  'svg', 'math', 'canvas', 'audio', 'video', 'source', 'track',
 ]);
-const ALLOWED_PROPS = {
-  '*': ['className'],
-  img: ['src', 'alt', 'title'],
-  ol: ['start'],
-  th: ['align'],
-  td: ['align'],
-  input: ['type', 'checked', 'disabled'],
+const VALID = {
+  align: (value) => ['left', 'center', 'right', 'justify'].includes(value.toLowerCase()),
+  width: (value) => /^\d+%?$/.test(value),
+  height: (value) => /^\d+%?$/.test(value),
+  colspan: (value) => /^\d+$/.test(value),
+  rowspan: (value) => /^\d+$/.test(value),
+  start: (value) => /^\d+$/.test(value),
 };
 
 // Images may only load from GitHub, so a README can't pull in tracking pixels.
 const isGitHubImage = (url) => url?.protocol === 'https:'
   && (url.hostname === 'github.com' || url.hostname.endsWith('.githubusercontent.com'));
 
-const pickProps = ({ tagName, properties = {} }) => {
-  const allowed = [...ALLOWED_PROPS['*'], ...(ALLOWED_PROPS[tagName] ?? [])];
-  return Object.fromEntries(Object.entries(properties).filter(([key]) => allowed.includes(key)));
-};
+// A file page on GitHub is not an image; its raw file is (from Home Assistant's `rawGitHubFile`).
+const GITHUB_FILE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/;
+const toRawFile = (value) => value.replace(GITHUB_FILE, `${RAW_ORIGIN}/$1/$2/$3`);
 
-function sanitizeNode({ node, rawBase }) {
-  if (node.type === 'text') return [node];
-  if (node.type !== 'element') return [];
-  const children = () => (node.children ?? [])
-    .flatMap((child) => sanitizeNode({ node: child, rawBase }));
-  // Links are unwrapped: their text stays, nothing in the README navigates anywhere.
-  if (node.tagName === 'a') return children();
-  if (!ALLOWED_TAGS.has(node.tagName)) return [];
-
-  const properties = pickProps(node);
-  if (node.tagName === 'img') {
-    const url = toUrl(properties.src ?? '', rawBase);
-    if (!isGitHubImage(url)) return [];
-    properties.src = url.href;
-  }
-  if (node.tagName === 'input') {
-    if (properties.type !== 'checkbox') return [];
-    properties.disabled = true;
-  }
-  return [{ ...node, properties, children: children() }];
+// Like on GitHub: relative to the README's folder, or to the repository root with a leading `/`.
+function resolveImage({ src, rawBase, rawRoot }) {
+  const value = toRawFile((src ?? '').trim());
+  const fromRoot = value.startsWith('/') && !value.startsWith('//');
+  const url = fromRoot ? toUrl(value.replace(/^\/+/, ''), rawRoot) : toUrl(value, rawBase);
+  return isGitHubImage(url) ? url.href : undefined;
 }
 
-export function sanitizeReadme({ hast, rawBase }) {
-  hast.children = (hast.children ?? []).flatMap((node) => sanitizeNode({ node, rawBase }));
-  return hast;
+function sanitizeElement({ element, rawBase, rawRoot }) {
+  const allowed = ALLOWED[element.localName];
+  [...element.attributes].forEach(({ name, value }) => {
+    const keep = allowed.includes(name) && (VALID[name]?.(value) ?? true);
+    if (!keep) element.removeAttribute(name);
+  });
+  if (element.localName === 'img') {
+    const src = resolveImage({ src: element.getAttribute('src'), rawBase, rawRoot });
+    if (!src) return false;
+    element.setAttribute('src', src);
+  }
+  if (element.localName === 'input') {
+    if (element.getAttribute('type') !== 'checkbox') return false;
+    element.setAttribute('disabled', '');
+  }
+  return true;
+}
+
+// Works on an inert document from DOMParser, so nothing runs or loads while it is cleaned.
+export function sanitizeReadme({ root, rawBase, rawRoot = rawBase }) {
+  [...root.childNodes].forEach((node) => {
+    if (node.nodeType === Node.TEXT_NODE) return;
+    if (node.nodeType !== Node.ELEMENT_NODE || DROPPED.has(node.localName)) {
+      node.remove();
+      return;
+    }
+    sanitizeReadme({ root: node, rawBase, rawRoot });
+    // Links are unwrapped: their text stays, nothing in the README navigates anywhere.
+    // `is` is unwrapped too: the parser already bound the element to that custom element name,
+    // so removing the attribute would not stop the page's element code from running on it.
+    if (node.localName === 'a' || !ALLOWED[node.localName] || node.hasAttribute('is')) {
+      node.replaceWith(...node.childNodes);
+      return;
+    }
+    if (!sanitizeElement({ element: node, rawBase, rawRoot })) node.remove();
+  });
+  return root;
 }
 
 // Shares one import; call it early so the renderer downloads while the data is fetched.
@@ -154,17 +190,27 @@ export const preloadReadmeRenderer = (() => {
 })();
 
 // The page header already shows the title, so a README's leading `# Title` would repeat it.
-function dropLeadingTitle(hast) {
-  const index = hast.children.findIndex((child) => child.type === 'element');
-  if (hast.children[index]?.tagName === 'h1') hast.children.splice(index, 1);
-  return hast;
+// An h1 with text before it, or one holding a logo, is content of its own and stays.
+function dropLeadingTitle(root) {
+  const first = [...root.childNodes].find((node) => node.nodeType === Node.ELEMENT_NODE
+    || node.textContent.trim());
+  if (first?.localName === 'h1' && !first.querySelector('img')) first.remove();
+  return root;
 }
 
-export async function renderReadme({ text, rawBase }) {
+// Markdown, including its raw HTML, becomes one HTML string that the browser parses into an
+// inert document (so HTML split around markdown, like <details>, nests correctly), is
+// sanitized there and only then moves into the page.
+export async function renderReadme({ text, rawBase, rawRoot }) {
   const {
-    unified, remarkParse, remarkGfmNoLink, mdast2hast, hastToDom,
+    unified, remarkParse, remarkGfmNoLink, mdast2hast, toHtml,
   } = await preloadReadmeRenderer();
   const mdast = unified().use(remarkParse).use(remarkGfmNoLink).parse(text);
-  const hast = sanitizeReadme({ hast: dropLeadingTitle(mdast2hast(mdast)), rawBase });
-  return hastToDom(hast, { fragment: true });
+  const hast = mdast2hast(mdast, { allowDangerousHtml: true });
+  const html = toHtml(hast, { allowDangerousHtml: true });
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  dropLeadingTitle(sanitizeReadme({ root: body, rawBase, rawRoot }));
+  const fragment = document.createDocumentFragment();
+  fragment.append(...body.childNodes);
+  return fragment;
 }
