@@ -19,9 +19,17 @@ const normalizePath = (value) => {
   return (toUrl(trimmed)?.href ?? trimmed).replace(/\/$/, '');
 };
 
-export function isInstalled({ json, sheet, path }) {
+// The site config editor identifies rows by name ("My Tool" = "my tool"), so a row with the
+// same name counts as installed too; adding it again would create an invalid duplicate.
+const nameOf = (title) => String(title ?? '').trim().toLowerCase().replaceAll(' ', '-');
+
+export function isInstalled({
+  json, sheet, path, title,
+}) {
   const target = normalizePath(path);
-  return getRows({ json, sheet }).some((row) => normalizePath(row.path) === target);
+  const name = title && nameOf(title);
+  return getRows({ json, sheet })
+    .some((row) => normalizePath(row.path) === target || (name && nameOf(row.title) === name));
 }
 
 // Column names follow the site config editor: apps use `image`, library plugins `icon`.

@@ -35,6 +35,13 @@ describe('isInstalled', () => {
     expect(isInstalled({ json: null, sheet: 'apps', path: APP })).to.equal(false);
   });
 
+  it('treats an entry with the same name as installed, since the title identifies a row', () => {
+    const named = multi({ apps: [{ title: ' msm ', path: 'https://other.example/msm' }] });
+    expect(isInstalled({
+      json: named, sheet: 'apps', path: APP, title: 'MSM',
+    })).to.equal(true);
+  });
+
   it('reads a single-sheet config whose sheet has the target name', () => {
     const single = { ':type': 'sheet', ':sheetname': 'apps', data: [{ path: APP }] };
     expect(isInstalled({ json: single, sheet: 'apps', path: APP })).to.equal(true);
@@ -65,6 +72,22 @@ describe('addInstallRow', () => {
     expect(result.apps.data).to.deep.equal([{ title: 'Other', path: 'x' }, row]);
     expect(result.apps.total).to.equal(2);
     expect(result.data).to.deep.equal(json.data);
+  });
+
+  it('keeps private settings and other sheet metadata', () => {
+    const json = {
+      ...multi({ data: [{ key: 'a', value: '1' }], apps: [] }),
+      ':private': { 'private-data': { data: [{ key: 'secret', value: 'x' }] } },
+    };
+    json.data[':colWidths'] = [100, 200];
+    const result = addInstallRow({ json, sheet: 'apps', row });
+    expect(result[':private']).to.deep.equal(json[':private']);
+    expect(result.data[':colWidths']).to.deep.equal([100, 200]);
+
+    const single = {
+      ':type': 'sheet', ':sheetname': 'data', ':private': { p: 1 }, data: [],
+    };
+    expect(addInstallRow({ json: single, sheet: 'apps', row })[':private']).to.deep.equal({ p: 1 });
   });
 
   it('adds a missing sheet after the existing ones', () => {

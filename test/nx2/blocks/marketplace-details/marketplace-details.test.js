@@ -289,6 +289,47 @@ describe('nx-marketplace-details', () => {
     expect(hasInstall(el)).to.equal(false);
   });
 
+  it('installs into the latest config, keeping changes made after the page loaded', async () => {
+    const el = mount(TRELLO, '#/o/s');
+    await waitForRender(el);
+    await waitFor(el, () => installButton(el));
+    siteConfig = {
+      ':type': 'multi-sheet', ':names': ['data'], data: { data: [{ key: 'added-later', value: '1' }] },
+    };
+    installButton(el).click();
+    await waitFor(el, () => isShownInstalled(el));
+    expect(saved).to.have.length(1);
+    expect(saved[0].data.data).to.deep.equal([{ key: 'added-later', value: '1' }]);
+    expect(saved[0].apps.data).to.have.length(1);
+  });
+
+  it('does not save when the extension was installed in the meantime', async () => {
+    const el = mount(TRELLO, '#/o/s');
+    await waitForRender(el);
+    await waitFor(el, () => installButton(el));
+    siteConfig = {
+      ':type': 'multi-sheet', ':names': ['apps'], apps: { data: [{ title: 'Trello', path: 'https://example.com/try' }] },
+    };
+    installButton(el).click();
+    await waitFor(el, () => isShownInstalled(el));
+    expect(saved).to.have.length(0);
+    expect(isShownInstalled(el)).to.equal(true);
+  });
+
+  it('saves to the site it was clicked on, even if the site changes meanwhile', async () => {
+    const el = mount(TRELLO, '#/o/s');
+    await waitForRender(el);
+    await waitFor(el, () => installButton(el));
+    installButton(el).click();
+    const url = new URL(window.location.href);
+    url.hash = '/o/other';
+    window.history.replaceState(null, '', url.href);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(el, () => saved.length);
+    expect(saved).to.have.length(1);
+    expect(isShownInstalled(el)).to.equal(false);
+  });
+
   it('keeps the install button when saving fails', async () => {
     configStatus = 500;
     const el = mount(TRELLO, '#/o/s');
