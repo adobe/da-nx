@@ -388,6 +388,8 @@ export async function sendAllLanguages({
     lang.translation.projectId = projectId;
     lang.translation.sent = uploaded;
     lang.translation.status = started && uploaded === urls.length ? 'created' : 'error';
+    // A started project is already billable work; retrying would start a duplicate.
+    if (started && uploaded < urls.length) lang.translation.submissionFailed = true;
   });
 
   // Clean urls for persistence
@@ -507,7 +509,9 @@ function fetchAllTasks(service, projectId) {
  *  `'complete'` (saved to DA) or `'cancelled'` is left untouched - both
  *  are terminal, and Trados keeps reporting completed file-delivery
  *  tasks indefinitely, which would otherwise look "newly finished" (or
- *  un-cancel a cancelled lang) on every subsequent check.
+ *  un-cancel a cancelled lang) on every subsequent check. A lang with
+ *  `translation.submissionFailed` is also left at `'error'`: its project
+ *  holds only some of the urls, so it can never finish.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ sendMessage, saveState }` callbacks;
  *  `sendMessage` surfaces an error if the tasks fetch fails, leaving langs
@@ -540,6 +544,8 @@ export async function getStatusAll({ service, langs, urls, actions }) {
     // 'translated' (triggering a re-save) or 'cancelled' back to
     // 'translated' (undoing a cancel).
     if (['complete', 'cancelled'].includes(lang.translation.status)) return;
+    // A partial submission stays failed: its project never holds every url.
+    if (lang.translation.submissionFailed) return;
 
     if (sourceError) {
       lang.translation.status = sourceError;

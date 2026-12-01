@@ -126,6 +126,53 @@ describe('trados connector', () => {
       expect(errorMessage, 'upload error message').to.exist;
     });
 
+    it('marks a started project with a partial upload as a terminal failure', async () => {
+      let uploads = 0;
+      installFetch((url, opts) => {
+        if (url.includes('/source-files')) {
+          uploads += 1;
+          if (uploads === 2) return new Response('', { status: 404 });
+        }
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-partial' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [
+        { daBasePath: '/page', content: '<p>hi</p>' },
+        { daBasePath: '/other', content: '<p>bye</p>' },
+      ];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.sent).to.equal(1);
+      expect(langs[0].translation.submissionFailed).to.equal(true);
+    });
+
+    it('leaves an unstarted project retryable', async () => {
+      installFetch((url, opts) => {
+        if (url.includes('/source-files')) return new Response('', { status: 404 });
+        if (url.includes('/start')) return new Response('', { status: 404 });
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-not-started' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.submissionFailed).to.equal(undefined);
+    });
+
     it('recovers from a 401 on project creation by forcing a fresh login and retrying', async () => {
       let loginCalls = 0;
       let projectPostCalls = 0;
