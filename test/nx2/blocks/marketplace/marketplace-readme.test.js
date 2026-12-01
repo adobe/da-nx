@@ -13,6 +13,7 @@ import {
 const TRELLO = {
   rawHref: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/README.md',
   rawBase: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/',
+  rawRoot: 'https://raw.githubusercontent.com/markszulc/ew-ext-trello/HEAD/',
   owner: 'markszulc',
   commitsHref: 'https://api.github.com/repos/markszulc/ew-ext-trello/commits?per_page=1',
 };
@@ -31,6 +32,7 @@ describe('getReadmeSource', () => {
     expect(getReadmeSource('https://github.com/adobe-rnd/aem-apps/tree/main/tools/apps/msm')).to.deep.equal({
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/tools/apps/msm/',
+      rawRoot: 'https://raw.githubusercontent.com/adobe-rnd/aem-apps/main/',
       owner: 'adobe-rnd',
       commitsHref: 'https://api.github.com/repos/adobe-rnd/aem-apps/commits?per_page=1&sha=main&path=tools%2Fapps%2Fmsm',
     });
@@ -40,6 +42,7 @@ describe('getReadmeSource', () => {
     expect(getReadmeSource('https://github.com/adobe-rnd/ew-extensions/blob/main/tools/block-editor/README.md')).to.deep.equal({
       rawHref: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/README.md',
       rawBase: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/tools/block-editor/',
+      rawRoot: 'https://raw.githubusercontent.com/adobe-rnd/ew-extensions/main/',
       owner: 'adobe-rnd',
       commitsHref: 'https://api.github.com/repos/adobe-rnd/ew-extensions/commits?per_page=1&sha=main&path=tools%2Fblock-editor%2FREADME.md',
     });
@@ -60,31 +63,24 @@ describe('getReadmeSource', () => {
   });
 });
 
-const el = (tagName, properties, children = []) => ({
-  type: 'element', tagName, properties, children,
-});
-
 describe('sanitizeReadme', () => {
-  const { rawBase } = TRELLO;
-  const root = (children) => ({ type: 'root', children });
-  const text = (value) => ({ type: 'text', value });
+  // A README in a sub folder, so relative and root-relative paths differ.
+  const rawBase = 'https://raw.githubusercontent.com/o/r/main/tools/x/';
+  const rawRoot = 'https://raw.githubusercontent.com/o/r/main/';
+  const clean = (html) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return sanitizeReadme({ root: doc.body, rawBase, rawRoot });
+  };
+  const srcs = (root) => [...root.querySelectorAll('img')].map((img) => img.getAttribute('src'));
 
   it('unwraps links and keeps their text', () => {
-    const hast = root([el('p', {}, [
-      el('a', { href: 'https://example.com/' }, [text('docs')]),
-      text(' and '),
-      // eslint-disable-next-line no-script-url -- the payload under test
-      el('a', { href: 'javascript:alert(1)' }, [el('strong', {}, [text('bold')])]),
-    ])]);
-    sanitizeReadme({ hast, rawBase });
-    const [p] = hast.children;
-    expect(p.children.map(({ type, tagName }) => tagName ?? type)).to.deep.equal(['text', 'text', 'strong']);
-    expect(p.children.map((n) => n.value ?? n.children[0].value).join('')).to.equal('docs and bold');
+    const root = clean('<p><a href="https://example.com">docs</a> and <a href="javascript:x"><strong>bold</strong></a></p>');
+    expect(root.querySelector('a')).to.equal(null);
+    expect(root.querySelector('p').innerHTML).to.equal('docs and <strong>bold</strong>');
   });
 
-  it('keeps images from GitHub hosts only, resolving relative ones against the repo', () => {
-    const srcs = [
-      'docs/shot.png',
+  it('keeps images from GitHub hosts only', () => {
+    const root = clean([
       'https://raw.githubusercontent.com/o/r/main/a.png',
       'https://user-images.githubusercontent.com/1/b.png',
       'https://github.com/user-attachments/assets/c',
@@ -95,46 +91,81 @@ describe('sanitizeReadme', () => {
       'data:image/png;base64,AAAA',
       // eslint-disable-next-line no-script-url -- the payload under test
       'javascript:alert(1)',
-    ];
-    const hast = root([el('p', {}, srcs.map((src) => el('img', { src, alt: '' })))]);
-    sanitizeReadme({ hast, rawBase });
-    expect(hast.children[0].children.map(({ properties }) => properties.src)).to.deep.equal([
-      `${rawBase}docs/shot.png`,
+    ].map((src) => `<img src="${src}">`).join(''));
+    expect(srcs(root)).to.deep.equal([
       'https://raw.githubusercontent.com/o/r/main/a.png',
       'https://user-images.githubusercontent.com/1/b.png',
       'https://github.com/user-attachments/assets/c',
     ]);
   });
 
-  it('removes elements that are not allowed, with their content', () => {
-    const hast = root([
-      el('script', {}, [text('alert(1)')]),
-      el('iframe', { src: 'https://example.com' }),
-      el('p', {}, [text('kept')]),
-      { type: 'raw', value: '<img src=x onerror=alert(1)>' },
-      { type: 'comment', value: 'x' },
+  it('resolves relative images like GitHub: next to the README, or from the repo root with a leading slash', () => {
+    const root = clean('<img src="docs/a.png"><img src="/docs/b.png"><img src="https://github.com/o/r/blob/main/c.png">');
+    expect(srcs(root)).to.deep.equal([
+      `${rawBase}docs/a.png`,
+      `${rawRoot}docs/b.png`,
+      // A file page on GitHub is not an image; its raw file is.
+      'https://raw.githubusercontent.com/o/r/main/c.png',
     ]);
-    sanitizeReadme({ hast, rawBase });
-    expect(hast.children).to.deep.equal([el('p', {}, [text('kept')])]);
   });
 
-  it('keeps only allowed attributes', () => {
-    const hast = root([
-      el('p', { onClick: 'alert(1)', style: 'color:red', id: 'x' }, [text('t')]),
-      el('img', {
-        src: 'a.png', alt: 'a', title: 't', onError: 'alert(1)', srcSet: 'https://evil.example/a.png 2x',
-      }),
-      el('td', { align: 'right', onMouseOver: 'x' }, [text('1')]),
-      el('input', { type: 'checkbox', checked: true, disabled: true }),
-      el('input', { type: 'text', value: 'x' }),
-    ]);
-    sanitizeReadme({ hast, rawBase });
-    expect(hast.children.map(({ properties }) => properties)).to.deep.equal([
-      {},
-      { src: `${rawBase}a.png`, alt: 'a', title: 't' },
-      { align: 'right' },
-      { type: 'checkbox', checked: true, disabled: true },
-    ]);
+  it('removes dangerous elements with their content', () => {
+    const root = clean([
+      '<script>alert(1)</script>', '<style>p{}</style>', '<iframe src="https://example.com"></iframe>',
+      '<svg><script>alert(1)</script></svg>', '<form><button>Go</button></form>', '<object data="x"></object>',
+      '<textarea>t</textarea>', '<template><p>t</p></template>', '<!-- note -->', '<p>kept</p>',
+    ].join(''));
+    expect(root.innerHTML).to.equal('<p>kept</p>');
+  });
+
+  it('unwraps elements that ask to become custom elements, so no page code can run on them', async () => {
+    let constructed = false;
+    customElements.define('x-readme-probe', class extends HTMLParagraphElement {
+      constructor() {
+        super();
+        constructed = true;
+      }
+    }, { extends: 'p' });
+    const fragment = await renderReadme({ text: '<p is="x-readme-probe">hi</p>', ...TRELLO });
+    const div = document.createElement('div');
+    div.append(fragment);
+    document.body.append(div);
+    div.remove();
+    expect(constructed).to.equal(false);
+    expect(div.innerHTML).to.equal('hi');
+  });
+
+  it('unwraps unknown tags so their text survives', () => {
+    expect(clean('<center>Centred <font color="red">text</font></center>').innerHTML).to.equal('Centred text');
+  });
+
+  it('keeps layout HTML that READMEs use, with safe attributes only', () => {
+    const root = clean([
+      '<p align="center" style="color:red" class="hero" id="x" onclick="alert(1)">',
+      '<img src="logo.png" width="120" height="auto" align="right" onerror="alert(1)" srcset="https://evil.example/a.png 2x" alt="Logo">',
+      '</p>',
+      '<details open><summary>More</summary><kbd>Ctrl</kbd><sub>1</sub><sup>2</sup><b>b</b><i>i</i></details>',
+      '<table><tr><td colspan="2" align="middle">c</td></tr></table>',
+    ].join(''));
+    const p = root.querySelector('p');
+    expect([...p.attributes].map(({ name, value }) => `${name}=${value}`)).to.deep.equal(['align=center']);
+    expect([...root.querySelector('img').attributes].map(({ name, value }) => `${name}=${value}`))
+      .to.deep.equal([`src=${rawBase}logo.png`, 'width=120', 'align=right', 'alt=Logo']);
+    expect(root.querySelector('details').hasAttribute('open')).to.equal(true);
+    expect(root.querySelector('summary').textContent).to.equal('More');
+    expect(root.querySelectorAll('kbd, sub, sup, b, i')).to.have.length(5);
+    expect([...root.querySelector('td').attributes].map(({ name }) => name)).to.deep.equal(['colspan']);
+  });
+
+  it('keeps the fallback image of a picture', () => {
+    const root = clean('<picture><source media="(prefers-color-scheme: dark)" srcset="https://evil.example/d.png"><img src="light.png" alt="logo"></picture>');
+    expect(root.querySelector('source')).to.equal(null);
+    expect(srcs(root)).to.deep.equal([`${rawBase}light.png`]);
+  });
+
+  it('keeps task list checkboxes, disabled, and drops other inputs', () => {
+    const root = clean('<input type="checkbox" checked><input type="text" value="x">');
+    expect(root.innerHTML).to.equal('<input type="checkbox" checked="" disabled="">');
   });
 });
 
@@ -165,7 +196,7 @@ describe('renderReadme', () => {
       '## Hi',
       '[x](javascript:alert(1)) [rel](docs/a.md) <https://auto.example.com>',
       '<script>alert(1)</script>',
-      '<img src="x" onerror="alert(1)">',
+      '<img src="https://evil.example/x" onerror="alert(1)">',
       '![bad](javascript:alert(1)) ![badge](https://img.shields.io/b) ![ok](img/ok.png)',
       '| a | b |\n|---|---|\n| 1 | 2 |',
       '- [x] done',
@@ -187,6 +218,26 @@ describe('renderReadme', () => {
   });
 });
 
+describe('renderReadme raw HTML', () => {
+  it('renders the HTML READMEs use for logos and collapsible sections', async () => {
+    const md = [
+      '<p align="center"><img src="logo.png" width="120" alt="Logo"></p>',
+      '<details><summary>More</summary>',
+      'Hidden **text**',
+      '</details>',
+    ].join('\n\n');
+    const fragment = await renderReadme({ text: md, ...TRELLO });
+    const div = document.createElement('div');
+    div.append(fragment);
+    const img = div.querySelector('p[align="center"] img');
+    expect(img.getAttribute('src')).to.equal(`${TRELLO.rawBase}logo.png`);
+    expect(img.getAttribute('width')).to.equal('120');
+    // The markdown between the tags ends up inside the details element.
+    expect(div.querySelector('details summary').textContent).to.equal('More');
+    expect(div.querySelector('details strong').textContent).to.equal('text');
+  });
+});
+
 describe('renderReadme title', () => {
   it('drops a leading h1 because the page header already shows the title', async () => {
     const fragment = await renderReadme({ text: '# Trello Plugin\n\nIntro\n\n# Later', ...TRELLO });
@@ -194,6 +245,18 @@ describe('renderReadme title', () => {
     div.append(fragment);
     expect(div.firstElementChild.tagName).to.equal('P');
     expect([...div.querySelectorAll('h1')].map((h) => h.textContent)).to.deep.equal(['Later']);
+  });
+
+  it('keeps an h1 that is a logo header, or that has content before it', async () => {
+    const render = async (text) => {
+      const div = document.createElement('div');
+      div.append(await renderReadme({ text, ...TRELLO }));
+      return div;
+    };
+    const hero = await render('<h1 align="center"><img src="logo.png"><br>My Ext</h1>\n\nIntro');
+    expect(hero.querySelector('h1 img')).to.not.equal(null);
+    const later = await render('<center>Logo text</center>\n\n# Real Title\n\nbody');
+    expect(later.querySelector('h1').textContent).to.equal('Real Title');
   });
 
   it('keeps the first heading when it is not an h1', async () => {
