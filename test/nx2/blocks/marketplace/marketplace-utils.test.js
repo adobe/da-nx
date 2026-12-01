@@ -182,6 +182,10 @@ describe('getInstallTarget', () => {
     expect(getInstallTarget({ type: 'App & Plugin', tryHref })).to.deep.equal({ sheet: 'apps', path: tryHref });
   });
 
+  it('reads the type case-insensitively', () => {
+    expect(getInstallTarget({ type: ' plugin ', tryHref }).sheet).to.equal('library');
+  });
+
   it('returns undefined without an install url', () => {
     expect(getInstallTarget({ type: 'Plugin' })).to.equal(undefined);
   });

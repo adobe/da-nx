@@ -70,7 +70,7 @@ export function getDetailsHref({ docHref, listPath = '', fullpath }) {
 // Where an extension gets installed in the site config. `Try Url` doubles as install url for now.
 export function getInstallTarget({ type, tryHref }) {
   if (!tryHref) return undefined;
-  return { sheet: type === 'Plugin' ? 'library' : 'apps', path: tryHref };
+  return { sheet: type?.trim().toLowerCase() === 'plugin' ? 'library' : 'apps', path: tryHref };
 }
 
 function getDetailsAction({ docHref, listPath, fullpath }) {

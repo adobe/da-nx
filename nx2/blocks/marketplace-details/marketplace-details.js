@@ -115,26 +115,43 @@ class NxMarketplaceDetails extends LitElement {
     if (!site || !target) return;
     const state = await loadInstallState(site);
     if (site !== this._site || state.error) return;
-    this._install = { ...state, ...target, installed: isInstalled({ ...state, ...target }) };
+    this._install = this._withInstalled({ ...state, ...target });
   }
 
+  _withInstalled(state) {
+    return { ...state, installed: isInstalled({ ...state, title: this._item.title }) };
+  }
+
+  // The whole config is written back, so it is re-read right before saving: edits made since the
+  // page loaded are kept, and nothing is saved if the extension got installed in the meantime.
   async _onInstall() {
+    if (this._installing) return;
     const site = this._site;
-    const { json, sheet } = this._install;
-    const row = getInstallRow({ item: this._item, sheet });
-    const updated = addInstallRow({ json, sheet, row });
+    const { sheet, path } = this._install;
     this._installing = true;
-    const result = await saveInstall({ ...site, json: updated });
+    const result = await this._saveInstall({ site, sheet, path });
     this._installing = false;
-    if (site !== this._site) return;
     const { showToast, VARIANT_ERROR } = await import('../shared/toast/toast.js');
     if (result.error) {
-      showToast({ text: result.error, variant: VARIANT_ERROR });
+      showToast({ text: `${result.error} (${site.site})`, variant: VARIANT_ERROR });
       return;
     }
+    if (site !== this._site) return;
+    this._install = result.install;
+    if (result.saved) showToast({ text: `${this._item.title} was installed on ${site.site}.` });
+  }
+
+  async _saveInstall({ site, sheet, path }) {
+    const state = await loadInstallState(site);
+    if (state.error) return state;
+    const current = this._withInstalled({ ...state, sheet, path });
+    if (current.installed) return { install: current };
+    const row = getInstallRow({ item: this._item, sheet });
+    const json = addInstallRow({ json: current.json, sheet, row });
+    const saved = await saveInstall({ ...site, json });
+    if (saved.error) return saved;
     // Trust what was just saved rather than re-reading a config that may not be updated yet.
-    this._install = { ...this._install, json: updated, installed: true };
-    showToast({ text: `${this._item.title} was installed on ${site.site}.` });
+    return { install: { ...current, json, installed: true }, saved: true };
   }
 
   async _loadUpdated({ item, source }) {
