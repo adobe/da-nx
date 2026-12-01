@@ -75,6 +75,22 @@
   color: var(--s2-gray-700);
 }
 
+.installed {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+  margin: 0;
+  font-size: var(--s2-body-size-xs);
+  line-height: 16px;
+  color: var(--s2-gray-700);
+}
+
+.installed-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--s2-green-900);
+}
+
 .description {
   margin: 0;
   font-size: var(--s2-body-size-l);

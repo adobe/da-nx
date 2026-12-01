@@ -1,7 +1,10 @@
 import { LitElement, html, nothing } from 'da-lit';
 
-import { loadStyle } from '../../utils/utils.js';
-import { fetchMarketplace } from '../marketplace/marketplace-utils.js';
+import { hashChange, loadStyle } from '../../utils/utils.js';
+import { fetchMarketplace, getInstallTarget } from '../marketplace/marketplace-utils.js';
+import {
+  isInstalled, addInstallRow, getInstallRow, loadInstallState, saveInstall,
+} from '../marketplace/marketplace-install.js';
 import {
   getReadmeSource,
   fetchReadme,
@@ -21,20 +24,28 @@ const README_ERROR = 'Could not load the README.';
 
 const normalizeHref = (value) => toUrl(value)?.href.replace(/\/$/, '');
 
-const decodeHash = (hash = '') => {
+const decode = (value) => {
   try {
-    return decodeURIComponent(hash.replace(/^#/, ''));
+    return decodeURIComponent(value);
   } catch {
     return undefined;
   }
 };
 
-// Only Doc Urls listed in the marketplace sheet are rendered, never an arbitrary hash url.
-export function findItemByHash({ items = [], hash }) {
-  const href = normalizeHref(decodeHash(hash));
+// `?ext=<Doc Url>` (the hash holds the site); old links carried the Doc Url as hash.
+export function getDocHref({ search, hash }) {
+  const ext = new URLSearchParams(search).get('ext');
+  if (ext) return ext;
+  const legacy = hash?.replace(/^#/, '');
+  return legacy && !legacy.startsWith('/') ? decode(legacy) : undefined;
+}
+
+// Only Doc Urls listed in the marketplace sheet are rendered, never an arbitrary url.
+export function findItem({ items = [], docHref }) {
+  const href = normalizeHref(docHref);
   if (!href) return undefined;
-  return items.find(({ docHref }) => (
-    normalizeHref(docHref) === href && getReadmeSource(docHref)));
+  return items.find((item) => (
+    normalizeHref(item.docHref) === href && getReadmeSource(item.docHref)));
 }
 
 // `/marketplace/details` -> `/marketplace`
@@ -45,6 +56,11 @@ const CHEVRON = html`<svg class="back-icon" viewBox="0 0 20 20" aria-hidden="tru
     stroke-linecap="round" stroke-linejoin="round" />
 </svg>`;
 
+const CHECK = html`<svg class="installed-icon" viewBox="0 0 20 20" aria-hidden="true">
+  <path d="M4.5 10.5 8 14l7.5-8" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" />
+</svg>`;
+
 class NxMarketplaceDetails extends LitElement {
   static properties = {
     _item: { state: true },
@@ -52,62 +68,87 @@ class NxMarketplaceDetails extends LitElement {
     _updated: { state: true },
     _heroFailed: { state: true },
     _error: { state: true },
+    _site: { state: true },
+    _install: { state: true },
+    _installing: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttonStyle, style];
     preloadReadmeRenderer().catch(() => {});
-    this._onHashChange ??= () => this._load();
-    window.addEventListener('hashchange', this._onHashChange);
-    this._load();
+    this._ready = this._load();
+    // The hash is the site (`#/org/site`); switching sites only changes the install state.
+    this._unsubscribeHash = hashChange.subscribe((state) => {
+      this._site = state?.org && state?.site ? state : undefined;
+      this._loadInstall();
+    });
   }
 
   disconnectedCallback() {
-    window.removeEventListener('hashchange', this._onHashChange);
+    this._unsubscribeHash?.();
     super.disconnectedCallback();
   }
 
   async _load() {
-    const { hash } = window.location;
-    const isStale = () => hash !== window.location.hash;
-    this._item = undefined;
-    this._readme = undefined;
-    this._updated = undefined;
-    this._heroFailed = false;
-    this._error = undefined;
-
     const result = await fetchMarketplace({ origin: window.location.origin });
-    if (isStale()) return;
     if (result.error) {
       this._error = result.error;
       return;
     }
 
-    const item = findItemByHash({ items: result.items, hash });
+    const item = findItem({ items: result.items, docHref: getDocHref(window.location) });
     this._item = item ?? null;
     if (!item) return;
 
     const source = getReadmeSource(item.docHref);
-    this._loadUpdated({ item, source, isStale });
-    await this._loadReadme({ source, isStale });
+    this._loadUpdated({ item, source });
+    await this._loadReadme({ source });
   }
 
-  async _loadUpdated({ item, source, isStale }) {
+  // `_install` stays undefined (nothing shown) without a site or an install url.
+  async _loadInstall() {
+    this._install = undefined;
+    await this._ready;
+    const site = this._site;
+    const target = this._item && getInstallTarget(this._item);
+    if (!site || !target) return;
+    const state = await loadInstallState(site);
+    if (site !== this._site || state.error) return;
+    this._install = { ...state, ...target, installed: isInstalled({ ...state, ...target }) };
+  }
+
+  async _onInstall() {
+    const site = this._site;
+    const { json, sheet } = this._install;
+    const row = getInstallRow({ item: this._item, sheet });
+    const updated = addInstallRow({ json, sheet, row });
+    this._installing = true;
+    const result = await saveInstall({ ...site, json: updated });
+    this._installing = false;
+    if (site !== this._site) return;
+    const { showToast, VARIANT_ERROR } = await import('../shared/toast/toast.js');
+    if (result.error) {
+      showToast({ text: result.error, variant: VARIANT_ERROR });
+      return;
+    }
+    // Trust what was just saved rather than re-reading a config that may not be updated yet.
+    this._install = { ...this._install, json: updated, installed: true };
+    showToast({ text: `${this._item.title} was installed on ${site.site}.` });
+  }
+
+  async _loadUpdated({ item, source }) {
     const { date } = await fetchLastCommitDate(source);
-    if (isStale()) return;
     this._updated = formatDate(date) ?? formatDate(item.date) ?? null;
   }
 
-  async _loadReadme({ source, isStale }) {
+  async _loadReadme({ source }) {
     const readme = await fetchReadme(source);
-    if (isStale()) return;
     if (readme.error) {
       this._error = README_ERROR;
       return;
     }
     const fragment = await renderReadme({ text: readme.text, ...source }).catch(() => undefined);
-    if (isStale()) return;
     if (!fragment) {
       this._error = README_ERROR;
       return;
@@ -116,7 +157,8 @@ class NxMarketplaceDetails extends LitElement {
   }
 
   _renderBack() {
-    return html`<a class="back" href=${getParentPath(window.location.pathname)}>${CHEVRON}Back</a>`;
+    const href = `${getParentPath(window.location.pathname)}${this._site ? `#${this._site.fullpath}` : ''}`;
+    return html`<a class="back" href=${href}>${CHEVRON}Back</a>`;
   }
 
   _hasHero({ imageHref }) {
@@ -145,15 +187,28 @@ class NxMarketplaceDetails extends LitElement {
     `;
   }
 
+  _renderInstall() {
+    const { installed, canWrite } = this._install ?? {};
+    if (!canWrite || installed) return nothing;
+    return html`<button
+      type="button"
+      class="nx-btn-accent"
+      ?disabled=${this._installing}
+      @click=${this._onInstall}
+    >Install</button>`;
+  }
+
   _renderHeader(item) {
     return html`
       <div class="header ${this._hasHero(item) ? '' : 'no-hero'}">
         ${this._hasHero(item) ? this._renderHero(item) : nothing}
         <div class="info">
           <h1>${item.title}</h1>
+          ${this._install?.installed ? html`<p class="installed">${CHECK}Installed</p>` : nothing}
           ${item.status ? html`<p class="status">${item.status}</p>` : nothing}
           ${item.description ? html`<p class="description">${item.description}</p>` : nothing}
           <div class="actions">
+            ${this._renderInstall()}
             <a
               class="action nx-btn-outline"
               href=${item.docHref}
