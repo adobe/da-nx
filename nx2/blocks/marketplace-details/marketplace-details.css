@@ -173,10 +173,6 @@
     padding-inline-start: 1.5em;
   }
 
-  a {
-    color: var(--s2-blue-900);
-  }
-
   img {
     max-width: 100%;
     height: auto;
