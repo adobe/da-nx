@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 
 import { getConfig } from '../../scripts/nx.js';
-import { loadStyle } from '../../utils/utils.js';
+import { hashChange, loadStyle } from '../../utils/utils.js';
 import {
   fetchMarketplace,
   getActions,
@@ -34,10 +34,13 @@ class NxMarketplace extends LitElement {
     _filter: { state: true },
     _query: { state: true },
     _view: { state: true },
+    _fullpath: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
+    // The site (`#/org/site`) travels on to the details page.
+    this._unsubscribeHash = hashChange.subscribe((state) => { this._fullpath = state?.fullpath; });
     this.shadowRoot.adoptedStyleSheets = [buttonStyle, style];
     this._failedIconHrefs ??= new Set();
     this._filter ??= 'all';
@@ -46,6 +49,11 @@ class NxMarketplace extends LitElement {
     if (this._items === undefined && !this._error) {
       this._load().catch(() => { this._error = 'Could not load marketplace.'; });
     }
+  }
+
+  disconnectedCallback() {
+    this._unsubscribeHash?.();
+    super.disconnectedCallback();
   }
 
   async _load() {
@@ -86,7 +94,9 @@ class NxMarketplace extends LitElement {
   _renderActions(item) {
     return html`
       <div class="item-actions">
-        ${getActions({ ...item, view: this._view, listPath: window.location.pathname })
+        ${getActions({
+    ...item, view: this._view, listPath: window.location.pathname, fullpath: this._fullpath,
+  })
     .map(({ label, href, external }) => html`
           <a
             class="item-action nx-btn-outline"
