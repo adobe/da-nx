@@ -113,8 +113,15 @@ awaits `decorateMain(main)`, then `loadSections(main)`, or `loadBlocks(main)` wh
 array of block promises (early-2022 boilerplate, where it lived in `scripts.js`), those are
 awaited too. `decorateMain` and one of the two loaders are required.
 If neither pipeline is available, `quick-edit-init.js` replaces the whole body and calls the page's
-`loadPage` (so header and footer re-render); without `loadPage` either, edits are shown
-undecorated in `main`.
+`loadPage` (so header and footer re-render).
+Without `loadPage` either (e.g. older `lib-franklin.js` sites that keep `decorateMain` and
+`loadPage` private in `scripts.js`), it reads `globalThis.daQuickEditCompat`, which
+da-universal sets at the end of such a proxied `scripts.js` to its in-scope `decorateMain`,
+`loadBlocks` and `loadPage`. It runs while `scripts.js` evaluates, so it is set once the
+initializer's import resolves. Exported functions always win over it. The compat
+`decorateMain` is paired with the library's `loadSections`, or `loadBlocks` (compat first),
+for a partial reload; otherwise the compat `loadPage` is used. Without any of these, edits are
+shown undecorated in `main`.
 `quick-edit-init.js` imports these functions from the same-origin `scripts.js` and `aem.js`
 (or `lib-franklin.js`) URLs in the page's head, so neither module runs twice; without those
 script tags it uses `/scripts/scripts.js` and the `aem.js` next to it, or `lib-franklin.js`
