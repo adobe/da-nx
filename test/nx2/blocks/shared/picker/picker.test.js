@@ -176,28 +176,31 @@ describe('nx-picker swatch', () => {
     el.close();
   });
 
-  it('caps a long menu and scrolls it', async () => {
+  describe('menu max height', () => {
     const items = Array.from({ length: 100 }, (_, i) => ({ value: `v${i}`, label: `Option ${i}` }));
-    const el = await createPicker({ items });
-    el.show();
-    const popover = el.shadowRoot.querySelector('nx-popover');
-    await popover.updateComplete;
-    await new Promise(requestAnimationFrame);
-    expect(popover.getBoundingClientRect().height).to.be.at.most(320);
-    expect(popover.scrollHeight).to.be.greaterThan(popover.clientHeight);
-    el.close();
-  });
 
-  it('accepts a menu-max-height override', async () => {
-    const items = Array.from({ length: 100 }, (_, i) => ({ value: `v${i}`, label: `Option ${i}` }));
-    const el = await createPicker({ items });
-    el.style.setProperty('--nx-picker-menu-max-height', '120px');
-    el.show();
-    const popover = el.shadowRoot.querySelector('nx-popover');
-    await popover.updateComplete;
-    await new Promise(requestAnimationFrame);
-    expect(popover.getBoundingClientRect().height).to.be.at.most(120);
-    el.close();
+    const openMenu = async (maxHeight) => {
+      const el = await createPicker({ items });
+      if (maxHeight) el.style.setProperty('--nx-picker-menu-max-height', maxHeight);
+      el.show();
+      const popover = el.shadowRoot.querySelector('nx-popover');
+      await popover.updateComplete;
+      await new Promise(requestAnimationFrame);
+      return { el, popover };
+    };
+
+    it('is not capped by default', async () => {
+      const { el, popover } = await openMenu();
+      expect(popover.getBoundingClientRect().height).to.be.greaterThan(150);
+      el.close();
+    });
+
+    it('caps the menu and scrolls when --nx-picker-menu-max-height is set', async () => {
+      const { el, popover } = await openMenu('150px');
+      expect(popover.getBoundingClientRect().height).to.be.at.most(150);
+      expect(popover.scrollHeight).to.be.greaterThan(popover.clientHeight);
+      el.close();
+    });
   });
 
   it('keeps keyboard selection and expanded state working with described items', async () => {
