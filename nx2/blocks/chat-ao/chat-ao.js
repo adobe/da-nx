@@ -17,6 +17,7 @@ import { loadSiteConfig } from '../chat/utils/api.js';
 import { resolveHarness } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
 import { fetchResolvedManifestId } from './utils/manifest.js';
+import { allPageChanges } from './utils/page-changes.js';
 import {
   COWORKER_SKILLS_PATH, ENTERPRISE_CONTEXT_PATH, getCoworkerHref, loadCoworkerNav,
 } from './utils/coworker-nav.js';
@@ -256,6 +257,15 @@ export default class NxChatAo extends LitElement {
     this._flushPendingAutoSend();
   }
 
+  async _openPageChanges(turnId) {
+    await import('./changes/changes.js');
+    document.querySelector('nx-page-changes')?.remove();
+    const dialog = document.createElement('nx-page-changes');
+    dialog.turns = allPageChanges(this.messages);
+    dialog.focusTurnId = turnId;
+    document.body.append(dialog);
+  }
+
   _closePanel() {
     this.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { bubbles: true, composed: true }));
   }
@@ -489,6 +499,7 @@ export default class NxChatAo extends LitElement {
             thinking: this.thinking || !!this.pendingQuestion
               || !!this.pendingPlanApproval || !!this.pendingPermission,
             onExpandToolCall: (toolCallId) => this._controller.hydrateToolCall(toolCallId),
+            onReviewChanges: (turnId) => this._openPageChanges(turnId),
           })}
             ${this.pendingQuestion ? html`
               <div class="message message-assistant">

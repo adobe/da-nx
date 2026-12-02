@@ -10,6 +10,7 @@ export function getResponseCopies({ messages = [], thinking } = {}) {
       responses.push({ parts: [] });
       return;
     }
+    if (message.pageChanges) return;
     const response = responses.at(-1);
     response.lastIndex = index;
     response.streaming ||= message.streaming;

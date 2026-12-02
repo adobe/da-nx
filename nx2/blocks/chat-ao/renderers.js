@@ -16,6 +16,9 @@ import { renderUiArtifact } from './artifacts/index.js';
 import { getResponseCopies, renderCopyButton } from '../shared/chat/copy-button.js';
 import { renderSelectionPills } from '../shared/chat/selection-pills.js';
 import { getConfig } from '../../scripts/nx.js';
+import {
+  PAGE_OP_LABELS, displayPath, editHref, summarizeChanges,
+} from './utils/page-changes.js';
 
 const { codeBase } = getConfig();
 const CHEVRON_HREF = `${codeBase}/img/icons/s2-icon-chevronleft-10-n.svg#icon`;
@@ -135,19 +138,62 @@ function renderPermissionArguments(value) {
   `;
 }
 
-export function renderMessages({ messages = [], thinking, onExpandToolCall } = {}) {
+function renderPageLink(page) {
+  const href = page.op === 'delete' ? undefined : editHref(page);
+  const label = displayPath(page.path);
+  return href
+    ? html`<a class="page-change-path" href=${href} target="_blank" rel="noopener noreferrer">${label}</a>`
+    : html`<span class="page-change-path">${label}</span>`;
+}
+
+// See docs/chat-ao-page-changes.md.
+export function renderPageChangesCard(pageChanges, { onReviewChanges } = {}) {
+  const pages = summarizeChanges(pageChanges?.changes);
+  if (!pages.length) return nothing;
+  return html`
+    <div class="page-changes-card">
+      <div class="page-changes-header">
+        <span class="page-changes-title">${pages.length} ${pages.length === 1 ? 'page' : 'pages'} changed</span>
+        ${onReviewChanges ? html`
+          <button type="button" class="nx-action-btn nx-btn-sm" @click=${() => onReviewChanges(pageChanges.turnId)}>Review changes</button>
+        ` : nothing}
+      </div>
+      <ul class="page-changes-list">
+        ${pages.map((page) => html`
+          <li class="page-change">
+            <span class="page-change-op page-change-op-${page.op}">${PAGE_OP_LABELS[page.op]}</span>
+            ${renderPageLink(page)}
+          </li>
+        `)}
+      </ul>
+    </div>
+  `;
+}
+
+export function renderMessages({
+  messages = [], thinking, onExpandToolCall, onReviewChanges,
+} = {}) {
   const copies = getResponseCopies({ messages, thinking });
-  return messages.map((msg, index) => (msg.role === 'assistant' ? html`
-    <div class="message message-assistant">
-      ${renderAssistantMessageBody(msg, { onExpandToolCall })}
-      ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
-    </div>
-  ` : html`
-    <div class="message message-user">
-      ${renderSelectionPills(msg)}
-      <div class="message-content">${msg.content}</div>
-    </div>
-  `));
+  return messages.map((msg, index) => {
+    if (msg.pageChanges) {
+      return msg.pageChanges.changes?.length ? html`
+        <div class="message message-assistant">
+          ${renderPageChangesCard(msg.pageChanges, { onReviewChanges })}
+        </div>
+      ` : nothing;
+    }
+    return msg.role === 'assistant' ? html`
+      <div class="message message-assistant">
+        ${renderAssistantMessageBody(msg, { onExpandToolCall })}
+        ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
+      </div>
+    ` : html`
+      <div class="message message-user">
+        ${renderSelectionPills(msg)}
+        <div class="message-content">${msg.content}</div>
+      </div>
+    `;
+  });
 }
 
 // See docs/chat-ao-component.md#permission-requests for the nx-chat visual-parity rationale.
