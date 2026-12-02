@@ -67,20 +67,21 @@ describe('sanitizeReadme', () => {
   // A README in a sub folder, so relative and root-relative paths differ.
   const rawBase = 'https://raw.githubusercontent.com/o/r/main/tools/x/';
   const rawRoot = 'https://raw.githubusercontent.com/o/r/main/';
-  const clean = (html) => {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    return sanitizeReadme({ root: doc.body, rawBase, rawRoot });
+  const clean = async (html) => {
+    const div = document.createElement('div');
+    div.append(await sanitizeReadme({ html, rawBase, rawRoot }));
+    return div;
   };
   const srcs = (root) => [...root.querySelectorAll('img')].map((img) => img.getAttribute('src'));
 
-  it('unwraps links and keeps their text', () => {
-    const root = clean('<p><a href="https://example.com">docs</a> and <a href="javascript:x"><strong>bold</strong></a></p>');
+  it('unwraps links and keeps their text', async () => {
+    const root = await clean('<p><a href="https://example.com">docs</a> and <a href="javascript:x"><strong>bold</strong></a></p>');
     expect(root.querySelector('a')).to.equal(null);
     expect(root.querySelector('p').innerHTML).to.equal('docs and <strong>bold</strong>');
   });
 
-  it('keeps images from GitHub hosts only', () => {
-    const root = clean([
+  it('keeps images from GitHub hosts only', async () => {
+    const root = await clean([
       'https://raw.githubusercontent.com/o/r/main/a.png',
       'https://user-images.githubusercontent.com/1/b.png',
       'https://github.com/user-attachments/assets/c',
@@ -99,8 +100,8 @@ describe('sanitizeReadme', () => {
     ]);
   });
 
-  it('resolves relative images like GitHub: next to the README, or from the repo root with a leading slash', () => {
-    const root = clean('<img src="docs/a.png"><img src="/docs/b.png"><img src="https://github.com/o/r/blob/main/c.png">');
+  it('resolves relative images like GitHub: next to the README, or from the repo root with a leading slash', async () => {
+    const root = await clean('<img src="docs/a.png"><img src="/docs/b.png"><img src="https://github.com/o/r/blob/main/c.png">');
     expect(srcs(root)).to.deep.equal([
       `${rawBase}docs/a.png`,
       `${rawRoot}docs/b.png`,
@@ -109,8 +110,8 @@ describe('sanitizeReadme', () => {
     ]);
   });
 
-  it('removes dangerous elements with their content', () => {
-    const root = clean([
+  it('removes dangerous elements with their content', async () => {
+    const root = await clean([
       '<script>alert(1)</script>', '<style>p{}</style>', '<iframe src="https://example.com"></iframe>',
       '<svg><script>alert(1)</script></svg>', '<form><button>Go</button></form>', '<object data="x"></object>',
       '<textarea>t</textarea>', '<template><p>t</p></template>', '<!-- note -->', '<p>kept</p>',
@@ -118,7 +119,20 @@ describe('sanitizeReadme', () => {
     expect(root.innerHTML).to.equal('<p>kept</p>');
   });
 
-  it('unwraps elements that ask to become custom elements, so no page code can run on them', async () => {
+  it('neutralizes mutation XSS payloads', async () => {
+    const root = await clean([
+      '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>',
+      '<svg></p><style><a id="</style><img src=1 onerror=alert(1)>">',
+      '<form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(1)>',
+      '<noscript><p title="</noscript><img src=x onerror=alert(1)>">',
+    ].join(''));
+    const unsafe = [...root.querySelectorAll('*')]
+      .filter((node) => [...node.attributes].some(({ name }) => name.startsWith('on')));
+    expect(unsafe).to.have.length(0);
+    expect(root.querySelector('style, svg, math, script')).to.equal(null);
+  });
+
+  it('removes elements that ask to become custom elements, so no page code can run on them', async () => {
     let constructed = false;
     customElements.define('x-readme-probe', class extends HTMLParagraphElement {
       constructor() {
@@ -132,20 +146,20 @@ describe('sanitizeReadme', () => {
     document.body.append(div);
     div.remove();
     expect(constructed).to.equal(false);
-    expect(div.innerHTML).to.equal('hi');
+    expect(div.querySelector('p')).to.equal(null);
   });
 
-  it('unwraps unknown tags so their text survives', () => {
-    expect(clean('<center>Centred <font color="red">text</font></center>').innerHTML).to.equal('Centred text');
+  it('unwraps unknown tags so their text survives', async () => {
+    expect((await clean('<center>Centred <font color="red">text</font></center>')).innerHTML).to.equal('Centred text');
   });
 
-  it('keeps layout HTML that READMEs use, with safe attributes only', () => {
-    const root = clean([
+  it('keeps layout HTML that READMEs use, with safe attributes only', async () => {
+    const root = await clean([
       '<p align="center" style="color:red" class="hero" id="x" onclick="alert(1)">',
-      '<img src="logo.png" width="120" height="auto" align="right" onerror="alert(1)" srcset="https://evil.example/a.png 2x" alt="Logo">',
+      '<img src="logo.png" width="120" align="right" onerror="alert(1)" srcset="https://evil.example/a.png 2x" alt="Logo">',
       '</p>',
       '<details open><summary>More</summary><kbd>Ctrl</kbd><sub>1</sub><sup>2</sup><b>b</b><i>i</i></details>',
-      '<table><tr><td colspan="2" align="middle">c</td></tr></table>',
+      '<table><tr><td colspan="2" onclick="alert(1)" style="color:red">c</td></tr></table>',
     ].join(''));
     const p = root.querySelector('p');
     expect([...p.attributes].map(({ name, value }) => `${name}=${value}`)).to.deep.equal(['align=center']);
@@ -157,14 +171,14 @@ describe('sanitizeReadme', () => {
     expect([...root.querySelector('td').attributes].map(({ name }) => name)).to.deep.equal(['colspan']);
   });
 
-  it('keeps the fallback image of a picture', () => {
-    const root = clean('<picture><source media="(prefers-color-scheme: dark)" srcset="https://evil.example/d.png"><img src="light.png" alt="logo"></picture>');
+  it('keeps the fallback image of a picture', async () => {
+    const root = await clean('<picture><source media="(prefers-color-scheme: dark)" srcset="https://evil.example/d.png"><img src="light.png" alt="logo"></picture>');
     expect(root.querySelector('source')).to.equal(null);
     expect(srcs(root)).to.deep.equal([`${rawBase}light.png`]);
   });
 
-  it('keeps task list checkboxes, disabled, and drops other inputs', () => {
-    const root = clean('<input type="checkbox" checked><input type="text" value="x">');
+  it('keeps task list checkboxes, disabled, and drops other inputs', async () => {
+    const root = await clean('<input type="checkbox" checked><input type="text" value="x">');
     expect(root.innerHTML).to.equal('<input type="checkbox" checked="" disabled="">');
   });
 });
