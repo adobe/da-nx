@@ -71,9 +71,9 @@ dialog {
   display: flex;
   flex-direction: column;
 
-  /* Room for focus rings, which overflow: auto would clip. */
-  margin: calc(-1 * var(--s2-spacing-100));
-  padding: var(--s2-spacing-100);
+  /* Room for focus rings, which overflow: auto would clip; never wider than the panel padding. */
+  margin: calc(-1 * min(var(--s2-spacing-100), var(--nx-dialog-padding, var(--s2-spacing-500))));
+  padding: min(var(--s2-spacing-100), var(--nx-dialog-padding, var(--s2-spacing-500)));
   overflow: auto;
   font-size: var(--s2-component-m-medium-font-size, 14px);
   line-height: var(--s2-component-m-medium-line-height, 1.43);
