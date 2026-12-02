@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import { render } from 'da-lit';
-import { renderMessages as renderAoMessages, renderPermissionCard } from '../../../../nx2/blocks/chat-ao/renderers.js';
+import { renderMessages as renderAoMessages, renderPermissionCard, renderQuestionResponseCard } from '../../../../nx2/blocks/chat-ao/renderers.js';
 import { renderMessages as renderChatMessages } from '../../../../nx2/blocks/chat/renderers/renderers.js';
 import { getResponseCopies } from '../../../../nx2/blocks/shared/chat/copy-button.js';
 
@@ -326,5 +326,38 @@ describe('renderPermissionCard keydown', () => {
     host.querySelector('.permission-row-buttons')
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }));
     expect(decisions).to.deep.equal([]);
+  });
+});
+
+describe('renderQuestionResponseCard', () => {
+  const mountCard = (questionResponse) => {
+    const host = document.createElement('div');
+    render(renderQuestionResponseCard(questionResponse), host);
+    return host;
+  };
+  const labels = (host) => [...host.querySelectorAll('.question-response-answer-label')]
+    .map((el) => el.textContent.trim());
+
+  it('shows the question text when the header is empty (CMA shape)', () => {
+    const host = mountCard({
+      questions: [{ id: 'q1', header: '', question: 'Which palette?' }],
+      answers: [{ question_id: 'q1', selected_options: ['Warm espresso'] }],
+    });
+    expect(labels(host)).to.deep.equal(['Which palette?']);
+    expect(host.querySelector('.question-response-answer-value').textContent).to.equal('Warm espresso');
+  });
+
+  it('falls back to prompt, then header', () => {
+    const host = mountCard({
+      questions: [{ id: 'q1', prompt: 'Scope?' }, { id: 'q2', header: 'Fonts' }],
+      answers: [],
+    });
+    expect(labels(host)).to.deep.equal(['Scope?', 'Fonts']);
+  });
+
+  it('omits the label when the question has no text', () => {
+    const host = mountCard({ questions: [{ id: 'q1' }], answers: [] });
+    expect(host.querySelector('.question-response-answer-label')).to.equal(null);
+    expect(host.querySelector('.question-response-answer-value').textContent).to.equal('—');
   });
 });
