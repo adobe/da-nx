@@ -133,49 +133,43 @@ function resolveImage({ src, rawBase, rawRoot }) {
   return isGitHubImage(url) ? url.href : undefined;
 }
 
-// One DOMPurify instance of our own, so its hook can't affect anyone else using DOMPurify.
-const loadPurifier = (() => {
+// Loads the markdown pipeline and DOMPurify once; call it early so both download while the
+// data is fetched. The DOMPurify instance is our own, so our hook can't affect anyone else.
+export const preloadReadmeRenderer = (() => {
   let request;
   return () => {
-    request ??= import('../../deps/dompurify/dist/index.js').then(({ default: createPurify }) => {
-      const purify = createPurify(window);
-      let context;
-      // Runs inside DOMPurify's inert document, before anything loads.
-      purify.addHook('afterSanitizeAttributes', (node) => {
-        if (node.localName === 'img') {
-          const src = resolveImage({ src: node.getAttribute('src'), ...context });
-          if (src) node.setAttribute('src', src);
-          else node.removeAttribute('src');
-        }
-        if (node.localName === 'input') node.setAttribute('disabled', '');
-      });
-      return ({ html, rawBase, rawRoot }) => {
-        context = { rawBase, rawRoot: rawRoot ?? rawBase };
-        const fragment = purify.sanitize(html, PURIFY_CONFIG);
-        // Images left without a GitHub source and inputs other than task list checkboxes go.
-        fragment.querySelectorAll('img:not([src]), input:not([type="checkbox" i])')
-          .forEach((node) => node.remove());
-        return fragment;
-      };
-    });
+    request ??= Promise.all([
+      import('../../deps/mdast/dist/index.js'),
+      import('../../deps/dompurify/dist/index.js'),
+    ]).then(([mdast, { default: createPurify }]) => ({ ...mdast, purify: createPurify(window) }));
     return request;
   };
 })();
 
 export async function sanitizeReadme({ html, rawBase, rawRoot }) {
-  const sanitize = await loadPurifier();
-  return sanitize({ html, rawBase, rawRoot });
+  const { purify } = await preloadReadmeRenderer();
+  // Runs inside DOMPurify's inert document, before anything loads. Sanitizing is synchronous,
+  // so the hook only ever sees this README.
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.localName === 'img') {
+      const src = resolveImage({ src: node.getAttribute('src'), rawBase, rawRoot });
+      if (src) node.setAttribute('src', src);
+      else node.removeAttribute('src');
+    }
+    if (node.localName === 'input') node.setAttribute('disabled', '');
+  });
+  const fragment = (() => {
+    try {
+      return purify.sanitize(html, PURIFY_CONFIG);
+    } finally {
+      purify.removeHook('afterSanitizeAttributes');
+    }
+  })();
+  // Images left without a GitHub source and inputs other than task list checkboxes go.
+  fragment.querySelectorAll('img:not([src]), input:not([type="checkbox" i])')
+    .forEach((node) => node.remove());
+  return fragment;
 }
-
-// Shares one import; call it early so the renderer downloads while the data is fetched.
-export const preloadReadmeRenderer = (() => {
-  let request;
-  return () => {
-    request ??= import('../../deps/mdast/dist/index.js');
-    loadPurifier();
-    return request;
-  };
-})();
 
 // The page header already shows the title, so a README's leading `# Title` would repeat it.
 // An h1 with text before it, or one holding a logo, is content of its own and stays.
