@@ -153,6 +153,43 @@ describe('checkWaitingLanguages', () => {
     expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('Error uploading') })).to.equal(true);
   });
 
+  it('does not retry a Trados project whose start may have succeeded', async () => {
+    sessionStorage.clear();
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    let projectPosts = 0;
+    globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
+      const u = decodeURIComponent(String(url));
+      if (u.includes('/integrations/trados/login')) return json({ access_token: 't', expires_in: 3600 });
+      if (u.includes('/custom-field-definitions')) return json({ items: [] });
+      if (u.endsWith('/projects') && opts.method === 'POST') {
+        projectPosts += 1;
+        return json({ id: `proj-${projectPosts}` });
+      }
+      if (u.includes('/source-files')) return json({ id: 'sf-1' });
+      if (u.includes('/start')) throw new TypeError('Failed to fetch');
+      if (u.includes('/.da/translate')) return json({ config: { data: [] } });
+      return new Response('<p>hello</p>', { status: 200 });
+    });
+    const { conf, lang } = makeConf();
+    lang['trados location'] = 'loc-1';
+    lang['trados project template'] = 'tmpl-1';
+    conf.service = {
+      org: 'org', site: 'trados-start-uncertain', env: 'prod', tenantId: 't-1', apiEndpoint: 'https://trados.example.com',
+    };
+    const urls = [{ suppliedPath: '/en/page' }];
+    conf.urls = urls;
+    conf.langs[0].translation.saved = urls.length;
+    const trados = await import('../../nx/blocks/loc/connectors/trados/index.js');
+
+    await checkWaitingLanguages(conf, trados, urls, '/en');
+    await checkWaitingLanguages(conf, trados, urls, '/en');
+
+    expect(projectPosts).to.equal(1);
+    expect(lang.translation.projectId).to.equal('proj-1');
+    expect(lang.translation.submissionFailed).to.equal(true);
+    expect(lang.waitingFor).to.equal(undefined);
+  });
+
   it('does not resubmit a language the connector already created', async () => {
     const { conf, connector, lang } = makeConf({
       sendAllLanguages: async ({ langs, actions }) => {

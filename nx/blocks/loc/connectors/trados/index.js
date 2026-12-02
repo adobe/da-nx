@@ -329,14 +329,21 @@ async function uploadFiles(options, service, projectId, urls, sendMessage) {
  * Starts a Trados project, kicking off its workflow.
  * @param {Object} service - The service configuration.
  * @param {string} projectId - The project id to start.
- * @returns {Promise<boolean>} Whether the project started (a 202 means
- *  Trados accepted the request and is starting it asynchronously).
+ * @returns {Promise<'started'|'rejected'|'uncertain'>} `started` on a 2xx
+ *  (a 202 means Trados is starting it asynchronously), `rejected` on a 4xx,
+ *  or `uncertain` on a network error or final 5xx, when Trados may have
+ *  started the project anyway.
  */
 async function startProject(service, projectId) {
   const { apiEndpoint } = service;
-  const opts = await getOpts(service, 'PUT');
-  const resp = await corsFetch(`${apiEndpoint}/projects/${projectId}/start`, opts, retryConfig(service, opts));
-  return resp.ok || resp.status === 202;
+  try {
+    const opts = await getOpts(service, 'PUT');
+    const resp = await corsFetch(`${apiEndpoint}/projects/${projectId}/start`, opts, retryConfig(service, opts));
+    if (resp.ok) return 'started';
+    return resp.status < 500 ? 'rejected' : 'uncertain';
+  } catch {
+    return 'uncertain';
+  }
 }
 
 // --- Exports ---
@@ -380,7 +387,13 @@ export async function sendAllLanguages({
 
   // 3. Start project
   sendMessage({ text: 'Starting Trados project.' });
-  const started = await startProject(service, projectId);
+  const start = await startProject(service, projectId);
+  const started = start === 'started';
+  if (start === 'rejected') {
+    sendMessage({ text: 'Error starting Trados project.', type: 'error' });
+  } else if (start === 'uncertain') {
+    sendMessage({ text: `Unable to confirm Trados project ${projectId} started. Check it in Trados before resubmitting.`, type: 'error' });
+  }
 
   // Update lang status
   langs.forEach((lang) => {
@@ -388,8 +401,10 @@ export async function sendAllLanguages({
     lang.translation.projectId = projectId;
     lang.translation.sent = uploaded;
     lang.translation.status = started && uploaded === urls.length ? 'created' : 'error';
-    // A started project is already billable work; retrying would start a duplicate.
-    if (started && uploaded < urls.length) lang.translation.submissionFailed = true;
+    // A started (or possibly started) project is billable; retrying would start a duplicate.
+    if ((started && uploaded < urls.length) || start === 'uncertain') {
+      lang.translation.submissionFailed = true;
+    }
   });
 
   // Clean urls for persistence
