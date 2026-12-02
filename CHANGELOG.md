@@ -1,3 +1,11 @@
+## [1.68.16](https://github.com/adobe/da-nx/compare/v1.68.15...v1.68.16) (2026-12-02)
+
+
+### Bug Fixes
+
+* **quick-edit:** read compat functions from daQuickEditCompat instead of reloading ([2518262](https://github.com/adobe/da-nx/commit/251826231efa58d179ed052ce4572c0794813eab))
+* **quick-edit:** request compat snippet for sites without exported decorators ([daa1e66](https://github.com/adobe/da-nx/commit/daa1e66eeb27bc713909977c634d9ad79407ab71))
+
 ## [1.68.15](https://github.com/adobe/da-nx/compare/v1.68.14...v1.68.15) (2026-12-01)
 
 
