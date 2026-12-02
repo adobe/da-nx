@@ -1,3 +1,10 @@
+# [1.69.0](https://github.com/adobe/da-nx/compare/v1.68.16...v1.69.0) (2026-12-02)
+
+
+### Features
+
+* **loc:** add Translated connector ([#877](https://github.com/adobe/da-nx/issues/877)) ([8b1807f](https://github.com/adobe/da-nx/commit/8b1807fddbaaa10e5ab9e998ef87df444a92ee64))
+
 ## [1.68.16](https://github.com/adobe/da-nx/compare/v1.68.15...v1.68.16) (2026-12-02)
 
 
