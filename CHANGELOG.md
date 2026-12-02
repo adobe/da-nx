@@ -1,3 +1,10 @@
+## [1.69.1](https://github.com/adobe/da-nx/compare/v1.69.0...v1.69.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump @adobe/da-sc-sdk to 0.8.0 ([#1094](https://github.com/adobe/da-nx/issues/1094)) ([1764c91](https://github.com/adobe/da-nx/commit/1764c91982e5771675c803095ad4b81c802f56b7))
+
 # [1.69.0](https://github.com/adobe/da-nx/compare/v1.68.16...v1.69.0) (2026-12-02)
 
 
