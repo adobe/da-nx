@@ -162,6 +162,38 @@ describe('chat turn activity across AO harnesses', () => {
         { path: '/b', status: 'failed' },
       ]);
     });
+
+    it(`${Controller.name} finishes reads only at turn completion, but updates immediately`, async () => {
+      const { controller, progress, completed } = setup(Controller);
+      await controller.sendMessage('update a and inspect b');
+      for (const path of ['/a', '/b']) {
+        tool(controller, 'tool_call_start', { tool_call_id: `read${path}`, tool_name: 'read_file', arguments: { path } });
+        tool(controller, 'tool_call_end', { tool_call_id: `read${path}`, success: true });
+      }
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
+      ]);
+      tool(controller, 'tool_call_start', { tool_call_id: 'write', tool_name: 'edit', arguments: { path: '/a' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'write', success: true });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: '/a', status: 'done' }, { path: '/b', status: 'working' },
+      ]);
+      expect(completed).to.have.lengthOf(0);
+      controller._handleServerEvent({ type: 'turn_completed', turn_id: 'turn' });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: '/a', status: 'done' }, { path: '/b', status: 'done' },
+      ]);
+      expect(completed).to.have.lengthOf(1);
+    });
+
+    it(`${Controller.name} does not finish read-only pages on an aborted turn`, async () => {
+      const { controller, progress } = setup(Controller);
+      await controller.sendMessage('inspect a');
+      tool(controller, 'tool_call_start', { tool_call_id: 'read', tool_name: 'read_file', arguments: { path: '/a' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'read', success: true });
+      controller._handleServerEvent({ type: 'turn_aborted', turn_id: 'turn' });
+      expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'working' }]);
+    });
   });
 
   it('stops reporting after the turn ends and ignores earlier turns', async () => {

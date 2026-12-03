@@ -93,7 +93,33 @@ describe('turn-activity summarizePages', () => {
       { toolName: 'content_read', input: { path: '/a' }, status: DONE },
       { toolName: 'content_update', input: { path: '/b' }, status: DONE },
     ]);
-    expect(pages).to.deep.equal([{ path: '/b', status: DONE }, { path: '/a', status: DONE }]);
+    expect(pages).to.deep.equal([{ path: '/b', status: DONE }, { path: '/a', status: WORKING }]);
+  });
+
+  it('keeps successful reads working until the turn completes', () => {
+    const calls = [
+      { toolName: 'content_read', input: { path: '/a' }, status: DONE },
+      { toolName: 'read_file', input: { path: '/b' }, status: DONE },
+    ];
+    expect(summarizePages(calls)).to.deep.equal([
+      { path: '/a', status: WORKING }, { path: '/b', status: WORKING },
+    ]);
+    expect(summarizePages(calls, true)).to.deep.equal([
+      { path: '/a', status: DONE }, { path: '/b', status: DONE },
+    ]);
+  });
+
+  it('uses change outcomes without being held working by successful reads', () => {
+    const read = { toolName: 'content_read', input: { path: '/a' }, status: DONE };
+    for (const status of [WORKING, NEEDS_APPROVAL, DONE, FAILED, REJECTED]) {
+      const calls = [read, { toolName: 'content_update', input: { path: '/a' }, status }];
+      expect(summarizePages(calls)).to.deep.equal([{ path: '/a', status }]);
+      expect(summarizePages(calls, true)).to.deep.equal([{ path: '/a', status }]);
+    }
+    expect(summarizePages([
+      { ...read, status: WORKING },
+      { toolName: 'content_update', input: { path: '/a' }, status: DONE },
+    ])).to.deep.equal([{ path: '/a', status: WORKING }]);
   });
 
   it('reports the most pressing status across calls on the same page', () => {

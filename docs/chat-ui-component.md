@@ -65,6 +65,14 @@ history restoration and earlier turns do not produce it. Pair it with
 `TURN_COMPLETED` to know when the turn ends. No chat text, tool results, or
 credentials are included.
 
+Successful reads (`read`, `*_read`, or `read_*` tools) keep a read-only page
+`working` until successful turn completion. Once a change is requested on that
+page, its operation status determines completion: a successful change is `done`
+even while the turn continues on other pages. Successful reads do not override
+change outcomes; pending reads, failures, and rejections still contribute to
+status precedence. A final progress event updates read-only pages before
+`TURN_COMPLETED` is emitted.
+
 ### Following execution in the browser console
 
 Add `chat-trace=true` to the consuming application's query string, before its

@@ -213,6 +213,46 @@ describe('chat-controller turn activity', () => {
     expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'done' }]);
   });
 
+  it('keeps reads working through approval and completes updates independently of other pages', async () => {
+    const { controller, progress } = setup();
+    controller._stream = async () => {
+      for (const path of ['/a', '/b']) {
+        toolEvent(controller, 'tool-input-available', `read${path}`, { toolName: 'content_read', input: { path } });
+        toolEvent(controller, 'tool-output-available', `read${path}`, { output: {} });
+      }
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
+      ]);
+      toolEvent(controller, 'tool-input-available', 'write', { toolName: 'content_update', input: { path: '/a' } });
+      toolEvent(controller, 'tool-approval-request', 'write');
+    };
+    await controller.sendMessage('update a and inspect b');
+    expect(progress.at(-1).pages).to.deep.equal([
+      { path: '/a', status: 'needs-approval' }, { path: '/b', status: 'working' },
+    ]);
+    controller._stream = async () => {
+      toolEvent(controller, 'tool-output-available', 'write', { output: {} });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: '/a', status: 'done' }, { path: '/b', status: 'working' },
+      ]);
+    };
+    await controller.approveToolCall('write', true);
+    expect(progress.at(-1).pages).to.deep.equal([
+      { path: '/a', status: 'done' }, { path: '/b', status: 'done' },
+    ]);
+  });
+
+  it('does not finish read-only pages when the turn fails', async () => {
+    const { controller, progress } = setup();
+    controller._stream = async () => {
+      toolEvent(controller, 'tool-input-available', 'read', { toolName: 'content_read', input: { path: '/a' } });
+      toolEvent(controller, 'tool-output-available', 'read', { output: {} });
+      throw new Error('offline');
+    };
+    await controller.sendMessage('inspect');
+    expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'working' }]);
+  });
+
   it('ignores earlier turns and restored history', async () => {
     const { controller, progress } = setup();
     controller._messages = [toolMsg({

@@ -42,6 +42,7 @@ function parseInput(input) {
 
 // Listing a folder only finds candidates; it doesn't identify a page to work on.
 const isListing = (toolName) => /(^|_)list$/.test(toolName ?? '');
+const isRead = (toolName) => /(^|_)read($|_)/.test(toolName ?? '');
 
 export function toolPaths(toolName, input) {
   traceChat('turn-activity.js.toolPaths: extracting page paths', { toolName });
@@ -65,20 +66,29 @@ export function toolPaths(toolName, input) {
 /**
  * @param {{ toolName?: string, input?: object|string, status: string }[]} calls
  *   Tool calls in the order they were made, with a PAGE_STATUS each.
+ * @param {boolean} turnCompleted Whether the turn finished successfully.
  * @returns {{ path: string, status: string }[]} One entry per page, first-seen order.
  */
-export function summarizePages(calls) {
+export function summarizePages(calls, turnCompleted = false) {
   traceChat('turn-activity.js.summarizePages: combining tool calls', { callCount: calls.length });
   const pages = new Map();
   calls.forEach(({ toolName, input, status }) => {
     toolPaths(toolName, input).forEach((path) => {
-      const current = pages.get(path);
-      if (!current || PRECEDENCE.indexOf(status) < PRECEDENCE.indexOf(current)) {
-        pages.set(path, status);
-      }
+      if (!pages.has(path)) pages.set(path, []);
+      pages.get(path).push({ status, read: isRead(toolName) });
     });
   });
-  const summary = [...pages].map(([path, status]) => ({ path, status }));
+  const summary = [...pages].map(([path, operations]) => {
+    const hasChanges = operations.some(({ read }) => !read);
+    const statuses = operations
+      // Successful reads must not hold a completed change in Working.
+      .filter(({ read, status }) => !(hasChanges && read && status === PAGE_STATUS.DONE))
+      .map(({ read, status }) => (
+        read && status === PAGE_STATUS.DONE && !turnCompleted ? PAGE_STATUS.WORKING : status
+      ));
+    const status = PRECEDENCE.find((candidate) => statuses.includes(candidate));
+    return { path, status };
+  });
   traceChat('turn-activity.js.summarizePages: page summary ready', { pages: summary });
   return summary;
 }

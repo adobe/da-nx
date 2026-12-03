@@ -109,7 +109,7 @@ export default class BaseChatController {
   }
 
   // Only during a live turn: loading an episode also calls _update().
-  _reportTurnProgress() {
+  _reportTurnProgress(turnCompleted = false) {
     if (!this._turnActive) {
       traceChat('base-chat-controller.js._reportTurnProgress: skipped; no active turn');
       return;
@@ -123,7 +123,7 @@ export default class BaseChatController {
         input: toolCall.arguments,
         status: AO_PAGE_STATUS[toolCall.status] ?? PAGE_STATUS.WORKING,
       }));
-    const pages = summarizePages(calls);
+    const pages = summarizePages(calls, turnCompleted);
     const key = JSON.stringify(pages);
     if (key === this._turnProgressKey) {
       traceChat('base-chat-controller.js._reportTurnProgress: skipped unchanged summary');
@@ -473,6 +473,7 @@ export default class BaseChatController {
     });
     this._interrupting = false;
     this._done();
+    if (evt.type !== AO_EVENT.TURN_ABORTED) this._reportTurnProgress(true);
     this._turnActive = false;
     traceChat('base-chat-controller.js._onTurnCompleted: calling onTurnCompleted');
     this._onTurnCompletedCallback?.({
