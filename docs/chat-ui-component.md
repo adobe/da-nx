@@ -65,13 +65,12 @@ history restoration and earlier turns do not produce it. Pair it with
 `TURN_COMPLETED` to know when the turn ends. No chat text, tool results, or
 credentials are included.
 
-Successful reads (`read`, `*_read`, or `read_*` tools) keep a read-only page
-`working` until successful turn completion. Once a change is requested on that
-page, its operation status determines completion: a successful change is `done`
-even while the turn continues on other pages. Successful reads do not override
-change outcomes; pending reads, failures, and rejections still contribute to
-status precedence. A final progress event updates read-only pages before
-`TURN_COMPLETED` is emitted.
+Successful tool calls do not mark a page `done` during an active turn, including
+reads, searches, and updates. Pages stay `working` unless approval, failure, or
+rejection takes precedence. There is no separate page-completion event, so
+`done` is emitted only at successful turn completion for pages whose known tools
+all succeeded. Pending operations and unsuccessful outcomes retain their status.
+A final progress event publishes these statuses before `TURN_COMPLETED`.
 
 ### Following execution in the browser console
 

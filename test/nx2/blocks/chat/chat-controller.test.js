@@ -192,7 +192,7 @@ describe('chat-controller turn activity', () => {
       [],
       [{ path: '/a', status: 'working' }],
       [{ path: '/a', status: 'working' }, { path: '/b', status: 'working' }],
-      [{ path: '/a', status: 'done' }, { path: '/b', status: 'working' }],
+      [{ path: '/a', status: 'working' }, { path: '/b', status: 'failed' }],
       [{ path: '/a', status: 'done' }, { path: '/b', status: 'failed' }],
     ]);
     expect(progress[0].turnId).to.equal(controller._currentTurnId);
@@ -213,7 +213,7 @@ describe('chat-controller turn activity', () => {
     expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'done' }]);
   });
 
-  it('keeps reads working through approval and completes updates independently of other pages', async () => {
+  it('keeps successful tools working through approval until the turn completes', async () => {
     const { controller, progress } = setup();
     controller._stream = async () => {
       for (const path of ['/a', '/b']) {
@@ -233,7 +233,7 @@ describe('chat-controller turn activity', () => {
     controller._stream = async () => {
       toolEvent(controller, 'tool-output-available', 'write', { output: {} });
       expect(progress.at(-1).pages).to.deep.equal([
-        { path: '/a', status: 'done' }, { path: '/b', status: 'working' },
+        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
       ]);
     };
     await controller.approveToolCall('write', true);
@@ -242,10 +242,10 @@ describe('chat-controller turn activity', () => {
     ]);
   });
 
-  it('does not finish read-only pages when the turn fails', async () => {
+  it('does not mark a successful update done when the rest of the turn fails', async () => {
     const { controller, progress } = setup();
     controller._stream = async () => {
-      toolEvent(controller, 'tool-input-available', 'read', { toolName: 'content_read', input: { path: '/a' } });
+      toolEvent(controller, 'tool-input-available', 'read', { toolName: 'content_update', input: { path: '/a' } });
       toolEvent(controller, 'tool-output-available', 'read', { output: {} });
       throw new Error('offline');
     };

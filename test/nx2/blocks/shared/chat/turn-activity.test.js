@@ -93,27 +93,31 @@ describe('turn-activity summarizePages', () => {
       { toolName: 'content_read', input: { path: '/a' }, status: DONE },
       { toolName: 'content_update', input: { path: '/b' }, status: DONE },
     ]);
-    expect(pages).to.deep.equal([{ path: '/b', status: DONE }, { path: '/a', status: WORKING }]);
+    expect(pages).to.deep.equal([{ path: '/b', status: WORKING }, { path: '/a', status: WORKING }]);
   });
 
-  it('keeps successful reads working until the turn completes', () => {
+  it('keeps all successful tools working until the turn completes regardless of their names', () => {
     const calls = [
       { toolName: 'content_read', input: { path: '/a' }, status: DONE },
       { toolName: 'read_file', input: { path: '/b' }, status: DONE },
+      { toolName: 'search', input: { path: '/c' }, status: DONE },
+      { toolName: 'content_update', input: { path: '/d' }, status: DONE },
     ];
     expect(summarizePages(calls)).to.deep.equal([
       { path: '/a', status: WORKING }, { path: '/b', status: WORKING },
+      { path: '/c', status: WORKING }, { path: '/d', status: WORKING },
     ]);
     expect(summarizePages(calls, true)).to.deep.equal([
       { path: '/a', status: DONE }, { path: '/b', status: DONE },
+      { path: '/c', status: DONE }, { path: '/d', status: DONE },
     ]);
   });
 
-  it('uses change outcomes without being held working by successful reads', () => {
+  it('preserves approvals and unsuccessful outcomes even alongside successful tools', () => {
     const read = { toolName: 'content_read', input: { path: '/a' }, status: DONE };
     for (const status of [WORKING, NEEDS_APPROVAL, DONE, FAILED, REJECTED]) {
       const calls = [read, { toolName: 'content_update', input: { path: '/a' }, status }];
-      expect(summarizePages(calls)).to.deep.equal([{ path: '/a', status }]);
+      expect(summarizePages(calls)).to.deep.equal([{ path: '/a', status: status === DONE ? WORKING : status }]);
       expect(summarizePages(calls, true)).to.deep.equal([{ path: '/a', status }]);
     }
     expect(summarizePages([

@@ -158,12 +158,12 @@ describe('chat turn activity across AO harnesses', () => {
       tool(controller, 'tool_call_end', { tool_call_id: '1', success: true });
       tool(controller, 'tool_call_end', { tool_call_id: '2', success: false });
       expect(progress.at(-1).pages).to.deep.equal([
-        { path: '/a', status: 'done' },
+        { path: '/a', status: 'working' },
         { path: '/b', status: 'failed' },
       ]);
     });
 
-    it(`${Controller.name} finishes reads only at turn completion, but updates immediately`, async () => {
+    it(`${Controller.name} keeps successful reads and updates working until turn completion`, async () => {
       const { controller, progress, completed } = setup(Controller);
       await controller.sendMessage('update a and inspect b');
       for (const path of ['/a', '/b']) {
@@ -176,7 +176,7 @@ describe('chat turn activity across AO harnesses', () => {
       tool(controller, 'tool_call_start', { tool_call_id: 'write', tool_name: 'edit', arguments: { path: '/a' } });
       tool(controller, 'tool_call_end', { tool_call_id: 'write', success: true });
       expect(progress.at(-1).pages).to.deep.equal([
-        { path: '/a', status: 'done' }, { path: '/b', status: 'working' },
+        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
       ]);
       expect(completed).to.have.lengthOf(0);
       controller._handleServerEvent({ type: 'turn_completed', turn_id: 'turn' });
