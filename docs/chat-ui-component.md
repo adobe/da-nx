@@ -27,7 +27,8 @@ Notifications cover a whole turn, not each text chunk, tool call, or approval
 pause. Legacy chat completes after chained tool rounds and approvals finish;
 stopping it reports `aborted`. AO/Coworker/CMA completes on the server's terminal
 event, including its acknowledgement of an interruption. Legacy request failures
-report `error`; AO does not infer completion from local errors or cleanup.
+report `error`; AO reports `error` when sending fails or the session errors while
+one of its turns is active, and otherwise does not infer completion from cleanup.
 Notifications may repeat: consumers should treat them as invalidation signals,
 not exactly-once lifecycle events. No client-side turn tracking or deduplication
 is performed.
@@ -40,6 +41,88 @@ Consumers can refresh app data without depending on collaboration updates.
 This is an invalidation signal, not confirmation of preview, publication, or
 durable editor persistence. Extension subscriptions are documented in
 [SDK messaging](sdk-messaging.md#chat-turn-subscriptions).
+
+## Turn activity notifications
+
+Both chat elements also emit, bubbling and composed:
+
+| Event | `CHAT_EVENT` key | Detail |
+|---|---|---|
+| `nx-chat-turn-started` | `TURN_STARTED` | `{ org, site, path, sessionId, turnId }` |
+| `nx-chat-turn-progress` | `TURN_PROGRESS` | `{ org, site, path, sessionId, turnId, pages }` |
+
+`TURN_STARTED` fires when the user sends a prompt, before the request goes out.
+AO assigns turn IDs on the server, so its `turnId` is `undefined` here.
+
+`TURN_PROGRESS` fires during a turn whenever its page summary changes. `pages` is
+`[{ path, status }]`, one entry per page the turn **changes**, in first-seen
+order. Reading, listing, searching, previewing, and publishing do not add a page.
+Changes are da-agent's `content_create`, `content_update`, `content_delete`,
+`content_copy`, and `content_move`; Coworker's equivalents named `<verb>_content`
+or `<verb>_source` (for example `da__da_update_source`); and, in AO harnesses, any
+call gated behind a permission request. A page is the call's `path`, or both paths of a move, or the
+destination of a copy, normalized like da-agent (no leading slash, `.html` added
+when there is no extension). Each event carries the full list, so consumers
+replace rather than merge. It is derived from the agent's existing tool-call
+stream; history restoration and earlier turns do not produce it. Pair it with
+`TURN_COMPLETED` to know when the turn ends. No chat text, tool results, or
+credentials are included.
+
+A page's `status` is, in order:
+
+- `needs-approval` if any of its changes awaits approval;
+- `working` if any change is still running;
+- otherwise `failed` if any change failed, `rejected` if any was rejected, or
+  `working` while the turn is active.
+
+A successful change never marks a page `done` mid-turn, because the agent may
+still change it. At successful turn completion, a page is `done` only if every
+change succeeded. Partial completion, pending work at termination, and pages in
+failed or interrupted turns become `failed`. Pages whose changes were all
+rejected remain `rejected`. A later success does not erase an earlier failure
+or rejection. Final page statuses are published before `TURN_COMPLETED`.
+
+### Following execution in the browser console
+
+Add `chat-trace=true` to the consuming application's query string, before its
+`#` fragment, then reload with the browser's developer-tools Console open. For
+example, change `/canvas?nx=local&nxver=2#/org/site/page` to
+`/canvas?nx=local&nxver=2&chat-trace=true#/org/site/page`. Filter the Console by
+`chat-trace`. Remove the parameter or set it to `false` to disable tracing.
+
+Logs use `[chat-trace #N] file.js.function: action` followed by a JSON snapshot
+of selected metadata. Numbers reflect execution order within that loaded module
+instance, not predetermined workflow steps; they continue across turns and reset
+on reload. Separate frames or separately loaded copies can have separate counters.
+No prompts, attachment contents, tool results, authentication frames, or
+credentials are logged. Page paths, tool names, and session/turn identifiers can
+appear: redact them before sharing logs.
+
+There are two routes, not one sequence that calls every file:
+
+- Standard chat: `chat.js._submit` → `chat-backend.js.sendMessage` →
+  `chat-controller.js.sendMessage`. HTTP response events are routed by
+  `stream.js.readStream`/`processEvent` into the controller's text/tool callbacks.
+  Each controller `_update` calls the component's `onUpdate` first, then
+  `_reportTurnProgress`.
+- Alternative chat: `chat-ao.js._submit` → `session.js.send` →
+  `base-chat-controller.js.sendMessage`. WebSocket events go through
+  `_handleServerEvent` to the corresponding text/tool handler. Each controller
+  `_update` publishes state through the session to subscribed views before
+  `_reportTurnProgress`.
+
+Both controllers call `turn-activity.js.summarizePages` and `toolPaths` to
+derive page progress. Standard lifecycle callbacks go directly to `chat.js.relay`;
+alternative lifecycle callbacks go through `session.js.relay` to each subscribed
+`chat-ao.js.relay`. Component relays dispatch browser events. `utils/chat.js`
+supplies their names; it is not a runtime forwarding stage. Documentation and
+tests also are not runtime stages.
+
+Setup, readiness skips, unchanged summaries, approvals, errors, interruption,
+and cleanup are traced too. UI state updates and summary checks repeat while
+text streams; these are not additional turns. An animation-frame log appears
+later than the synchronous `onUpdate` callback because painting is scheduled.
+The trace does not install an event consumer or add a progress display.
 
 ## Properties in
 

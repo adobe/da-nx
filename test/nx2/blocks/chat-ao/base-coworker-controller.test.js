@@ -88,6 +88,162 @@ describe('chat turn notifications across AO harnesses', () => {
   });
 });
 
+describe('chat turn activity across AO harnesses', () => {
+  function setup(Controller = CoworkerChatController) {
+    const started = [];
+    const progress = [];
+    const completed = [];
+    const controller = new Controller({
+      onUpdate() {},
+      onTurnStarted: (detail) => started.push(detail),
+      onTurnProgress: (detail) => progress.push(detail),
+      onTurnCompleted: (detail) => completed.push(detail),
+    });
+    controller.setContext({ org: 'org', site: 'site', path: 'page' });
+    controller._episodeId = 'episode';
+    controller._resolveManifest = async () => ({ manifestId: 'test' });
+    controller._ensureSocket = async () => {};
+    controller._ws = { readyState: WebSocket.OPEN, send() {} };
+    return {
+      controller, started, progress, completed,
+    };
+  }
+
+  const tool = (controller, type, data) => controller._handleServerEvent({ type, data });
+
+  [CoworkerChatController, CmaChatController].forEach((Controller) => {
+    it(`${Controller.name} traces WebSocket sending and server tool events without their content`, async () => {
+      const originalHref = window.location.href;
+      const originalLog = console.log;
+      const logs = [];
+      const secret = 'private-ao-prompt-and-tool-content';
+      const url = new URL(originalHref);
+      url.searchParams.set('chat-trace', 'true');
+      window.history.replaceState(window.history.state, '', url.href);
+      console.log = (...args) => logs.push(args);
+      try {
+        const { controller } = setup(Controller);
+        await controller.sendMessage(secret);
+        tool(controller, 'tool_call_start', {
+          tool_call_id: 'trace', tool_name: 'edit', arguments: { path: '/a', content: secret },
+        });
+        tool(controller, 'tool_call_end', { tool_call_id: 'trace', success: true, result: secret });
+        controller._handleServerEvent({ type: 'turn_completed', turn_id: 'trace-turn' });
+        const labels = logs.map(([label]) => label);
+        const steps = [
+          'base-chat-controller.js.sendMessage: calling onTurnStarted',
+          'base-chat-controller.js.sendMessage: sending USER_INPUT',
+          'base-chat-controller.js._handleServerEvent: routing',
+          'base-chat-controller.js._onToolCallStart',
+          'base-chat-controller.js._onToolCallEnd',
+          'base-chat-controller.js._onTurnCompleted: calling onTurnCompleted',
+        ].map((step) => labels.findIndex((label) => label.includes(step)));
+        expect(steps.every((position) => position >= 0)).to.equal(true);
+        expect(steps).to.deep.equal([...steps].sort((a, b) => a - b));
+        expect(JSON.stringify(logs)).not.to.include(secret);
+      } finally {
+        console.log = originalLog;
+        window.history.replaceState(window.history.state, '', originalHref);
+      }
+    });
+
+    it(`${Controller.name} announces the turn and reports only changed pages`, async () => {
+      const { controller, started, progress } = setup(Controller);
+      await controller.sendMessage('update pages');
+      expect(started).to.deep.equal([{
+        org: 'org', site: 'site', path: 'page', sessionId: 'episode', turnId: undefined,
+      }]);
+      tool(controller, 'tool_call_start', { tool_call_id: 'r', tool_name: 'da__da_read_source', arguments: { path: '/c' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'r', success: true });
+      tool(controller, 'tool_call_start', { tool_call_id: '1', tool_name: 'da__da_update_source', arguments: '{"path":"/a"}' });
+      tool(controller, 'tool_call_start', { tool_call_id: '2', tool_name: 'content_update', arguments: { path: '/b' } });
+      tool(controller, 'tool_call_end', { tool_call_id: '1', success: true });
+      tool(controller, 'tool_call_end', { tool_call_id: '2', success: false });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: 'a.html', status: 'working' },
+        { path: 'b.html', status: 'failed' },
+      ]);
+    });
+
+    it(`${Controller.name} keeps a successful change working until turn completion`, async () => {
+      const { controller, progress, completed } = setup(Controller);
+      await controller.sendMessage('update a and inspect b');
+      for (const path of ['/a', '/b']) {
+        tool(controller, 'tool_call_start', { tool_call_id: `read${path}`, tool_name: 'read_file', arguments: { path } });
+        tool(controller, 'tool_call_end', { tool_call_id: `read${path}`, success: true });
+      }
+      expect(progress.at(-1).pages).to.deep.equal([]);
+      tool(controller, 'tool_call_start', { tool_call_id: 'write', tool_name: 'da__da_update_source', arguments: { path: '/a' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'write', success: true });
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'working' }]);
+      expect(completed).to.have.lengthOf(0);
+      controller._handleServerEvent({ type: 'turn_completed', turn_id: 'turn' });
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'done' }]);
+      expect(completed).to.have.lengthOf(1);
+    });
+
+    it(`${Controller.name} does not finish changed pages on an aborted turn`, async () => {
+      const { controller, progress } = setup(Controller);
+      await controller.sendMessage('update a');
+      tool(controller, 'tool_call_start', { tool_call_id: 'write', tool_name: 'content_update', arguments: { path: '/a' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'write', success: true });
+      controller._handleServerEvent({ type: 'turn_aborted', turn_id: 'turn' });
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'failed' }]);
+    });
+
+    it(`${Controller.name} treats permission-gated calls as changes and reports approval and rejection`, async () => {
+      const { controller, progress } = setup(Controller);
+      await controller.sendMessage('edit pages');
+      controller._handleServerEvent({
+        type: 'permission_request',
+        data: {
+          turn_id: 't1',
+          pending_calls: [
+            { id: 'p1', name: 'edit_file', arguments: { path: '/a' } },
+            { id: 'p2', name: 'edit_file', arguments: { path: '/b' } },
+          ],
+        },
+      });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: 'a.html', status: 'needs-approval' },
+        { path: 'b.html', status: 'needs-approval' },
+      ]);
+      await controller.respondToPermission('p1', true);
+      await controller.respondToPermission('p2', false);
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'b.html', status: 'rejected' }]);
+      tool(controller, 'tool_call_start', { tool_call_id: 'p1', tool_name: 'edit_file', arguments: { path: '/a' } });
+      tool(controller, 'tool_call_end', { tool_call_id: 'p1', success: true });
+      controller._handleServerEvent({ type: 'turn_completed', turn_id: 't1' });
+      expect(progress.at(-1).pages).to.deep.equal([
+        { path: 'a.html', status: 'done' },
+        { path: 'b.html', status: 'rejected' },
+      ]);
+    });
+  });
+
+  it('stops reporting after the turn ends and ignores earlier turns', async () => {
+    const { controller, progress } = setup();
+    await controller.sendMessage('first');
+    tool(controller, 'tool_call_start', { tool_call_id: '1', tool_name: 'content_update', arguments: { path: '/a' } });
+    controller._handleServerEvent({ type: 'turn_completed', turn_id: 'turn' });
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'failed' }]);
+    const reported = progress.length;
+    controller._update();
+    expect(progress).to.have.lengthOf(reported);
+    await controller.sendMessage('second');
+    expect(progress.at(-1).pages).to.deep.equal([]);
+  });
+
+  it('ends an active turn with an error status when sending fails', async () => {
+    const { controller, completed } = setup();
+    controller._ensureSocket = async () => { throw new Error('offline'); };
+    await controller.sendMessage('hello');
+    expect(completed.map(({ status }) => status)).to.deep.equal(['error']);
+    controller._pushError(new Error('later'));
+    expect(completed).to.have.lengthOf(1);
+  });
+});
+
 describe('BaseChatController — shared attach primitive', () => {
   it('defines _attach and reattachIfIdle so Base reconnect never depends on a subclass', () => {
     expect(BaseChatController.prototype._attach).to.be.a('function');
