@@ -249,12 +249,21 @@ describe('loadInitialPage', () => {
       .to.equal(true);
   });
 
-  it('propagates loader failures', async () => {
-    const error = new Error('page load failed');
-    const pending = loadInitialPage({ utils: { loadPage: sinon.stub().rejects(error) } })
-      .catch((e) => e);
-    await clock.tickAsync(1000);
-    expect(await pending).to.equal(error);
+  ['throws', 'rejects'].forEach((failure) => {
+    it(`logs the error and continues initialization when the loader ${failure}`, async () => {
+      const error = new Error('page load failed');
+      const warn = sinon.stub(console, 'warn');
+      const loadPage = sinon.stub()[failure](error);
+      const reloadEditable = sinon.spy();
+      const utils = { loadPage, reloadEditable };
+      const continueInit = sinon.spy(() => getReloadPipeline({ utils }));
+      const pending = loadInitialPage({ utils }).then(continueInit);
+      await clock.tickAsync(1000);
+      expect(await pending).to.deep.equal({ reloadEditable });
+      expect(continueInit.calledOnce).to.equal(true);
+      expect(warn.calledOnceWithExactly('[quick-edit] initial loadPage failed; continuing initialization.', error))
+        .to.equal(true);
+    });
   });
 });
 

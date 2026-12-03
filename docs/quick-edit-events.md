@@ -129,6 +129,8 @@ if `aem.js` fails to load.
 After those imports have evaluated, the initializer skips the initial-load fallback immediately
 if `document.body` already has `appear`. Otherwise it waits 1000ms, then calls the exported
 `loadPage` (or `daQuickEditCompat.loadPage`) only if the body still lacks `appear`.
+If this initial fallback throws or rejects, the error is logged and quick-edit initialization
+continues with the same reload pipeline.
 This initial-load check is independent of the reload pipeline: full-body edits still call
 `loadPage` on every rerender, even if `appear` is already present.
 Private `loadPage` functions require the compat bridge. da-universal currently skips that

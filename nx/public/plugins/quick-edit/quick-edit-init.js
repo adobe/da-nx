@@ -72,7 +72,12 @@ export async function loadInitialPage({ utils, compat }) {
   if (document.body.classList.contains('appear')) return;
   const loadPage = asFunction(utils.loadPage) ?? asFunction(compat?.loadPage);
   if (loadPage) {
-    await loadPage();
+    try {
+      await loadPage();
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[quick-edit] initial loadPage failed; continuing initialization.', error);
+    }
   } else {
     // eslint-disable-next-line no-console
     console.warn('[quick-edit] page has not appeared and loadPage is unavailable.');
