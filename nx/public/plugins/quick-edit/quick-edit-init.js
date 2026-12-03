@@ -67,6 +67,7 @@ async function loadUtilFunctions(hrefs) {
 const asFunction = (fn) => (typeof fn === 'function' ? fn : undefined);
 
 export async function loadInitialPage({ utils, compat }) {
+  if (document.body.classList.contains('appear')) return;
   await new Promise((resolve) => { setTimeout(resolve, 1000); });
   if (document.body.classList.contains('appear')) return;
   const loadPage = asFunction(utils.loadPage) ?? asFunction(compat?.loadPage);

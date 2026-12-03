@@ -126,8 +126,9 @@ shown undecorated in `main`.
 (or `lib-franklin.js`) URLs in the page's head, so neither module runs twice; without those
 script tags it uses `/scripts/scripts.js` and the `aem.js` next to it, or `lib-franklin.js`
 if `aem.js` fails to load.
-After those imports have evaluated, the initializer waits 1000ms, then calls the exported
-`loadPage` (or `daQuickEditCompat.loadPage`) only if `document.body` still lacks `appear`.
+After those imports have evaluated, the initializer skips the initial-load fallback immediately
+if `document.body` already has `appear`. Otherwise it waits 1000ms, then calls the exported
+`loadPage` (or `daQuickEditCompat.loadPage`) only if the body still lacks `appear`.
 This initial-load check is independent of the reload pipeline: full-body edits still call
 `loadPage` on every rerender, even if `appear` is already present.
 Private `loadPage` functions require the compat bridge. da-universal currently skips that

@@ -196,17 +196,24 @@ describe('loadInitialPage', () => {
     expect(calls).to.deep.equal(['loaded', 'finished']);
   });
 
-  [true, false].forEach((alreadyVisible) => {
-    it(`skips loading when appear is ${alreadyVisible ? 'already present' : 'added during the wait'}`, async () => {
-      const loadPage = sinon.spy();
-      if (alreadyVisible) document.body.classList.add('appear');
-      const pending = loadInitialPage({ utils: { loadPage } });
-      await clock.tickAsync(999);
-      document.body.classList.add('appear');
-      await clock.tickAsync(1);
-      await pending;
-      expect(loadPage.called).to.equal(false);
-    });
+  it('returns without waiting or loading when appear is already present', async () => {
+    const loadPage = sinon.spy();
+    document.body.classList.add('appear');
+    const pending = loadInitialPage({ utils: { loadPage } });
+    await clock.tickAsync(0);
+    expect(clock.countTimers()).to.equal(0);
+    await pending;
+    expect(loadPage.called).to.equal(false);
+  });
+
+  it('skips loading when appear is added during the wait', async () => {
+    const loadPage = sinon.spy();
+    const pending = loadInitialPage({ utils: { loadPage } });
+    await clock.tickAsync(999);
+    document.body.classList.add('appear');
+    await clock.tickAsync(1);
+    await pending;
+    expect(loadPage.called).to.equal(false);
   });
 
   it('prefers the exported loader over compat even with a partial reload pipeline', async () => {
