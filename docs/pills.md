@@ -79,13 +79,24 @@ types.items = [
 ];
 ```
 
-### Comments
+### Per-pill content
 
-Set an item's `comment` to plain text to show a comment button immediately after its close/pin button. It is also available on read-only pills without a close button. Missing, null, empty, or whitespace-only comments show no button.
+Each pill exposes a named slot, `item-0`, `item-1`, and so on, using its zero-based position in `items`. The slot appears immediately after the close/pin action and before the type icon and label. It is also available on read-only pills without an action.
 
-Click or press Enter/Space on the comment button to open an anchored `nx-popover`. Focus moves into the labeled comment dialog; hover or focus alone does not open it. Escape, Shift+Tab, the Close button, or activating the trigger again closes it and returns focus to the trigger. Tab out or clicking elsewhere dismisses without taking focus back. Comments wrap, preserve line breaks, and are never interpreted as HTML.
+```html
+<nx-pills id="members">
+  <button slot="item-0" type="button" aria-label="Details for first member">Details</button>
+</nx-pills>
+```
 
-The comment closes when the item list is replaced or the component is removed, so a filter or navigation cannot leave an old comment open. Comment controls do not remove, pin, or activate items.
+```js
+document.querySelector('#members').items = [
+  { id: 'first', label: 'First member' },
+  { id: 'second', label: 'Second member', removable: false },
+];
+```
+
+Children remain owned and styled by the consumer, including their event handlers, accessibility, and any overlays they open. Pills do not interpret their content or handle their clicks. Empty slots add no visible content or tab stops. Keep child slot names aligned with `items` when filtering or reordering; position-based slots distinguish duplicate IDs. If children make rows taller, adjust `--nx-pills-max-height` to suit the consumer's layout.
 
 ## Item shape
 
@@ -93,7 +104,6 @@ The comment closes when the item list is replaced or the component is removed, s
 {
   id: 'unique-id',       // required
   label: 'Display name', // required
-  comment: 'Details',    // optional — plain-text comment opened from a comment button
   type: 'block',         // 'block' | 'text' | 'image' | 'folder' | 'file' — picks the icon
   thumbnail: 'blob:...', // optional — shown instead of the type icon
   pinnable: true,        // optional — shows a pin button instead of remove; label becomes clickable

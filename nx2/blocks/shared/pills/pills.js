@@ -2,7 +2,6 @@ import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../utils/utils.js';
 import { getConfig } from '../../../scripts/nx.js';
 import { pillIconName } from '../utils/icons.js';
-import '../popover/popover.js';
 
 const styles = await loadStyle(import.meta.url);
 const { codeBase } = getConfig();
@@ -13,7 +12,6 @@ class NxPills extends LitElement {
     addEvent: { type: String },
     label: { type: String },
     size: { type: String, reflect: true },
-    _comment: { state: true },
   };
 
   _keyedItemIds = new Map();
@@ -31,18 +29,12 @@ class NxPills extends LitElement {
   }
 
   disconnectedCallback() {
-    this._closeComment();
     super.disconnectedCallback();
     if (this._selfManaged) {
       document.removeEventListener(this._listeningEvent, this._onAdd);
       this._listeningEvent = undefined;
       this._revoke(this._list);
     }
-  }
-
-  willUpdate(changed) {
-    // Controlled lists may reuse IDs for different rows, so never retain an old anchor.
-    if (changed.has('items')) this._closeComment();
   }
 
   updated(changed) {
@@ -177,63 +169,6 @@ class NxPills extends LitElement {
     ><svg viewBox="0 0 20 20" aria-hidden="true"><use href="${codeBase}/img/icons/s2-icon-close-20-n.svg#icon"></use></svg></button>`;
   }
 
-  get _commentPopover() {
-    return this.shadowRoot.querySelector('#pill-comment');
-  }
-
-  _closeComment(restoreFocus = false) {
-    const trigger = this._comment?.trigger;
-    this._comment = null;
-    this._commentPopover?.close();
-    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
-  }
-
-  async _toggleComment(e, item, index) {
-    const trigger = e.currentTarget;
-    if (this._comment?.trigger === trigger) {
-      this._closeComment(true);
-      return;
-    }
-    const active = { trigger, index, label: item.label, text: item.comment.trim() };
-    this._comment = active;
-    await this.updateComplete;
-    if (this._comment !== active || !this.isConnected) return;
-    const popover = this._commentPopover;
-    popover.show({ anchor: trigger, placement: 'auto' });
-    await popover.updateComplete;
-    // nx-popover positions and reveals itself on the next animation frame.
-    await new Promise(requestAnimationFrame);
-    if (this._comment === active && popover.open) popover.focus({ preventScroll: true });
-  }
-
-  _onCommentKeydown(e) {
-    if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
-      e.preventDefault();
-      e.stopPropagation();
-      this._closeComment(true);
-    }
-  }
-
-  _onCommentFocusOut(e) {
-    // A pointer click back on the trigger must reach its click handler to toggle closed.
-    if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== this._comment?.trigger) {
-      this._closeComment();
-    }
-  }
-
-  _renderComment(item, index) {
-    if (!item.comment?.trim()) return nothing;
-    return html`<button
-      class="pill-icon pill-comment"
-      type="button"
-      aria-label="Show comment for ${item.label}"
-      aria-haspopup="dialog"
-      aria-expanded=${this._comment?.index === index ? 'true' : 'false'}
-      aria-controls="pill-comment"
-      @click=${(e) => this._toggleComment(e, item, index)}
-    ><svg viewBox="0 0 20 20" aria-hidden="true"><use href="${codeBase}/img/icons/s2-icon-commenttext-20-n.svg#icon"></use></svg></button>`;
-  }
-
   _renderPill(item, index) {
     const {
       id, label, thumbnail, type, pinnable, highlighted,
@@ -251,7 +186,7 @@ class NxPills extends LitElement {
     return html`
       <li class="pill ${highlighted ? 'highlighted' : ''}">
         ${action}
-        ${this._renderComment(item, index)}
+        <slot name="item-${index}"></slot>
         ${showTypeIcon ? this._pillTypeIcon(type, label, thumbnail) : nothing}
         ${labelEl}
       </li>
@@ -261,22 +196,9 @@ class NxPills extends LitElement {
   render() {
     if (!this._list.length) return nothing;
     return html`
-      <ul class="pills-container" aria-label=${this.label || 'Attached items'} aria-live="polite" @scroll=${() => this._commentPopover?.reposition()}>
+      <ul class="pills-container" aria-label=${this.label || 'Attached items'} aria-live="polite">
         ${this._list.map((item, index) => this._renderPill(item, index))}
       </ul>
-      <nx-popover
-        id="pill-comment"
-        role="dialog"
-        tabindex="-1"
-        aria-label="Comment for ${this._comment?.label || ''}"
-        aria-describedby="pill-comment-text"
-        @close=${() => { this._comment = null; }}
-        @keydown=${this._onCommentKeydown}
-        @focusout=${this._onCommentFocusOut}
-      >
-        <p id="pill-comment-text">${this._comment?.text}</p>
-        <button type="button" class="comment-close" aria-label="Close comment" @click=${() => this._closeComment(true)}>Close</button>
-      </nx-popover>
     `;
   }
 }
