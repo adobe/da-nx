@@ -190,10 +190,10 @@ describe('chat-controller turn activity', () => {
     await controller.sendMessage('update pages');
     expect(progress.map(({ pages }) => pages)).to.deep.equal([
       [],
-      [{ path: '/a', status: 'working' }],
-      [{ path: '/a', status: 'working' }, { path: '/b', status: 'working' }],
-      [{ path: '/a', status: 'working' }, { path: '/b', status: 'failed' }],
-      [{ path: '/a', status: 'done' }, { path: '/b', status: 'failed' }],
+      [{ path: 'a.html', status: 'working' }],
+      [{ path: 'a.html', status: 'working' }, { path: 'b.html', status: 'working' }],
+      [{ path: 'a.html', status: 'working' }, { path: 'b.html', status: 'failed' }],
+      [{ path: 'a.html', status: 'done' }, { path: 'b.html', status: 'failed' }],
     ]);
     expect(progress[0].turnId).to.equal(controller._currentTurnId);
   });
@@ -205,41 +205,48 @@ describe('chat-controller turn activity', () => {
       toolEvent(controller, 'tool-approval-request', 'a');
     };
     await controller.sendMessage('create a page');
-    expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'needs-approval' }]);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'needs-approval' }]);
     controller._stream = async () => {
       toolEvent(controller, 'tool-output-available', 'a', { output: {} });
     };
     await controller.approveToolCall('a', true);
-    expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'done' }]);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'done' }]);
   });
 
-  it('keeps successful tools working through approval until the turn completes', async () => {
+  it('lists only the changed page, working through approval until the turn completes', async () => {
     const { controller, progress } = setup();
     controller._stream = async () => {
       for (const path of ['/a', '/b']) {
         toolEvent(controller, 'tool-input-available', `read${path}`, { toolName: 'content_read', input: { path } });
         toolEvent(controller, 'tool-output-available', `read${path}`, { output: {} });
       }
-      expect(progress.at(-1).pages).to.deep.equal([
-        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
-      ]);
+      expect(progress.at(-1).pages).to.deep.equal([]);
       toolEvent(controller, 'tool-input-available', 'write', { toolName: 'content_update', input: { path: '/a' } });
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'working' }]);
       toolEvent(controller, 'tool-approval-request', 'write');
     };
     await controller.sendMessage('update a and inspect b');
-    expect(progress.at(-1).pages).to.deep.equal([
-      { path: '/a', status: 'needs-approval' }, { path: '/b', status: 'working' },
-    ]);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'needs-approval' }]);
     controller._stream = async () => {
       toolEvent(controller, 'tool-output-available', 'write', { output: {} });
-      expect(progress.at(-1).pages).to.deep.equal([
-        { path: '/a', status: 'working' }, { path: '/b', status: 'working' },
-      ]);
+      expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'working' }]);
     };
     await controller.approveToolCall('write', true);
-    expect(progress.at(-1).pages).to.deep.equal([
-      { path: '/a', status: 'done' }, { path: '/b', status: 'done' },
-    ]);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'done' }]);
+  });
+
+  it('reports a rejected change as rejected, never done', async () => {
+    const { controller, progress } = setup();
+    controller._stream = async () => {
+      toolEvent(controller, 'tool-input-available', 'read', { toolName: 'content_read', input: { path: '/a' } });
+      toolEvent(controller, 'tool-output-available', 'read', { output: {} });
+      toolEvent(controller, 'tool-input-available', 'write', { toolName: 'content_update', input: { path: 'a.html' } });
+      toolEvent(controller, 'tool-approval-request', 'write');
+    };
+    await controller.sendMessage('update a');
+    controller._stream = async () => {};
+    await controller.approveToolCall('write', false);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'rejected' }]);
   });
 
   it('does not mark a successful update done when the rest of the turn fails', async () => {
@@ -250,7 +257,22 @@ describe('chat-controller turn activity', () => {
       throw new Error('offline');
     };
     await controller.sendMessage('inspect');
-    expect(progress.at(-1).pages).to.deep.equal([{ path: '/a', status: 'working' }]);
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'failed' }]);
+  });
+
+  it('reports partial completion as failed even when the last change succeeds', async () => {
+    const { controller, progress } = setup();
+    controller._stream = async () => {
+      for (const id of ['heading', 'image']) {
+        toolEvent(controller, 'tool-input-available', id, {
+          toolName: 'content_update', input: { path: '/a' },
+        });
+      }
+      toolEvent(controller, 'tool-output-error', 'heading', { errorText: 'update failed' });
+      toolEvent(controller, 'tool-output-available', 'image', { output: {} });
+    };
+    await controller.sendMessage('change heading and image');
+    expect(progress.at(-1).pages).to.deep.equal([{ path: 'a.html', status: 'failed' }]);
   });
 
   it('ignores earlier turns and restored history', async () => {

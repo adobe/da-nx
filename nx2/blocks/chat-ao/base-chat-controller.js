@@ -109,21 +109,40 @@ export default class BaseChatController {
   }
 
   // Only during a live turn: loading an episode also calls _update().
-  _reportTurnProgress(turnCompleted = false) {
+  _reportTurnProgress(turnCompleted = false, turnEnded = turnCompleted) {
     if (!this._turnActive) {
       traceChat('base-chat-controller.js._reportTurnProgress: skipped; no active turn');
       return;
     }
     traceChat('base-chat-controller.js._reportTurnProgress: selecting tool calls after latest user message');
     const lastUser = this._messages.findLastIndex((m) => m.role === 'user');
+    const permissionCalls = this._permissionCalls ?? new Map();
+    const seen = new Set();
     const calls = this._messages.slice(lastUser + 1)
       .filter((m) => m.toolCall)
-      .map(({ toolCall }) => ({
-        toolName: toolCall.toolName,
-        input: toolCall.arguments,
-        status: AO_PAGE_STATUS[toolCall.status] ?? PAGE_STATUS.WORKING,
-      }));
-    const pages = summarizePages(calls, turnCompleted);
+      .map(({ toolCall }) => {
+        seen.add(toolCall.toolCallId);
+        const permission = permissionCalls.get(toolCall.toolCallId);
+        return {
+          toolName: toolCall.toolName,
+          input: toolCall.arguments ?? permission?.arguments,
+          status: permission?.approved === false
+            ? PAGE_STATUS.REJECTED
+            : AO_PAGE_STATUS[toolCall.status] ?? PAGE_STATUS.WORKING,
+          change: !!permission,
+        };
+      });
+    // A call awaiting (or refused) permission may not have started, so it has no tool-call message.
+    permissionCalls.forEach((permission, toolCallId) => {
+      if (seen.has(toolCallId) || permission.approved === true) return;
+      calls.push({
+        toolName: permission.toolName,
+        input: permission.arguments,
+        status: permission.approved === false ? PAGE_STATUS.REJECTED : PAGE_STATUS.NEEDS_APPROVAL,
+        change: true,
+      });
+    });
+    const pages = summarizePages(calls, turnCompleted, turnEnded);
     const key = JSON.stringify(pages);
     if (key === this._turnProgressKey) {
       traceChat('base-chat-controller.js._reportTurnProgress: skipped unchanged summary');
@@ -473,7 +492,7 @@ export default class BaseChatController {
     });
     this._interrupting = false;
     this._done();
-    if (evt.type !== AO_EVENT.TURN_ABORTED) this._reportTurnProgress(true);
+    this._reportTurnProgress(evt.type !== AO_EVENT.TURN_ABORTED, true);
     this._turnActive = false;
     traceChat('base-chat-controller.js._onTurnCompleted: calling onTurnCompleted');
     this._onTurnCompletedCallback?.({
@@ -552,6 +571,11 @@ export default class BaseChatController {
       })),
       decisions: {},
     };
+    // Permission-gated calls are the agent's changes; remember them for the page summary.
+    this._permissionCalls ??= new Map();
+    this._pendingPermission.calls.forEach((call) => {
+      this._permissionCalls.set(call.toolCallId, { ...call, approved: undefined });
+    });
     this._update();
   }
 
@@ -592,6 +616,7 @@ export default class BaseChatController {
       traceChat('base-chat-controller.js._failTurn: skipped; no active turn');
       return;
     }
+    this._reportTurnProgress(false, true);
     this._turnActive = false;
     traceChat('base-chat-controller.js._failTurn: calling onTurnCompleted with error status');
     this._onTurnCompletedCallback?.({ ...this._turnIds(), status: 'error' });
@@ -673,6 +698,8 @@ export default class BaseChatController {
     traceChat('base-chat-controller.js.respondToPermission: processing permission decision', { toolCallId, approved });
     if (!this._pendingPermission) return;
     const decisions = { ...this._pendingPermission.decisions, [toolCallId]: approved };
+    const permissionCall = this._permissionCalls?.get(toolCallId);
+    if (permissionCall) permissionCall.approved = approved;
     if (!this._pendingPermission.calls.every((c) => c.toolCallId in decisions)) {
       this._pendingPermission = { ...this._pendingPermission, decisions };
       this._update();
@@ -729,6 +756,7 @@ export default class BaseChatController {
     const clientMessageId = crypto.randomUUID();
     this._turnActive = true;
     this._turnProgressKey = undefined;
+    this._permissionCalls = new Map();
     traceChat('base-chat-controller.js.sendMessage: calling onTurnStarted', this._turnIds());
     this._onTurnStartedCallback?.(this._turnIds());
     this._messages = [...this._messages, {

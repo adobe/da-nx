@@ -55,22 +55,32 @@ Both chat elements also emit, bubbling and composed:
 AO assigns turn IDs on the server, so its `turnId` is `undefined` here.
 
 `TURN_PROGRESS` fires during a turn whenever its page summary changes. `pages` is
-`[{ path, status }]`, one entry per page the turn's tool calls name in their
-`path`, `sourcePath`, or `destinationPath` input, in first-seen order. Folder
-listings (tools named `list` or `*_list`) are not counted. `status` is the most
-pressing across the page's calls: `needs-approval`, `working`, `failed`,
-`rejected`, then `done`. Each event carries the full list, so consumers replace
-rather than merge. It is derived from the agent's existing tool-call stream;
-history restoration and earlier turns do not produce it. Pair it with
+`[{ path, status }]`, one entry per page the turn **changes**, in first-seen
+order. Reading, listing, searching, previewing, and publishing do not add a page.
+Changes are da-agent's `content_create`, `content_update`, `content_delete`,
+`content_copy`, and `content_move`; Coworker's equivalents named `<verb>_content`
+or `<verb>_source` (for example `da__da_update_source`); and, in AO harnesses, any
+call gated behind a permission request. A page is the call's `path`, or both paths of a move, or the
+destination of a copy, normalized like da-agent (no leading slash, `.html` added
+when there is no extension). Each event carries the full list, so consumers
+replace rather than merge. It is derived from the agent's existing tool-call
+stream; history restoration and earlier turns do not produce it. Pair it with
 `TURN_COMPLETED` to know when the turn ends. No chat text, tool results, or
 credentials are included.
 
-Successful tool calls do not mark a page `done` during an active turn, including
-reads, searches, and updates. Pages stay `working` unless approval, failure, or
-rejection takes precedence. There is no separate page-completion event, so
-`done` is emitted only at successful turn completion for pages whose known tools
-all succeeded. Pending operations and unsuccessful outcomes retain their status.
-A final progress event publishes these statuses before `TURN_COMPLETED`.
+A page's `status` is, in order:
+
+- `needs-approval` if any of its changes awaits approval;
+- `working` if any change is still running;
+- otherwise `failed` if any change failed, `rejected` if any was rejected, or
+  `working` while the turn is active.
+
+A successful change never marks a page `done` mid-turn, because the agent may
+still change it. At successful turn completion, a page is `done` only if every
+change succeeded. Partial completion, pending work at termination, and pages in
+failed or interrupted turns become `failed`. Pages whose changes were all
+rejected remain `rejected`. A later success does not erase an earlier failure
+or rejection. Final page statuses are published before `TURN_COMPLETED`.
 
 ### Following execution in the browser console
 

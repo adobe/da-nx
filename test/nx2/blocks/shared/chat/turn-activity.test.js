@@ -58,23 +58,29 @@ describe('turn-activity traceChat', () => {
     const pages = summarizePages([{
       toolName: 'content_update', input: { path: '/a', content: secret }, status: WORKING,
     }]);
-    expect(pages).to.deep.equal([{ path: '/a', status: WORKING }]);
+    expect(pages).to.deep.equal([{ path: 'a.html', status: WORKING }]);
     expect(logs.map(([label]) => label)).to.have.lengthOf(4);
     expect(JSON.stringify(logs)).not.to.include(secret);
   });
 });
 
 describe('turn-activity toolPaths', () => {
-  it('reads path, sourcePath and destinationPath, deduplicated', () => {
-    expect(toolPaths('content_update', { path: '/a' })).to.deep.equal(['/a']);
-    expect(toolPaths('content_move', { sourcePath: '/a', destinationPath: '/b' }))
-      .to.deep.equal(['/a', '/b']);
-    expect(toolPaths('content_copy', { sourcePath: '/a', destinationPath: '/a' }))
-      .to.deep.equal(['/a']);
+  it('reads path, sourcePath and destinationPath as normalized, deduplicated page paths', () => {
+    expect(toolPaths('content_update', { path: '/a' })).to.deep.equal(['a.html']);
+    expect(toolPaths('content_move', { sourcePath: '/a', destinationPath: 'b.html' }))
+      .to.deep.equal(['a.html', 'b.html']);
+    expect(toolPaths('content_update', { path: 'docs/a.json' })).to.deep.equal(['docs/a.json']);
+  });
+
+  it('counts only the destination of a copy, which leaves the source unchanged', () => {
+    expect(toolPaths('content_copy', { sourcePath: '/a', destinationPath: '/b' }))
+      .to.deep.equal(['b.html']);
+    expect(toolPaths('da__da_copy_content', { sourcePath: '/a', destinationPath: '/b' }))
+      .to.deep.equal(['b.html']);
   });
 
   it('parses JSON-string arguments and ignores unparseable ones', () => {
-    expect(toolPaths('edit', '{"path":"/a"}')).to.deep.equal(['/a']);
+    expect(toolPaths('edit', '{"path":"/a"}')).to.deep.equal(['a.html']);
     expect(toolPaths('edit', 'not json')).to.deep.equal([]);
   });
 
@@ -87,59 +93,97 @@ describe('turn-activity toolPaths', () => {
 });
 
 describe('turn-activity summarizePages', () => {
-  it('lists each page once, in first-seen order', () => {
+  const update = (status, path = '/a') => ({ toolName: 'content_update', input: { path }, status });
+
+  it('lists only changed pages, once each, in first-seen order', () => {
     const pages = summarizePages([
+      { toolName: 'content_read', input: { path: '/c' }, status: DONE },
+      update(DONE, '/b'),
       { toolName: 'content_read', input: { path: '/b' }, status: DONE },
-      { toolName: 'content_read', input: { path: '/a' }, status: DONE },
-      { toolName: 'content_update', input: { path: '/b' }, status: DONE },
+      update(WORKING, 'a'),
+      update(DONE, '/a.html'),
     ]);
-    expect(pages).to.deep.equal([{ path: '/b', status: WORKING }, { path: '/a', status: WORKING }]);
+    expect(pages).to.deep.equal([
+      { path: 'b.html', status: WORKING }, { path: 'a.html', status: WORKING },
+    ]);
   });
 
-  it('keeps all successful tools working until the turn completes regardless of their names', () => {
+  it('recognizes every page-changing tool, including prefixed names, and nothing else', () => {
+    const calls = ['content_create', 'content_update', 'content_delete', 'content_move',
+      'da__content_update', 'da.content_delete', 'da__da_update_source', 'da__da_move_content',
+      'content_read', 'read_file', 'search', 'content_preview', 'content_publish', 'content_upload',
+      'da__da_read_source']
+      .map((toolName, i) => ({ toolName, input: { path: `/p${i}` }, status: DONE }));
+    expect(summarizePages(calls, true).map(({ path }) => path)).to.deep.equal(
+      ['p0.html', 'p1.html', 'p2.html', 'p3.html', 'p4.html', 'p5.html', 'p6.html', 'p7.html'],
+    );
+  });
+
+  it('includes calls flagged as changes even when their name is not recognized', () => {
+    expect(summarizePages([{ toolName: 'edit_file', input: { path: '/a' }, status: DONE, change: true }]))
+      .to.deep.equal([{ path: 'a.html', status: WORKING }]);
+  });
+
+  it('keeps successful changes working until the turn completes, then marks them done', () => {
+    expect(summarizePages([update(DONE)])).to.deep.equal([{ path: 'a.html', status: WORKING }]);
+    expect(summarizePages([update(DONE)], true)).to.deep.equal([{ path: 'a.html', status: DONE }]);
+  });
+
+  it('requires every change to succeed, independently for each targeted page', () => {
     const calls = [
-      { toolName: 'content_read', input: { path: '/a' }, status: DONE },
-      { toolName: 'read_file', input: { path: '/b' }, status: DONE },
-      { toolName: 'search', input: { path: '/c' }, status: DONE },
-      { toolName: 'content_update', input: { path: '/d' }, status: DONE },
+      { toolName: 'content_read', input: { path: '/read-only' }, status: DONE },
+      update(DONE, '/complete'),
+      update(DONE, '/complete'),
+      update(DONE, '/partial'),
+      update(FAILED, '/partial'),
+      update(DONE, '/partial'),
     ];
     expect(summarizePages(calls)).to.deep.equal([
-      { path: '/a', status: WORKING }, { path: '/b', status: WORKING },
-      { path: '/c', status: WORKING }, { path: '/d', status: WORKING },
+      { path: 'complete.html', status: WORKING },
+      { path: 'partial.html', status: FAILED },
     ]);
     expect(summarizePages(calls, true)).to.deep.equal([
-      { path: '/a', status: DONE }, { path: '/b', status: DONE },
-      { path: '/c', status: DONE }, { path: '/d', status: DONE },
+      { path: 'complete.html', status: DONE },
+      { path: 'partial.html', status: FAILED },
     ]);
   });
 
-  it('preserves approvals and unsuccessful outcomes even alongside successful tools', () => {
-    const read = { toolName: 'content_read', input: { path: '/a' }, status: DONE };
-    for (const status of [WORKING, NEEDS_APPROVAL, DONE, FAILED, REJECTED]) {
-      const calls = [read, { toolName: 'content_update', input: { path: '/a' }, status }];
-      expect(summarizePages(calls)).to.deep.equal([{ path: '/a', status: status === DONE ? WORKING : status }]);
-      expect(summarizePages(calls, true)).to.deep.equal([{ path: '/a', status }]);
-    }
-    expect(summarizePages([
-      { ...read, status: WORKING },
-      { toolName: 'content_update', input: { path: '/a' }, status: DONE },
-    ])).to.deep.equal([{ path: '/a', status: WORKING }]);
-  });
-
-  it('reports the most pressing status across calls on the same page', () => {
-    const page = (statuses) => summarizePages(statuses.map((status) => (
-      { toolName: 'content_update', input: { path: '/a' }, status }
-    )))[0].status;
-    expect(page([DONE, WORKING])).to.equal(WORKING);
-    expect(page([WORKING, NEEDS_APPROVAL])).to.equal(NEEDS_APPROVAL);
+  it('is done only when every change on the page has finished successfully', () => {
+    const page = (statuses, turnCompleted = true) => summarizePages(
+      statuses.map((status) => update(status)),
+      turnCompleted,
+    )[0].status;
+    expect(page([DONE, WORKING])).to.equal(FAILED);
+    expect(page([DONE, NEEDS_APPROVAL])).to.equal(FAILED);
+    expect(page([WORKING, NEEDS_APPROVAL])).to.equal(FAILED);
+    expect(page([WORKING, NEEDS_APPROVAL], false)).to.equal(NEEDS_APPROVAL);
     expect(page([DONE, FAILED])).to.equal(FAILED);
-    expect(page([DONE, REJECTED])).to.equal(REJECTED);
-    expect(page([FAILED, REJECTED])).to.equal(FAILED);
+    expect(page([DONE, REJECTED])).to.equal(FAILED);
+    expect(page([DONE, DONE])).to.equal(DONE);
+    expect(page([DONE, DONE], false)).to.equal(WORKING);
   });
 
-  it('returns no pages for a turn without page tools', () => {
+  it('does not let later successes hide failed or rejected changes', () => {
+    const page = (statuses) => summarizePages(statuses.map((s) => update(s)), true)[0].status;
+    expect(page([FAILED])).to.equal(FAILED);
+    expect(page([REJECTED])).to.equal(REJECTED);
+    expect(page([FAILED, DONE])).to.equal(FAILED);
+    expect(page([REJECTED, DONE])).to.equal(FAILED);
+    expect(page([REJECTED, FAILED])).to.equal(FAILED);
+  });
+
+  it('marks unfinished pages failed after errors or interruption', () => {
+    for (const status of [DONE, WORKING, NEEDS_APPROVAL, FAILED]) {
+      expect(summarizePages([update(status)], false, true))
+        .to.deep.equal([{ path: 'a.html', status: FAILED }]);
+    }
+  });
+
+  it('returns no pages for a turn that only reads', () => {
     expect(summarizePages([])).to.deep.equal([]);
-    expect(summarizePages([{ toolName: 'content_list', input: { path: '/' }, status: DONE }]))
-      .to.deep.equal([]);
+    expect(summarizePages([
+      { toolName: 'content_list', input: { path: '/' }, status: DONE },
+      { toolName: 'content_read', input: { path: '/a' }, status: DONE },
+    ], true)).to.deep.equal([]);
   });
 });

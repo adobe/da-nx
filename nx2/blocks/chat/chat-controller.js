@@ -203,7 +203,7 @@ export default class ChatController {
   }
 
   // Only during a live turn: restoring history also calls _update().
-  _reportTurnProgress(turnCompleted = false) {
+  _reportTurnProgress(turnCompleted = false, turnEnded = turnCompleted) {
     if (!this._turnActive) {
       traceChat('chat-controller.js._reportTurnProgress: skipped; no active turn');
       return;
@@ -214,7 +214,7 @@ export default class ChatController {
         && Array.isArray(msg.content))
       .flatMap((msg) => msg.content.filter(isToolPart))
       .map((p) => ({ toolName: p.toolName, input: p.input, status: TOOL_PAGE_STATUS[p.state] }));
-    const pages = summarizePages(calls, turnCompleted);
+    const pages = summarizePages(calls, turnCompleted, turnEnded);
     const key = JSON.stringify(pages);
     if (key === this._turnProgressKey) {
       traceChat('chat-controller.js._reportTurnProgress: skipped unchanged summary');
@@ -253,7 +253,7 @@ export default class ChatController {
       traceChat('chat-controller.js._done: turn stays active while awaiting approval');
       return;
     }
-    if (status === 'completed') this._reportTurnProgress(true);
+    this._reportTurnProgress(status === 'completed', true);
     this._turnActive = false;
     traceChat('chat-controller.js._done: calling onTurnCompleted', { ...this._turnIds(), status });
     this._onTurnCompleted?.({ ...this._turnIds(), status });

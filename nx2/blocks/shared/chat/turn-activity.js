@@ -1,6 +1,5 @@
 // Page-level summary of one chat turn, published as CHAT_EVENT.TURN_PROGRESS.
-// Each tool call contributes the page paths named in its input; a page's status
-// is the most pressing status across every call that touched it.
+// Only pages the agent changes are listed; reading a page does not add it.
 
 export const PAGE_STATUS = {
   NEEDS_APPROVAL: 'needs-approval',
@@ -10,15 +9,21 @@ export const PAGE_STATUS = {
   DONE: 'done',
 };
 
-const PRECEDENCE = [
-  PAGE_STATUS.NEEDS_APPROVAL,
-  PAGE_STATUS.WORKING,
-  PAGE_STATUS.FAILED,
-  PAGE_STATUS.REJECTED,
-  PAGE_STATUS.DONE,
-];
+// Page-changing tools: da-agent names them content_<verb>, Coworker <verb>_content or
+// <verb>_source. Matched by suffix so prefixed (e.g. "da__") names count too.
+const CHANGE_TOOL = /(^|[_.:])(content_(create|update|delete|copy|move)|(create|update|delete|copy|move)_(content|source))$/;
+const COPY_TOOL = /(^|[_.:])(content_copy|copy_(content|source))$/;
+
+export const isChangeTool = (toolName) => CHANGE_TOOL.test(toolName ?? '');
 
 const PATH_FIELDS = ['path', 'sourcePath', 'destinationPath'];
+
+// Mirrors da-agent's ensureHtmlExtension, so "docs/a" and "/docs/a.html" are one page.
+function normalizePath(path) {
+  const trimmed = path.trim().replace(/^\/+/, '');
+  const last = trimmed.split('/').pop() ?? '';
+  return last.includes('.') ? trimmed : `${trimmed}.html`;
+}
 
 let traceSequence = 0;
 
@@ -54,35 +59,57 @@ export function toolPaths(toolName, input) {
     traceChat('turn-activity.js.toolPaths: no usable input', { toolName });
     return [];
   }
-  const paths = PATH_FIELDS
+  // Copying leaves the source page unchanged.
+  const fields = COPY_TOOL.test(toolName ?? '') ? ['destinationPath'] : PATH_FIELDS;
+  const paths = fields
     .map((field) => args[field])
-    .filter((value) => typeof value === 'string' && value.trim());
+    .filter((value) => typeof value === 'string' && value.trim())
+    .map(normalizePath);
   const uniquePaths = [...new Set(paths)];
   traceChat('turn-activity.js.toolPaths: extracted paths', { toolName, paths: uniquePaths });
   return uniquePaths;
 }
 
+function pageStatus(callStatuses, turnCompleted, turnEnded) {
+  if (turnEnded) {
+    if (turnCompleted && callStatuses.every((status) => status === PAGE_STATUS.DONE)) {
+      return PAGE_STATUS.DONE;
+    }
+    if (callStatuses.every((status) => status === PAGE_STATUS.REJECTED)) {
+      return PAGE_STATUS.REJECTED;
+    }
+    return PAGE_STATUS.FAILED;
+  }
+  if (callStatuses.includes(PAGE_STATUS.NEEDS_APPROVAL)) return PAGE_STATUS.NEEDS_APPROVAL;
+  if (callStatuses.includes(PAGE_STATUS.WORKING)) return PAGE_STATUS.WORKING;
+  if (callStatuses.includes(PAGE_STATUS.FAILED)) return PAGE_STATUS.FAILED;
+  if (callStatuses.includes(PAGE_STATUS.REJECTED)) return PAGE_STATUS.REJECTED;
+  return PAGE_STATUS.WORKING;
+}
+
 /**
- * @param {{ toolName?: string, input?: object|string, status: string }[]} calls
- *   Tool calls in the order they were made, with a PAGE_STATUS each.
+ * @param {{ toolName?: string, input?: object|string, status: string, change?: boolean }[]} calls
+ *   Tool calls in the order they were made. `status` is the call's own state as a
+ *   PAGE_STATUS (`done` meaning the call succeeded). `change` marks a page-changing
+ *   call whose name isn't recognized, such as one gated behind user permission.
  * @param {boolean} turnCompleted Whether the turn finished successfully.
- * @returns {{ path: string, status: string }[]} One entry per page, first-seen order.
+ * @param {boolean} turnEnded Whether the turn ended, including error or interruption.
+ * @returns {{ path: string, status: string }[]} One entry per changed page, first-seen order.
  */
-export function summarizePages(calls, turnCompleted = false) {
+export function summarizePages(calls, turnCompleted = false, turnEnded = turnCompleted) {
   traceChat('turn-activity.js.summarizePages: combining tool calls', { callCount: calls.length });
   const pages = new Map();
-  calls.forEach(({ toolName, input, status }) => {
-    toolPaths(toolName, input).forEach((path) => {
-      const current = pages.get(path);
-      if (!current || PRECEDENCE.indexOf(status) < PRECEDENCE.indexOf(current)) {
-        pages.set(path, status);
-      }
+  calls
+    .filter((call) => call.change || isChangeTool(call.toolName))
+    .forEach(({ toolName, input, status }) => {
+      toolPaths(toolName, input).forEach((path) => {
+        if (!pages.has(path)) pages.set(path, []);
+        pages.get(path).push(status);
+      });
     });
-  });
-  // Tool success is not page completion: the agent may still request more work.
-  const summary = [...pages].map(([path, status]) => ({
+  const summary = [...pages].map(([path, callStatuses]) => ({
     path,
-    status: status === PAGE_STATUS.DONE && !turnCompleted ? PAGE_STATUS.WORKING : status,
+    status: pageStatus(callStatuses, turnCompleted, turnEnded),
   }));
   traceChat('turn-activity.js.summarizePages: page summary ready', { pages: summary });
   return summary;
