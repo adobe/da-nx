@@ -1,8 +1,9 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import loadQuickEdit, { claimBootstrap } from '../../../../../nx/public/plugins/quick-edit/quick-edit.js';
 import {
   prepare, prepareDetached, getReloadEditable, createReload, getUtilHrefs, importLib,
-  getReloadPipeline,
+  getReloadPipeline, loadInitialPage,
 } from '../../../../../nx/public/plugins/quick-edit/quick-edit-init.js';
 import { MESSAGE_TYPES } from '../../../../../nx/utils/message-types.js';
 
@@ -159,6 +160,94 @@ describe('prepareDetached', () => {
   it('puts a section directly into the detached main', () => {
     const section = document.createElement('div');
     expect(prepareDetached(section, { isSection: true })).to.equal(section.parentElement);
+  });
+});
+
+describe('loadInitialPage', () => {
+  let clock;
+  let originalClass;
+
+  beforeEach(() => {
+    clock = sinon.useFakeTimers();
+    originalClass = document.body.className;
+    document.body.classList.remove('appear');
+  });
+
+  afterEach(() => {
+    document.body.className = originalClass;
+    sinon.restore();
+    clock.restore();
+  });
+
+  it('waits 1000ms before calling the exported loader and awaits its completion', async () => {
+    const calls = [];
+    const loadPage = sinon.stub().callsFake(async () => {
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      calls.push('loaded');
+    });
+    const pending = loadInitialPage({ utils: { loadPage } }).then(() => calls.push('finished'));
+    await clock.tickAsync(999);
+    expect(loadPage.called).to.equal(false);
+    await clock.tickAsync(1);
+    expect(loadPage.calledOnce).to.equal(true);
+    expect(calls).to.deep.equal([]);
+    await clock.tickAsync(50);
+    await pending;
+    expect(calls).to.deep.equal(['loaded', 'finished']);
+  });
+
+  [true, false].forEach((alreadyVisible) => {
+    it(`skips loading when appear is ${alreadyVisible ? 'already present' : 'added during the wait'}`, async () => {
+      const loadPage = sinon.spy();
+      if (alreadyVisible) document.body.classList.add('appear');
+      const pending = loadInitialPage({ utils: { loadPage } });
+      await clock.tickAsync(999);
+      document.body.classList.add('appear');
+      await clock.tickAsync(1);
+      await pending;
+      expect(loadPage.called).to.equal(false);
+    });
+  });
+
+  it('prefers the exported loader over compat even with a partial reload pipeline', async () => {
+    const loadPage = sinon.spy();
+    const compatLoadPage = sinon.spy();
+    const utils = { loadPage, reloadEditable: sinon.spy() };
+    const pending = loadInitialPage({ utils, compat: { loadPage: compatLoadPage } });
+    await clock.tickAsync(1000);
+    await pending;
+    expect(loadPage.calledOnce).to.equal(true);
+    expect(compatLoadPage.called).to.equal(false);
+    expect(utils.reloadEditable.called).to.equal(false);
+  });
+
+  it('uses the private compat loader even when partial reloading is available', async () => {
+    const loadPage = sinon.spy();
+    const compat = { loadPage, decorateMain: sinon.spy(), loadBlocks: sinon.spy() };
+    const pending = loadInitialPage({ utils: { loadPage: true }, compat });
+    await clock.tickAsync(1000);
+    await pending;
+    expect(loadPage.calledOnce).to.equal(true);
+    expect(compat.decorateMain.called).to.equal(false);
+    expect(compat.loadBlocks.called).to.equal(false);
+    expect(getReloadPipeline({ utils: {}, compat }).reloadEditable).to.be.a('function');
+  });
+
+  it('warns when the page is hidden and no loader is accessible', async () => {
+    const warn = sinon.stub(console, 'warn');
+    const pending = loadInitialPage({ utils: {} });
+    await clock.tickAsync(1000);
+    await pending;
+    expect(warn.calledOnceWithExactly('[quick-edit] page has not appeared and loadPage is unavailable.'))
+      .to.equal(true);
+  });
+
+  it('propagates loader failures', async () => {
+    const error = new Error('page load failed');
+    const pending = loadInitialPage({ utils: { loadPage: sinon.stub().rejects(error) } })
+      .catch((e) => e);
+    await clock.tickAsync(1000);
+    expect(await pending).to.equal(error);
   });
 });
 
@@ -426,9 +515,13 @@ describe('createReload', () => {
 describe('claimBootstrap', () => {
   const originalUrl = new URL(window.location.href);
 
-  afterEach(() => window.history.replaceState({}, '', originalUrl));
+  afterEach(() => {
+    window.history.replaceState({}, '', originalUrl);
+    document.body.classList.remove('appear');
+    document.body.innerHTML = '';
+  });
 
-  function sendInit() {
+  function sendInit(onReady = () => {}) {
     const channel = new MessageChannel();
     const ready = new Promise((resolve) => {
       channel.port2.onmessage = () => resolve(true);
@@ -440,13 +533,16 @@ describe('claimBootstrap', () => {
     });
     Object.defineProperty(init, 'source', { value: window.parent });
     window.dispatchEvent(init);
-    return ready.finally(() => {
+    return ready.then(async (connected) => {
+      if (connected) await onReady(channel.port2);
+      return connected;
+    }).finally(() => {
       channel.port1.close();
       channel.port2.close();
     });
   }
 
-  it('ignores other loaders once quick-edit-init owns loading', async () => {
+  it('ignores other loaders once quick-edit-init owns loading and preserves full-body rerenders', async () => {
     const url = new URL(originalUrl);
     url.searchParams.set('controller', 'parent');
     window.history.replaceState({}, '', url);
@@ -455,7 +551,33 @@ describe('claimBootstrap', () => {
     loadQuickEdit({}, () => {}, { partialReload: true });
     expect(await sendInit()).to.equal(false);
 
-    loadQuickEdit({}, () => {}, { bootstrap: true, partialReload: true });
-    expect(await sendInit()).to.equal(true);
+    const loadPage = sinon.stub().callsFake(() => document.body.classList.add('appear'));
+    const clock = sinon.useFakeTimers();
+    try {
+      const initial = loadInitialPage({ utils: { loadPage } });
+      await clock.tickAsync(1000);
+      await initial;
+    } finally {
+      clock.restore();
+    }
+    expect(loadPage.calledOnce).to.equal(true);
+    const pipeline = getReloadPipeline({ utils: { loadPage } });
+    loadQuickEdit({}, () => pipeline.loadPage(), { bootstrap: true });
+    expect(await sendInit(async (port) => {
+      for (const text of ['first', 'second']) {
+        await new Promise((resolve) => {
+          loadPage.callsFake(() => {
+            expect(document.body.classList.contains('appear')).to.equal(true);
+            expect(document.querySelector('main').textContent).to.equal(text);
+            resolve();
+          });
+          port.postMessage({
+            type: MESSAGE_TYPES.SET_BODY,
+            payload: { body: `<body><main>${text}</main></body>` },
+          });
+        });
+      }
+    })).to.equal(true);
+    expect(loadPage.calledThrice).to.equal(true);
   });
 });

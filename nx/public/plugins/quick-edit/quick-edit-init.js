@@ -66,6 +66,18 @@ async function loadUtilFunctions(hrefs) {
 
 const asFunction = (fn) => (typeof fn === 'function' ? fn : undefined);
 
+export async function loadInitialPage({ utils, compat }) {
+  await new Promise((resolve) => { setTimeout(resolve, 1000); });
+  if (document.body.classList.contains('appear')) return;
+  const loadPage = asFunction(utils.loadPage) ?? asFunction(compat?.loadPage);
+  if (loadPage) {
+    await loadPage();
+  } else {
+    // eslint-disable-next-line no-console
+    console.warn('[quick-edit] page has not appeared and loadPage is unavailable.');
+  }
+}
+
 // The page hook replaces both decoration and loading. Libraries from before
 // loadSections (lib-franklin.js, older aem.js) only provide loadBlocks.
 export function getReloadEditable({
@@ -150,6 +162,8 @@ export function createReload(reloadEditable) {
 
   const hrefs = getUtilHrefs({ doc: document, origin: location.origin });
   const utils = await loadUtilFunctions(hrefs);
+
+  await loadInitialPage({ utils, compat: globalThis.daQuickEditCompat });
 
   const { reloadEditable, loadPage } = getReloadPipeline({
     utils, compat: globalThis.daQuickEditCompat,
