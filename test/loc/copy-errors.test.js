@@ -174,17 +174,12 @@ describe('copies without a recordBaseline flag', () => {
   afterEach(() => sinon.restore());
 
   ['mergeCopy', 'overwriteCopy'].forEach((method) => {
-    it(`${method} throws and writes nothing`, async () => {
+    it(`${method} copies without recording a baseline`, async () => {
       const { copy, writes } = setup();
       const url = { source: SOURCE, destination: DESTINATION };
-      let error;
-      try {
-        await copy[method](url, 'Copy');
-      } catch (e) {
-        error = e;
-      }
-      expect(error).to.be.instanceOf(TypeError);
-      expect(writes()).to.deep.equal([]);
+      await copy[method](url, 'Copy');
+      expect(url.error).to.equal(undefined);
+      expect(writes()).to.have.length.greaterThan(0);
     });
   });
 });

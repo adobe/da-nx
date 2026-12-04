@@ -37,12 +37,6 @@ const isHtmlPath = (path) => path.toLowerCase().endsWith('.html');
 
 const isPagePath = (path) => isHtmlPath(path) || !path.split('/').pop().includes('.');
 
-function requireRecordBaseline(method, options) {
-  if (typeof options?.recordBaseline !== 'boolean') {
-    throw new TypeError(`${method} requires a recordBaseline boolean`);
-  }
-}
-
 let loadingEngine;
 const loadEngine = () => {
   loadingEngine ??= import('./da-merge.js').catch((error) => {
@@ -224,11 +218,10 @@ export function createCopy({
   };
 
   const overwriteCopy = async (url, title, options) => {
-    requireRecordBaseline('overwriteCopy', options);
     try {
       delete url.outcome;
       if (!isPagePath(url.destination)) return await rawCopy(url, title);
-      const recordBaseline = await shouldRecord(url, options.recordBaseline, {
+      const recordBaseline = await shouldRecord(url, options?.recordBaseline, {
         configErrorOptsOut: true,
       });
       const result = await applyCopy(url, {
@@ -241,11 +234,10 @@ export function createCopy({
   };
 
   const mergeCopy = async (url, title, options) => {
-    requireRecordBaseline('mergeCopy', options);
     try {
       delete url.outcome;
       if (!isPagePath(url.destination)) return await rawCopy(url, title);
-      const recordBaseline = await shouldRecord(url, options.recordBaseline);
+      const recordBaseline = await shouldRecord(url, options?.recordBaseline);
       const result = await applyCopy(url, { behavior: 'merge', recordBaseline, labels: options });
       return await saveResult(url, title, result);
     } catch (error) {

@@ -72,7 +72,7 @@ The public index exports only `mergeCopy`, `overwriteCopy`, and the hash helpers
 
 Its methods accept `(url, title, options)`, where `url` contains `source`, `destination`, optional `sourceContent`, `sourceHtml` (prepared source used instead of reading `source`), and `normalizeImages`. `options` contains optional review labels (`labelLocal`, `labelUpstream`) and `recordBaseline`:
 
-- `mergeCopy` and `overwriteCopy` require `recordBaseline` as a boolean and throw a `TypeError` without it, so a caller can't forget to decide. Rollout callers pass `true`: on sites that opted into smart-overwrite, HTML pages outside snapshots then also store the smart-overwrite baseline. Every other caller passes `false`, which removes the page's baseline. `overwriteCopy` treats an unreadable translation config as not opted in.
+- `recordBaseline` is optional and defaults to `false`, which removes the page's baseline. Rollout callers pass `true`: on sites that opted into smart-overwrite, HTML pages outside snapshots then also store the smart-overwrite baseline. `overwriteCopy` treats an unreadable translation config as not opted in.
 - Destinations that aren't pages (e.g. `.json`) are saved exactly as the source, without the engine.
 
 Methods update `url.status` and return the underlying write response or an error/no-op result:
