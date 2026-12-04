@@ -8,6 +8,7 @@ import {
   getCategoryFilters,
   getActions,
   getDetailsHref,
+  getInstallTarget,
   searchItems,
   getVisibleItems,
 } from '../../../../nx2/blocks/marketplace/marketplace-utils.js';
@@ -33,6 +34,7 @@ describe('normalizeItem', () => {
       Image: '/media/apps-msm.png',
       Status: ' Early Access ',
       Date: ' 2026-10-01 ',
+      Type: ' App ',
     };
     expect(normalizeItem({ row, origin })).to.deep.equal({
       title: 'MSM',
@@ -44,6 +46,7 @@ describe('normalizeItem', () => {
       imageHref: `${origin}/media/apps-msm.png`,
       status: 'Early Access',
       date: '2026-10-01',
+      type: 'App',
     });
   });
 
@@ -112,9 +115,9 @@ describe('normalizeItem', () => {
     expect(result.category).to.equal('');
   });
 
-  it('ignores the Type column', () => {
+  it('reads the Type column, which decides the install sheet', () => {
     const row = { Title: 'MSM', 'Doc Url': 'https://da.live/a', Type: 'App & Plugin' };
-    expect('type' in normalizeItem({ row, origin })).to.equal(false);
+    expect(normalizeItem({ row, origin }).type).to.equal('App & Plugin');
   });
 });
 
@@ -129,7 +132,7 @@ describe('getActions', () => {
 
   it('points GitHub docs at the details page under the list path', () => {
     const details = {
-      id: 'details', label: 'View details', href: '/marketplace/details#https://github.com/o/r', external: false,
+      id: 'details', label: 'View details', href: '/marketplace/details?ext=https://github.com/o/r', external: false,
     };
     expect(getActions({ docHref: 'https://github.com/o/r', listPath: '/marketplace' })).to.deep.equal([details]);
     expect(getActions({ docHref: 'https://github.com/o/r', listPath: '/marketplace/' })).to.deep.equal([details]);
@@ -154,10 +157,37 @@ describe('getActions', () => {
 });
 
 describe('getDetailsHref', () => {
-  it('builds the details href for GitHub README sources only', () => {
+  it('puts the doc url in ext and keeps the site as hash', () => {
     expect(getDetailsHref({ docHref: 'https://github.com/o/r', listPath: '/apps/marketplace' }))
-      .to.equal('/apps/marketplace/details#https://github.com/o/r');
+      .to.equal('/apps/marketplace/details?ext=https://github.com/o/r');
+    expect(getDetailsHref({ docHref: 'https://github.com/o/r/tree/main/x', listPath: '/marketplace', fullpath: '/org/site' }))
+      .to.equal('/marketplace/details?ext=https://github.com/o/r/tree/main/x#/org/site');
+  });
+
+  it('escapes characters that would break the query', () => {
+    const href = getDetailsHref({ docHref: 'https://github.com/o/r/tree/a&b', listPath: '/m' });
+    expect(new URL(href, 'https://da.live').searchParams.get('ext')).to.equal('https://github.com/o/r/tree/a&b');
+  });
+
+  it('returns undefined for non-GitHub docs', () => {
     expect(getDetailsHref({ docHref: 'https://www.aem.live/docs', listPath: '/marketplace' })).to.equal(undefined);
+  });
+});
+
+describe('getInstallTarget', () => {
+  const tryHref = 'https://da.live/app/o/r/tools/x';
+  it('installs plugins into the library sheet and everything else into apps', () => {
+    expect(getInstallTarget({ type: 'Plugin', tryHref })).to.deep.equal({ sheet: 'library', path: tryHref });
+    expect(getInstallTarget({ type: 'App', tryHref })).to.deep.equal({ sheet: 'apps', path: tryHref });
+    expect(getInstallTarget({ type: 'App & Plugin', tryHref })).to.deep.equal({ sheet: 'apps', path: tryHref });
+  });
+
+  it('reads the type case-insensitively', () => {
+    expect(getInstallTarget({ type: ' plugin ', tryHref }).sheet).to.equal('library');
+  });
+
+  it('returns undefined without an install url', () => {
+    expect(getInstallTarget({ type: 'Plugin' })).to.equal(undefined);
   });
 });
 

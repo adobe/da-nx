@@ -23,9 +23,10 @@ export function normalizeItem({ row, origin }) {
   const imageHref = toSafeHref({ value: row.Image, origin });
   const status = (row.Status ?? '').trim();
   const date = (row.Date ?? '').trim();
+  const type = (row.Type ?? '').trim();
 
   return {
-    title, description, docHref, tryHref, category, iconHref, imageHref, status, date,
+    title, description, docHref, tryHref, category, iconHref, imageHref, status, date, type,
   };
 }
 
@@ -56,16 +57,25 @@ export function getVisibleItems({ items, filter, query }) {
   return searchItems({ items: filterByCategory({ items, filter }), query });
 }
 
-// GitHub READMEs render on a details page below the list page:
-// `/marketplace` -> `/marketplace/details#<docHref>`.
-export function getDetailsHref({ docHref, listPath = '' }) {
+// GitHub READMEs render on a details page below the list page, keeping the site hash:
+// `/marketplace#/org/site` -> `/marketplace/details?ext=<docHref>#/org/site`.
+export function getDetailsHref({ docHref, listPath = '', fullpath }) {
   if (!getReadmeSource(docHref)) return undefined;
-  return `${listPath.replace(/\/$/, '')}/details#${docHref}`;
+  // `:` and `/` are valid in a query value; leaving them keeps the url readable.
+  const ext = encodeURIComponent(docHref).replaceAll('%3A', ':').replaceAll('%2F', '/');
+  const hash = fullpath ? `#${fullpath}` : '';
+  return `${listPath.replace(/\/$/, '')}/details?ext=${ext}${hash}`;
 }
 
-function getDetailsAction({ docHref, listPath }) {
+// Where an extension gets installed in the site config. `Try Url` doubles as install url for now.
+export function getInstallTarget({ type, tryHref }) {
+  if (!tryHref) return undefined;
+  return { sheet: type?.trim().toLowerCase() === 'plugin' ? 'library' : 'apps', path: tryHref };
+}
+
+function getDetailsAction({ docHref, listPath, fullpath }) {
   if (!docHref) return undefined;
-  const detailsHref = getDetailsHref({ docHref, listPath });
+  const detailsHref = getDetailsHref({ docHref, listPath, fullpath });
   return {
     id: 'details', label: 'View details', href: detailsHref ?? docHref, external: !detailsHref,
   };
@@ -73,9 +83,9 @@ function getDetailsAction({ docHref, listPath }) {
 
 // List rows: View details last (rightmost). Grid cards: View details first.
 export function getActions({
-  docHref, tryHref, view = 'list', listPath,
+  docHref, tryHref, view = 'list', listPath, fullpath,
 }) {
-  const details = getDetailsAction({ docHref, listPath });
+  const details = getDetailsAction({ docHref, listPath, fullpath });
   const tryOut = tryHref && {
     id: 'try', label: 'Try out', href: tryHref, external: true,
   };
