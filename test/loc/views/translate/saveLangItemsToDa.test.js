@@ -155,7 +155,7 @@ describe('saveLangItemsToDa source details', () => {
       }],
       sourceLocations: ['/en'],
     };
-    await saveLangItemsToDa(OPTIONS, conf, connector, () => {});
+    await saveLangItemsToDa({ 'translate.conflict.behavior': 'overwrite' }, conf, connector, () => {});
     return overwrite.firstCall.args[0];
   };
 

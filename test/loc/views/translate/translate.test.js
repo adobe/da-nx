@@ -267,12 +267,12 @@ describe('NxLocTranslate - Copy All errors', () => {
     });
     el.handleSaveLangs = () => {};
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => new Response('', { status: 500 });
+    globalThis.fetch = async () => new Response('', { status: 400 });
     try {
       await el.handleCopyAll();
     } finally {
       globalThis.fetch = originalFetch;
     }
-    expect(el._urlErrors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/a.html: Save failed (500)']);
+    expect(el._urlErrors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/a.html: Save failed (400)']);
   });
 });

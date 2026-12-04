@@ -15,7 +15,7 @@ const makeFetchStub = (failPattern) => sinon.stub().callsFake(async (url) => {
   const ok = !(failPattern && url.includes(failPattern));
   return {
     ok,
-    status: ok ? 200 : 500,
+    status: ok ? 200 : 400,
     headers: new Headers({ 'x-da-actions': 'read=true' }),
     text: async () => '',
   };
@@ -96,7 +96,7 @@ describe('copySourceLangs errors', () => {
 
     const { errors } = await copySourceLangs('org', 'site', 'title', OPTIONS, langs, [], langsWithUrls);
 
-    expect(errors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/b.html: Save failed (500)']);
+    expect(errors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/b.html: Save failed (400)']);
   });
 
   it('names the source page when its content cannot be kept', async () => {
