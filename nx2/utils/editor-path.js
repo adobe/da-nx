@@ -29,6 +29,21 @@ export function getConfiguredEditor(path, editorConfs, defaultEditor) {
 }
 
 /**
+ * Returns the `EDITOR` value of an editor URL, e.g. `form` for `/form#` or `https://da.live/form#`.
+ * @param {string} [editor] The editor URL of an `editor.path` rule.
+ * @returns {string|undefined} `undefined` when the URL is not a known editor.
+ */
+export function toEditorName(editor) {
+  if (!editor) return undefined;
+  try {
+    const name = new URL(editor, window.location.origin).pathname.slice(1);
+    return Object.values(EDITOR).find((value) => value === name);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Returns the `EDITOR` value that the `editor.path` rules of the org or site assign to a path.
  * @param {{ org: string, site: string, path: string }} params `path` is relative to the site.
  * @returns {Promise<string|undefined>} `undefined` when no rule matches a known editor.
@@ -41,9 +56,7 @@ export async function getEditorName({ org, site, path }) {
       .flatMap((json) => getFirstSheet(json) || [])
       .filter(({ key, value }) => key === 'editor.path' && value)
       .map(({ value }) => value);
-    const editor = getConfiguredEditor(`/${org}/${site}/${path.replace(/^\/+/, '')}`, editorConfs);
-    const name = editor && new URL(editor, window.location.origin).pathname.slice(1);
-    return Object.values(EDITOR).find((value) => value === name);
+    return toEditorName(getConfiguredEditor(`/${org}/${site}/${path.replace(/^\/+/, '')}`, editorConfs));
   } catch {
     return undefined;
   }

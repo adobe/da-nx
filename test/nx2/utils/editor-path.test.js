@@ -1,7 +1,9 @@
 import { expect } from '@esm-bundle/chai';
 import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 import { installFetch, restoreFetch } from '../mocks/fetch.js';
-import { EDITOR, getConfiguredEditor, getEditorName } from '../../../nx2/utils/editor-path.js';
+import {
+  EDITOR, getConfiguredEditor, getEditorName, toEditorName,
+} from '../../../nx2/utils/editor-path.js';
 
 // fetchDaConfigs caches configs per org/site, so every test uses a fresh pair.
 let counter = 0;
@@ -23,6 +25,20 @@ describe('getConfiguredEditor', () => {
   it('returns the default editor when no prefix matches', () => {
     expect(getConfiguredEditor('/org/other/doc', ['/org/site=/form#'], '/edit#')).to.equal('/edit#');
     expect(getConfiguredEditor('/org/site/doc', undefined, '/edit#')).to.equal('/edit#');
+  });
+});
+
+describe('toEditorName', () => {
+  it('returns the editor name of a relative or absolute editor URL', () => {
+    expect(toEditorName('/form#')).to.equal(EDITOR.FORM);
+    expect(toEditorName('https://da.live/form#')).to.equal(EDITOR.FORM);
+    expect(toEditorName('/sheet#')).to.equal(EDITOR.SHEET);
+  });
+
+  it('returns undefined for an unknown or missing editor', () => {
+    expect(toEditorName('/formy#')).to.equal(undefined);
+    expect(toEditorName('https://example.com/custom#')).to.equal(undefined);
+    expect(toEditorName(undefined)).to.equal(undefined);
   });
 });
 
