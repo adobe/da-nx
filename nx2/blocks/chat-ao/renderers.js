@@ -89,10 +89,12 @@ export function renderQuestionResponseCard({
         <div class="question-response-answers">
           ${questions.map((q) => {
     const selected = answers.find((a) => a.question_id === q.id)?.selected_options ?? [];
+    // CMA questions carry an empty header; the prompt lives in question (or prompt on replay).
+    const label = q.question || q.prompt || q.header;
     return html`
               <div class="question-response-answer">
-                <span class="question-response-answer-label">${q.header}:</span>
-                ${selected.length ? selected.join(', ') : '—'}
+                ${label ? html`<span class="question-response-answer-label">${label}</span>` : nothing}
+                <span class="question-response-answer-value">${selected.length ? selected.join(', ') : '—'}</span>
               </div>
             `;
   })}
