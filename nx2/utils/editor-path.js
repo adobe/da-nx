@@ -1,0 +1,50 @@
+import { fetchDaConfigs, getFirstSheet } from './daConfig.js';
+
+/** The DA editors that an `editor.path` rule can name. The name is the path of the editor URL. */
+export const EDITOR = Object.freeze({
+  EDIT: 'edit',
+  CANVAS: 'canvas',
+  FORM: 'form',
+  SHEET: 'sheet',
+});
+
+/**
+ * Returns the editor that the `editor.path` rules assign to a path. A rule value is
+ * `<path prefix>=<editor URL>`. The longest matching prefix wins.
+ * @param {string} path The full `/org/site/...` path.
+ * @param {string[]} [editorConfs] The `editor.path` rule values.
+ * @param {string} [defaultEditor] The editor to use when no rule matches.
+ * @returns {string|undefined}
+ */
+export function getConfiguredEditor(path, editorConfs, defaultEditor) {
+  const matchedConfs = (editorConfs || []).filter(
+    (conf) => path.startsWith(conf.split('=')[0]),
+  );
+  if (matchedConfs.length === 0) return defaultEditor;
+
+  const matchedConf = matchedConfs.sort(
+    (a, b) => b.split('=')[0].length - a.split('=')[0].length,
+  )[0];
+  return matchedConf.split('=')[1];
+}
+
+/**
+ * Returns the `EDITOR` value that the `editor.path` rules of the org or site assign to a path.
+ * @param {{ org: string, site: string, path: string }} params `path` is relative to the site.
+ * @returns {Promise<string|undefined>} `undefined` when no rule matches a known editor.
+ */
+export async function getEditorName({ org, site, path }) {
+  try {
+    const configs = await Promise.all(fetchDaConfigs({ org, site }));
+    // Site rules come first, so they win over org rules with the same prefix.
+    const editorConfs = configs.filter(Boolean).reverse()
+      .flatMap((json) => getFirstSheet(json) || [])
+      .filter(({ key, value }) => key === 'editor.path' && value)
+      .map(({ value }) => value);
+    const editor = getConfiguredEditor(`/${org}/${site}/${path.replace(/^\/+/, '')}`, editorConfs);
+    const name = editor && new URL(editor, window.location.origin).pathname.slice(1);
+    return Object.values(EDITOR).find((value) => value === name);
+  } catch {
+    return undefined;
+  }
+}
