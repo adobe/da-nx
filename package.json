@@ -36,6 +36,7 @@
     "nx2:build:da-lit": "esbuild --format=esm --minify ./nx2/deps/lit/src/index.js --bundle --outfile=./nx2/deps/lit/dist/index.js",
     "nx2:build:spectrum": "node nx2/deps/spectrum/build.js",
     "nx2:build:mdast": "esbuild --format=esm --minify ./nx2/deps/mdast/src/index.js --bundle --outfile=./nx2/deps/mdast/dist/index.js",
+    "nx2:build:dompurify": "esbuild --format=esm --minify ./nx2/deps/dompurify/src/index.js --bundle --outfile=./nx2/deps/dompurify/dist/index.js",
     "nx2:build:fflate": "esbuild --format=esm --minify ./nx2/deps/fflate/src/index.js --bundle --outfile=./nx2/deps/fflate/dist/index.js",
     "semantic-release": "semantic-release",
     "semantic-release-dry": "semantic-release --dry-run --no-ci --branches $CI_BRANCH"
@@ -67,6 +68,7 @@
     "@web/test-runner": "^1.0.0",
     "@web/test-runner-commands": "^1.0.1",
     "chai": "6.3.0",
+    "dompurify": "^3.5.1",
     "eslint": "9.39.5",
     "globals": "^17.3.0",
     "husky": "9.1.7",
