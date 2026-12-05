@@ -21,8 +21,7 @@ export function getSourceUrl({ sourceOrigin, path }) {
 
 export function getListUrl({ sourceOrigin, path }) {
   if (!isSourceBus(sourceOrigin)) return `${sourceOrigin}/list${path}`;
-  const { org, site, rest } = splitSitePath(path.replace(/\/+$/, ''));
-  return `${sourceOrigin}/${org}/sites/${site}/source${rest}/`;
+  return `${getSourceUrl({ sourceOrigin, path: path.replace(/\/+$/, '') })}/`;
 }
 
 function toDaItem(parent, item) {
@@ -42,7 +41,6 @@ function toDaItem(parent, item) {
 
 export function toListItems({ sourceOrigin, path, body }) {
   if (!isSourceBus(sourceOrigin)) return Array.isArray(body) ? body : (body?.sources || []);
-  if (!Array.isArray(body)) return [];
   const parent = path.replace(/\/+$/, '');
   return body
     .filter((item) => item?.name && !item.name.startsWith('.'))

@@ -1,4 +1,4 @@
-const defaultDelay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+export const defaultDelay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // No timer when idle: chained timers in a hidden tab are throttled to ~1/min.
 export function createRateLimiter(initialRate, { delay = defaultDelay, now = Date.now } = {}) {
@@ -7,10 +7,11 @@ export function createRateLimiter(initialRate, { delay = defaultDelay, now = Dat
 
   return {
     async acquire() {
-      const t = now();
-      const start = Math.max(t, nextStart);
-      nextStart = start + intervalMs;
-      if (start > t) await delay(start - t);
+      // Check again after each timer: timers can fire late, and a backoff can move nextStart.
+      for (let waitMs = nextStart - now(); waitMs > 0; waitMs = nextStart - now()) {
+        await delay(waitMs);
+      }
+      nextStart = now() + intervalMs;
     },
     handleResponse(res) {
       const rate = parseFloat(res.headers.get('x-ratelimit-rate'));
@@ -18,10 +19,6 @@ export function createRateLimiter(initialRate, { delay = defaultDelay, now = Dat
     },
     backoff(seconds) {
       nextStart = Math.max(nextStart, now() + seconds * 1000);
-    },
-    reset() {
-      nextStart = 0;
-      intervalMs = Math.ceil(1000 / initialRate);
     },
   };
 }
@@ -59,7 +56,8 @@ export function createPacedFetch({
     else active -= 1;
   };
 
-  return async (url, opts) => {
+  // retry: false for writes: a network error or 503 doesn't say whether the write happened.
+  return async (url, opts, { retry = true } = {}) => {
     await acquireSlot();
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -71,7 +69,8 @@ export function createPacedFetch({
         } catch (e) {
           error = e;
         }
-        const retryable = !!error || resp.status === 429 || resp.status === 503;
+        const retryable = resp?.status === 429
+          || (retry && (!!error || resp.status === 503));
         if (!retryable || attempt >= retryDelaysMs.length) {
           if (error) throw error;
           return resp;
