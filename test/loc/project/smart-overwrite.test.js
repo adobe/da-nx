@@ -526,6 +526,30 @@ describe('smartOverwriteCopy', () => {
     expect(url.reordered).to.be.undefined;
   });
 
+  it('records the order on the latest page so edits made during the rollout are kept', async () => {
+    const base = await hashesOf('<p>A</p><p>B</p><p>C</p><p>D</p>');
+    const row = baseRow(`/org/site/apac/page.html|${base.join(',')}`);
+    destReads = [
+      toPage('<p>A</p><p>B</p><p>C</p><p>D local</p>', row),
+      toPage('<p>A</p><p>B</p><p>C</p><p>D edited meanwhile</p>', row),
+    ];
+    const url = await rollout(smartOverwriteCopy, '<p>D</p><p>A</p><p>B</p><p>C</p>');
+    expect(url.reordered).to.be.true;
+    expect(saved).to.include('<p>D edited meanwhile</p>');
+    expect(saved).to.not.include('D local');
+    expect(saved).to.include('rolloutorder');
+  });
+
+  it('fails instead of reporting the reorder when the page is gone before the order is recorded', async () => {
+    const base = await hashesOf('<p>A</p><p>B</p><p>C</p><p>D</p>');
+    const row = baseRow(`/org/site/apac/page.html|${base.join(',')}`);
+    destReads = [toPage('<p>A</p><p>B</p><p>C</p><p>D local</p>', row), ''];
+    const url = await rollout(smartOverwriteCopy, '<p>D</p><p>A</p><p>B</p><p>C</p>');
+    expect(url.status).to.equal('error');
+    expect(url.reordered).to.be.undefined;
+    expect(saved).to.be.undefined;
+  });
+
   it('keeps the page order and reports the reorder when applying a move would change the blocks kept', async () => {
     const p = (list) => list.split(' ').map((t) => `<p>${t}</p>`).join('');
     const base = await hashesOf(p('M R I L D'));

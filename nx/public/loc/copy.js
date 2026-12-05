@@ -175,9 +175,9 @@ export function createCopy({
     const needsConfig = recordBaseline || !!target;
     const config = knownConfig
       ?? (needsConfig ? (await getConfig(url.destination)).config : {});
-    return engine.applyCopy({
+    const run = (page) => engine.applyCopy({
       source,
-      target,
+      target: page,
       behavior,
       path: url.destination,
       sourcePath: url.source,
@@ -187,6 +187,11 @@ export function createCopy({
       labels: { local: labels?.labelLocal, upstream: labels?.labelUpstream },
       normalizeImages: url.normalizeImages,
     });
+    const result = await run(target);
+    if (!target || !result.html || result.report.contentChanged) return result;
+    const latest = await readText(url.destination);
+    if (!latest?.trim()) throw new Error('Unexpected destination content');
+    return latest === targetText ? result : run(latest);
   };
 
   const saveResult = async (url, title, { html, report }, save = saveHtml) => {

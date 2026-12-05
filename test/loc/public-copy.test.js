@@ -57,7 +57,8 @@ describe('Shared loc copy', () => {
     const result = await copy.mergeCopy({ source: SOURCE, destination: DESTINATION }, 'Merge', NO_BASELINE);
     expect(result.ok).to.equal(true);
     expect(loadConfig.firstCall.args[0]).to.deep.equal({ org: 'target-org', site: 'target-site' });
-    const saved = await fetch.args[2][1].body.get('data').text();
+    const save = fetch.args.find(([, opts]) => opts?.method === 'POST');
+    const saved = await save[1].body.get('data').text();
     expect(saved).to.include('main--target-site--target-org.aem.live');
     expect(saved).not.to.include('da-diff-added');
   });
