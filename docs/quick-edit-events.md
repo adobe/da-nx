@@ -79,19 +79,15 @@ parallel one. If you do add a new key:
 
 ### `INIT`
 
-`config.mountpoint` is the site's content source: the sidekick passes its
-`contentSourceUrl`, which is `https://content.da.live/{org}/{site}/` on DA sites and
-`https://api.aem.live/{org}/sites/{site}/source` on hlx6 (source bus) sites. Some
-sites build the DA shape themselves when there's no sidekick. A source bus site can also have
-no url (site config `content.source` is just `{ type: 'sourcebus' }`), and then the sidekick
-sends no mountpoint. In that case the portal uses `config.owner` / `config.repo` when the
-upgrade check (nx2 `isHlx6`) says the site is on Helix 6. It ignores `apiUpgrade`: the sidekick
-sends `true` for most legacy sites too. The standalone portal reads org/site from either url
-shape and asks nx2 `api.js` (`isHlx6`) where the document lives,
-so the payload shape doesn't decide the store. If the check fails (the ping gets no answer), the
-portal treats the site as legacy DA, as it did before Helix 6 support: it opens, uploads and
-previews through the legacy DA and Helix admin APIs. Quick edit and the canvas both use
-the document's source URL as the collab room name.
+`config.mountpoint` is the site's content source url (the sidekick's `contentSourceUrl`):
+`https://content.da.live/{org}/{site}/` on DA sites, `https://api.aem.live/{org}/sites/{site}/source`
+on hlx6 (source bus) sites. The portal reads org/site from either shape. A source bus site
+without a url (site config `content.source` is `{ type: 'sourcebus' }`) gets no mountpoint;
+the portal then uses `config.owner` / `config.repo` if nx2 `isHlx6` says the site is on
+Helix 6. It ignores `apiUpgrade`, which the sidekick also sends as `true` for most legacy sites.
+`isHlx6`, not the url shape, decides where the portal opens, uploads and previews the document.
+If the check fails, the portal uses the legacy DA and Helix admin APIs, as before Helix 6 support.
+Quick edit and the canvas both use the document's source URL as the collab room name.
 
 ### `DROP_TARGET`
 
