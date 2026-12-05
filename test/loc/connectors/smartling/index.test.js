@@ -328,6 +328,44 @@ describe('smartling connector - legacy origin rewriting', () => {
     const errorMessage = messages.find((m) => m.type === 'error');
     expect(errorMessage.text).to.include('Upload failed for /page');
     expect(langs[0].translation.status).to.equal('error');
+    expect(langs[0].translation.submissionFailed).to.equal(undefined);
+  });
+
+  it('marks a partially accepted job as a terminal failure', async () => {
+    let filePosts = 0;
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+
+      if (u.includes('/jobs-api/v3/projects') && opts.method === 'POST') {
+        return new Response(JSON.stringify({ response: { data: { translationJobUid: 'job-1' } } }), { status: 200 });
+      }
+      if (u.includes('/job-batches-api/v2/projects') && !u.includes('/file')) {
+        return new Response(JSON.stringify({ response: { data: { batchUid: 'batch-1' } } }), { status: 200 });
+      }
+      if (u.includes('/file') && opts.method === 'POST') {
+        filePosts += 1;
+        if (filePosts === 1) return new Response(JSON.stringify({ response: { code: 'ACCEPTED' } }), { status: 202 });
+        return new Response(JSON.stringify({ response: { code: 'VALIDATION_ERROR' } }), { status: 400 });
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const options = { service: { origin: 'https://api.smartling.com', projectId: 'proj-1' } };
+    const langs = [{ name: 'French', code: 'fr-FR' }];
+    const urls = [
+      { daBasePath: '/page', content: '<p>hi</p>' },
+      { daBasePath: '/other', content: '<p>bye</p>' },
+    ];
+    const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+    await sendAllLanguages({
+      org, site, title: 'title', options, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('error');
+    expect(langs[0].translation.submissionFailed).to.equal(true);
   });
 
   it('rewrites the origin for getStatusAll job-progress polling', async () => {
@@ -474,6 +512,30 @@ describe('smartling connector - legacy origin rewriting', () => {
 
     expect(langs[0].translation.status).to.equal('50% translated');
     expect(langs[0].translation.translated).to.equal(0);
+  });
+
+  it('does not mark a partially submitted lang translated at 100% progress', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/progress')) return jobProgressResponse([localeProgress('fr-FR', 100)]);
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const translation = { status: 'error', submissionFailed: true, translated: 0 };
+    const langs = [{ code: 'fr-FR', translation }];
+    const urls = [{ daBasePath: '/a' }, { daBasePath: '/b' }];
+    const actions = { saveState: async () => {}, sendMessage: () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('error');
+    expect(langs[0].translation.translated).to.equal(0);
+    expect(calls.some((c) => c.url.includes('/progress'))).to.equal(false);
   });
 
   it('passes through Smartling\'s percentComplete verbatim, without re-deriving it ourselves', async () => {
