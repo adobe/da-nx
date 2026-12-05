@@ -31,7 +31,7 @@ export async function loadDocSource({ org, site, pathname }) {
     ? `${AEM_API}/${org}/sites/${site}/source${path}`
     : `${DA_ADMIN}/source/${org}/${site}${path}`;
   const resp = await daFetch({ url: sourceUrl, opts: { method: 'HEAD' } });
-  if (!resp.ok) return { error: `Could not load ${path}`, status: resp.status };
+  if (!resp.ok) return {};
   return { sourceUrl, permissions: resp.permissions ?? ['read', 'write'] };
 }
 

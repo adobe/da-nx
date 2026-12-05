@@ -28,10 +28,10 @@ function onMessage(e, ctx) {
 }
 
 async function initProse(owner, repo, path, el, ctx) {
-  const { sourceUrl, permissions, error } = await loadDocSource({
+  const { sourceUrl, permissions } = await loadDocSource({
     org: owner, site: repo, pathname: path,
   });
-  if (error) return;
+  if (!sourceUrl) return;
 
   const { proseEl, wsProvider, view } = createProse({
     path: sourceUrl,

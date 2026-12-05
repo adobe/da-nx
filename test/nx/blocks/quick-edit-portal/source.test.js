@@ -143,12 +143,10 @@ describe('quick-edit portal source', () => {
       expect(result.permissions).to.deep.equal(['read', 'write']);
     });
 
-    it('returns an error with the status when the document cannot be read', async () => {
+    it('returns no source url when the document cannot be read', async () => {
       installFetch({ status: 403 });
       const { org, site } = makeOrgSite();
       const result = await loadDocSource({ org, site, pathname: '/page' });
-      expect(result.status).to.equal(403);
-      expect(result.error).to.be.a('string');
       expect(result.sourceUrl).to.equal(undefined);
     });
   });
