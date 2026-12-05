@@ -181,6 +181,55 @@ describe('Shared loc copy', () => {
     expect(url.status).to.equal('timeout');
   });
 
+  it('times out a rollout whose version save stalls after the page saved', async () => {
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let notifyVersion;
+    const versioning = new Promise((resolve) => { notifyVersion = resolve; });
+    fetch.callsFake(async (href, opts) => {
+      if (href.includes('/versionsource')) {
+        notifyVersion();
+        return new Promise(() => {});
+      }
+      if (opts?.method === 'POST') return new Response('{}');
+      return new Response(html(href.endsWith(SOURCE) ? 'Upstream' : 'Regional'));
+    });
+    const url = { source: SOURCE, destination: DESTINATION };
+    const promise = copy.rolloutCopy(url, 'Rollout');
+    await versioning;
+    await clock.tickAsync(19999);
+    expect(url.status).not.to.equal('timeout');
+    await clock.tickAsync(1);
+    expect(await promise).to.equal('timeout');
+    expect(url.status).to.equal('timeout');
+  });
+
+  it('still saves the version when the page saves after the rollout timed out', async () => {
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let finishSave;
+    let notifySaving;
+    const saving = new Promise((resolve) => { notifySaving = resolve; });
+    fetch.callsFake(async (href, opts) => {
+      if (href.includes('/versionsource')) return new Response('{}');
+      if (opts?.method === 'POST') {
+        notifySaving();
+        return new Promise((resolve) => { finishSave = () => resolve(new Response('{}')); });
+      }
+      return new Response(html(href.endsWith(SOURCE) ? 'Upstream' : 'Regional'));
+    });
+    const url = { source: SOURCE, destination: DESTINATION };
+    const promise = copy.rolloutCopy(url, 'Rollout');
+    await saving;
+    await clock.tickAsync(20000);
+    expect(await promise).to.equal('timeout');
+    expect(fetch.args.some(([href]) => href.includes('/versionsource'))).to.equal(false);
+    finishSave();
+    await clock.tickAsync(0);
+    const versions = fetch.args.filter(([href]) => href.includes('/versionsource'));
+    expect(versions.length).to.equal(1);
+    expect(JSON.parse(versions[0][1].body)).to.deep.equal({ label: 'Rollout - Rolled Out' });
+    expect(url.status).to.equal('timeout');
+  });
+
   it('reports a failed version save instead of leaving an unhandled rejection', async () => {
     fetch.callsFake(async (href) => (
       href.includes('/versionsource') ? new Response('', { status: 403 }) : new Response('{}')

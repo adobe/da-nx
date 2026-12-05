@@ -194,20 +194,46 @@ export function createCopy({
     return latest === targetText ? result : run(latest);
   };
 
-  const saveResult = async (url, title, { html, report }, save = saveHtml) => {
-    if (!html) {
-      url.status = 'success';
-      return { ok: true };
-    }
-    const response = await save(url, html);
-    if (response.timeout) return response;
+  const persist = async (url, title, { report }, response, expired) => {
     if (!response.ok) {
-      setSaveStatus(url, response);
+      if (!expired()) setSaveStatus(url, response);
       return response;
     }
     if (report.contentChanged) await saveVersion(url.destination, `${title} - Rolled Out`);
-    url.status = 'success';
+    if (!expired()) url.status = 'success';
     return response;
+  };
+
+  const saveResult = async (url, title, result, save = saveHtml) => {
+    if (!result.html) {
+      url.status = 'success';
+      return { ok: true };
+    }
+    return persist(url, title, result, await save(url, result.html), () => false);
+  };
+
+  const saveResultWithTimeout = (url, title, result) => {
+    if (!result.html) return saveResult(url, title, result);
+    return new Promise((resolve, reject) => {
+      let expired = false;
+      const timeout = setTimeout(() => {
+        expired = true;
+        url.status = 'timeout';
+        resolve({ ok: false, timeout: true });
+      }, DEFAULT_TIMEOUT);
+      saveHtml(url, result.html)
+        .then((response) => persist(url, title, result, response, () => expired))
+        .then(
+          (response) => {
+            clearTimeout(timeout);
+            if (!expired) resolve(response);
+          },
+          (error) => {
+            clearTimeout(timeout);
+            if (!expired) reject(error);
+          },
+        );
+    });
   };
 
   const rawCopy = async (url, title) => {
@@ -250,19 +276,11 @@ export function createCopy({
     }
   };
 
-  const saveWithTimeout = (url, body) => new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      url.status = 'timeout';
-      resolve({ ok: false, timeout: true });
-    }, DEFAULT_TIMEOUT);
-    saveHtml(url, body).then(resolve, reject).finally(() => clearTimeout(timeout));
-  });
-
   const rolloutCopy = async (url, title, options = {}) => {
     try {
       if (!isPagePath(url.destination)) return await rawCopy(url, title);
       const result = await applyCopy(url, { behavior: 'merge', recordBaseline: false, labels: options });
-      const response = await saveResult(url, title, result, saveWithTimeout);
+      const response = await saveResultWithTimeout(url, title, result);
       if (response.timeout) return 'timeout';
       return result.html ? response : undefined;
     } catch (error) {
