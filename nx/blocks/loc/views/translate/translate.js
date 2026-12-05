@@ -10,9 +10,27 @@ import {
   removeWaitingLanguagesFromConf,
 } from './index.js';
 import { getProjectSourceLocations } from '../../utils/utils.js';
+import { validateService, configErrorMessage } from '../../utils/validate-config.js';
 
 const style = await loadStyle(import.meta.url);
 const spinnerStyle = await loadStyle(new URL('../../../../../nx2/styles/spinner.css', import.meta.url).href);
+
+const MAX_LISTED_SAVE_ERRORS = 5;
+
+export function saveErrorsToError(errors) {
+  if (errors.length === 1) return new Error(errors[0].text);
+  const error = new Error(`${errors.length} items failed to save:`);
+  error.items = errors.slice(0, MAX_LISTED_SAVE_ERRORS).map(({ text }) => text);
+  const more = errors.length - MAX_LISTED_SAVE_ERRORS;
+  if (more > 0) error.items.push(`…and ${more} more.`);
+  return error;
+}
+
+function errorMessage(error) {
+  const message = { text: error.message, type: 'error' };
+  if (error.items?.length) message.items = error.items;
+  return message;
+}
 
 class NxLocTranslate extends LitElement {
   static properties = {
@@ -24,6 +42,7 @@ class NxLocTranslate extends LitElement {
     _urls: { state: true },
     _urlErrors: { state: true },
     _connected: { state: true },
+    _configErrors: { state: true },
     _translateLangs: { state: true },
     _copyLangs: { state: true },
     _message: { state: true },
@@ -73,15 +92,26 @@ class NxLocTranslate extends LitElement {
    * A spread/copy here would leave `this._service` permanently stale for
    * any property a connector adds after initial setup, until the next
    * full page load rebuilds it from the freshly persisted project.
+   * Skipped when no language uses Translate (e.g. copy-only projects).
+   * Config errors block sending, but the connector still loads when it can so
+   * in-flight projects keep Connect, Get status, and Cancel.
    * @returns {Promise<void>}
    */
   async setupService() {
+    if (!this.project.langs?.some((lang) => lang.action === 'translate')) return;
     const { service } = this.project.options;
-    service.connector = await setupConnector(service);
-    service.org = this.project.org;
-    service.site = this.project.site;
-    this._service = service;
-    this._connected = await this._service.connector.isConnected(this._service);
+    const { errors } = await validateService(service);
+    this._configErrors = errors.length ? errors : undefined;
+    if (errors.length) this.handleMessage(configErrorMessage(errors));
+    try {
+      service.connector = await setupConnector(service);
+      service.org = this.project.org;
+      service.site = this.project.site;
+      this._service = service;
+      this._connected = await this._service.connector.isConnected(this._service);
+    } catch (e) {
+      if (!errors.length) throw e;
+    }
   }
 
   setupProject() {
@@ -127,6 +157,7 @@ class NxLocTranslate extends LitElement {
   }
 
   async handleConnect() {
+    if (!this._service) return;
     this._connectBusy = true;
     try {
       const sendMessage = this.handleMessage.bind(this);
@@ -216,6 +247,12 @@ class NxLocTranslate extends LitElement {
 
   async handleSendAll() {
     if (this._sendAllBusy || this.isBusy) return;
+    if (this._configErrors?.length || !this._service) {
+      this.handleMessage(this._configErrors?.length
+        ? configErrorMessage(this._configErrors)
+        : { text: 'Translation service is not configured.', type: 'error' });
+      return;
+    }
     const managed = this.supportsManagedStatus;
     this._sendAllBusy = true;
     this.handleMessage(undefined);
@@ -231,21 +268,34 @@ class NxLocTranslate extends LitElement {
       // skip checking for finished languages, which would otherwise
       // immediately overwrite the error message with "Checking for
       // languages to save" before the user ever sees it.
-      if (this._message?.type !== 'error') {
-        // See if anything is finished immediately
-        if (managed) await this.checkAndSaveLangs(conf);
-        else this.checkAndSaveLangs(conf);
-      }
+      if (this._message?.type !== 'error') await this.checkAndSaveLangs(conf);
     } catch (error) {
-      if (!managed) throw error;
-      this.handleMessage({ text: error.message, type: 'error' });
+      this.handleMessage(errorMessage(error));
     } finally {
       this._sendAllBusy = false;
       if (managed) this.requestUpdate();
     }
   }
 
-  async checkAndSaveLangs(conf) {
+  /**
+   * Saves finished languages to DA. Calls are serialized so overlapping runs
+   * never re-fetch a language an earlier run is still saving.
+   * @param {object} conf - Translation configuration.
+   * @returns {Promise<void>}
+   */
+  checkAndSaveLangs(conf) {
+    const prior = this._saveLangsChain ?? Promise.resolve();
+    const run = prior.then(() => this.runCheckAndSaveLangs(conf));
+    this._saveLangsChain = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Saves translated or complete languages, then checks waiting languages.
+   * @param {object} conf - Translation configuration.
+   * @returns {Promise<void>}
+   */
+  async runCheckAndSaveLangs(conf) {
     this.handleMessage({ text: 'Checking for languages to save' });
 
     const langsToSave = this._translateLangs.filter((lang) => lang.translation?.status === 'translated' || lang.translation?.status === 'complete');
@@ -258,18 +308,34 @@ class NxLocTranslate extends LitElement {
     ) : undefined;
     await checkWaitingLanguages(conf, this._service.connector, this._urls, this._options['source.language']?.location);
 
-    if (saved?.errors.length) throw new Error(saved.errors.map(({ text }) => text).join(' '));
-    this.handleMessage(undefined);
+    if (saved?.errors.length) throw saveErrorsToError(saved.errors);
+
+    // Keep a dependent-language submission error visible.
+    if (this._message?.type !== 'error') this.handleMessage(undefined);
   }
 
+  /**
+   * Polls connector status, saves translated items, then persists the project
+   * and waits for the write. Failures are shown as an error message.
+   * @returns {Promise<void>}
+   */
   async handleGetStatus() {
     if (this.supportsManagedStatus) return this.handleManagedStatus();
     this._getStatusBusy = true;
     try {
       const conf = await this.getBaseTranslationConf(false);
       await this._service.connector.getStatusAll(removeWaitingLanguagesFromConf(conf));
+      const statusError = this._message?.type === 'error' ? this._message : undefined;
       await this.checkAndSaveLangs(conf);
-      this.handleSaveLangs();
+      if (statusError && this._message?.type !== 'error') this.handleMessage(statusError);
+    } catch (error) {
+      this.handleMessage(errorMessage(error));
+    }
+    // Persist status changes even when saving a language failed.
+    try {
+      await this.handleSaveLangs(undefined, { waitForSave: true });
+    } catch (error) {
+      if (this._message?.type !== 'error') this.handleMessage(errorMessage(error));
     } finally {
       this._getStatusBusy = false;
     }
@@ -291,7 +357,7 @@ class NxLocTranslate extends LitElement {
       await conf.actions.saveState(undefined, { waitForSave: true });
       if (result?.message) this.handleMessage(result.message);
     } catch (error) {
-      if (!controller.signal.aborted) this.handleMessage({ text: error.message, type: 'error' });
+      if (!controller.signal.aborted) this.handleMessage(errorMessage(error));
     } finally {
       this._getStatusBusy = false;
       this._statusController = undefined;
