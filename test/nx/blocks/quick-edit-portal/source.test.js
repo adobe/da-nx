@@ -43,7 +43,7 @@ describe('quick-edit portal source', () => {
       installFetch({ pingHlx6: true });
       expect(await getInitSite({ mountpoint: `${AEM_API}/scdemos/sites/demo-hlx6/source`, owner: 'x', repo: 'y' }))
         .to.deep.equal({ org: 'scdemos', site: 'demo-hlx6' });
-      expect(await getInitSite({ mountpoint: { url: 'https://content.da.live/scdemos/demo/' } }))
+      expect(await getInitSite({ mountpoint: 'https://content.da.live/scdemos/demo/' }))
         .to.deep.equal({ org: 'scdemos', site: 'demo' });
       expect(calls.length).to.equal(0);
     });

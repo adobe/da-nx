@@ -18,8 +18,7 @@ export function getOrgSite(mountpoint) {
 
 export async function getInitSite(config) {
   const { mountpoint, owner, repo } = config ?? {};
-  const url = typeof mountpoint === 'string' ? mountpoint : mountpoint?.url;
-  if (url) return getOrgSite(url);
+  if (mountpoint) return getOrgSite(mountpoint);
   const hlx6 = owner && repo && await checkSite(owner, repo);
   return hlx6 ? { org: owner, site: repo } : {};
 }
