@@ -210,7 +210,7 @@ describe('smartOverwriteCopy', () => {
 
   it('keeps a code block out that the author rejected in a merge review', async () => {
     const base = await hashesOf('<p>A</p><p>B</p><p>C</p>');
-    destHtml = toPage('<p>A</p><p>B</p><p>C</p>', rejectedRow(getDiffHash('<pre><code>R</code></pre>'), `/org/site/apac/page.html|${base.join(',')}`));
+    destHtml = toPage('<p>A</p><p>B</p><p>C</p>', rejectedRow(getDiffHash('<pre><code>R</code></pre>R'), `/org/site/apac/page.html|${base.join(',')}`));
     const unchanged = await rollout(smartOverwriteCopy, '<p>A</p><pre><code>R</code></pre><p>B</p><p>C</p>');
     expect(unchanged.outcome).to.equal('unchanged');
     expect(ungroup(saved)).to.be.undefined;
@@ -1320,12 +1320,12 @@ describe('smartOverwriteCopy', () => {
       expect(url.skipped).to.equal(0);
     });
 
-    it('keep whitespace-only local code differences on an unchanged page', async () => {
+    it('surface whitespace-only local code differences on an unchanged page', async () => {
       optIn();
       destHtml = toPage('<pre><code>print("a  b")</code></pre>');
       await merge('<pre><code>print("a b")</code></pre>');
-      expect(ungroup(saved)).to.include('<pre><code>print("a  b")</code></pre>');
-      expect(ungroup(saved)).to.not.include('da-diff');
+      expect(ungroup(saved)).to.include('<pre da-diff-added=""><code>print("a  b")</code></pre>');
+      expect(ungroup(saved)).to.include('da-diff');
     });
 
     it('clear an obsolete review on a page without metadata', async () => {
