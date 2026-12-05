@@ -415,23 +415,16 @@ class NxLocTranslate extends LitElement {
 
   async handleCopyAll() {
     this._copyAllBusy = true;
+    this._urlErrors = [];
     try {
       const { _copyLangs: langs } = this;
 
       // langsWithUrls is an in-memory object that contains all URL fetches.
       const { langsWithUrls, urls } = await this.fetchUrls({}, true, langs);
 
-      langsWithUrls.forEach((lang) => {
-        const errors = lang.urls.filter((url) => url.error);
-        if (errors.length) {
-          // Create an errors array if it doesn't exist
-          this._urlErrors ??= [];
-          this._urlErrors.push(...errors);
-        }
-      });
+      this._urlErrors = langsWithUrls.flatMap((lang) => lang.urls.filter((url) => url.error));
 
-      // Do not continue if any errors
-      if (this._urlErrors?.length) return;
+      if (this._urlErrors.length) return;
 
       const { org, site, title, options } = this.project;
       const sourceLocations = getProjectSourceLocations(this.project);
