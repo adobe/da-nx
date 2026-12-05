@@ -1,5 +1,73 @@
-import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
-import { daFetch, loadIms } from '../../../../nx2/utils/api.js';
+import { DA_ADMIN, setPageTitle } from '../../../../nx2/utils/utils.js';
+import { daFetch, loadIms, source } from '../../../../nx2/utils/api.js';
+import { createCopy } from '../../../public/loc/copy.js';
+import fetchWithRetry from './fetchWithRetry.js';
+import createRateLimiter from './rateLimiter.js';
+
+export const DA_RETRY = {
+  maxRetries: 3, baseDelayMs: 500, maxDelayMs: 8000, maxRetryAfterMs: 8000,
+};
+
+// The AEM admin API allows 10 requests/second per project.
+export const DA_RATE_LIMIT = { ratePerSec: 8, burst: 1, cooldownMs: 1000 };
+
+const writeLimiters = new Map();
+
+function getWriteLimiter(org, site) {
+  const key = `${org}/${site}`;
+  if (!writeLimiters.has(key)) writeLimiters.set(key, createRateLimiter(() => DA_RATE_LIMIT));
+  return writeLimiters.get(key);
+}
+
+async function limitWrite(limiter, write) {
+  await limiter.acquire();
+  const resp = await write();
+  if (resp?.status === 429) {
+    const retryAfterSecs = Number(resp.headers?.get('retry-after'));
+    limiter.pause(retryAfterSecs > 0
+      ? Math.min(retryAfterSecs * 1000, DA_RETRY.maxRetryAfterMs)
+      : DA_RATE_LIMIT.cooldownMs);
+  }
+  return resp;
+}
+
+/**
+ * Calls DA, retrying 429 and 5xx responses with backoff. Writes are
+ * rate limited per site.
+ * @param {string} url - The DA URL.
+ * @param {Object} [opts] - Fetch options.
+ * @returns {Promise<Response>}
+ */
+export function daFetchWithRetry(url, opts = {}) {
+  const isWrite = (opts.method ?? 'GET').toUpperCase() !== 'GET';
+  const [, , org, site] = new URL(url).pathname.split('/');
+  return fetchWithRetry(url, opts, {
+    ...DA_RETRY,
+    fetch: (u, o) => (isWrite
+      ? limitWrite(getWriteLimiter(org, site), () => daFetch({ url: u, opts: o }))
+      : daFetch({ url: u, opts: o })),
+  });
+}
+
+/**
+ * Saves a source document, rate limited per site and retrying 429 and
+ * 5xx responses with backoff.
+ * @param {Object} args - `source.save` arguments.
+ * @returns {Promise<Response>}
+ */
+export function saveSourceWithRetry(args) {
+  const limiter = getWriteLimiter(args.org, args.site);
+  return fetchWithRetry(undefined, undefined, {
+    ...DA_RETRY,
+    fetch: () => limitWrite(limiter, () => source.save({ ...args })),
+  });
+}
+
+export const copy = createCopy({
+  fetch: daFetchWithRetry,
+  daOrigin: DA_ADMIN,
+  saveSource: saveSourceWithRetry,
+});
 
 const CONFIG_PATH = '/.da/translate.json';
 
@@ -272,6 +340,35 @@ export function getPathDetails() {
   };
 }
 
+/**
+ * Clears the cached translate config so the next fetch reads it fresh.
+ * @returns {void}
+ */
+export function clearConfigCache() {
+  CONFIG_CACHE = undefined;
+}
+
+/**
+ * Removes language rows whose fields are all empty, such as a stray trailing row.
+ * @param {object} options - Translate config sheets.
+ * @returns {object} The sheets, with blank language rows removed.
+ */
+function dropBlankLanguageRows(options) {
+  const rows = options?.languages?.data;
+  if (!Array.isArray(rows)) return options;
+  const isBlank = (row) => row && typeof row === 'object'
+    && Object.values(row).every((value) => String(value ?? '').trim() === '');
+  const data = rows.filter((row) => !isBlank(row));
+  return { ...options, languages: { ...options.languages, data } };
+}
+
+/**
+ * Fetches the translate config for a site, falling back to the org, then to defaults.
+ * The result is cached until clearConfigCache() is called.
+ * @param {string} org - Org name.
+ * @param {string} site - Site name.
+ * @returns {Promise<object>} Translate config sheets, without blank language rows.
+ */
 export async function fetchConfig(org, site) {
   if (CONFIG_CACHE) return CONFIG_CACHE;
 
@@ -299,9 +396,9 @@ export async function fetchConfig(org, site) {
     options = await fetchConf(fallbackUrl);
   }
 
-  CONFIG_CACHE = options;
+  CONFIG_CACHE = dropBlankLanguageRows(options);
 
-  return options;
+  return CONFIG_CACHE;
 }
 
 export function isSourceDetectEnabled(value) {
@@ -423,7 +520,7 @@ async function fetchProject({ path, updates, updateDocTitle = true }) {
     opts.body = body;
   }
 
-  const resp = await daFetch({ url: `${DA_ADMIN}/source${path}.json`, opts });
+  const resp = await daFetchWithRetry(`${DA_ADMIN}/source${path}.json`, opts);
   if (!resp.ok) {
     if (resp.status === 401 || resp.status === 403) {
       const [org, site] = path.substring(1).split('/');
@@ -438,7 +535,7 @@ async function fetchProject({ path, updates, updateDocTitle = true }) {
   // Set the title of the doc
   if (updateDocTitle) {
     const { title } = PROJECT_CACHE[path];
-    document.title = `${title} - DA Translation`;
+    setPageTitle(`Translate ${title}`);
   }
 
   return { project: PROJECT_CACHE[path] };
