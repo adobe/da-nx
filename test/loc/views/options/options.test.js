@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import '../../../../nx/blocks/loc/views/options/options.js';
 import {
   filterLangsBySource,
+  formatConfig,
   formatLangs,
   finalizeOptions,
   getProjectSource,
@@ -52,6 +53,36 @@ function createOptionsEl() {
   };
   return el;
 }
+
+describe('GLaaS MPC environment configuration', () => {
+  ['stage', 'prod'].forEach((env) => {
+    it(`selects the ${env} MPC host independently of preview`, () => {
+      const { config } = formatConfig({
+        config: {
+          data: [
+            { key: 'translation.service.name', value: 'GLaaS' },
+            { key: 'translation.service.stage.mpc', value: 'mpc-stage.example' },
+            { key: 'translation.service.prod.mpc', value: 'mpc-prod.example' },
+            { key: 'translation.service.stage.preview', value: 'preview-stage.example' },
+            { key: 'translation.service.prod.preview', value: 'preview-prod.example' },
+          ],
+        },
+      });
+      const { options } = finalizeOptions(
+        config,
+        { 'translation.service.all.env': env },
+        [{ code: 'fr', activeAction: { value: 'translate' } }],
+        [],
+      );
+      expect(options.service).to.include({
+        name: 'GLaaS',
+        env,
+        mpc: `mpc-${env}.example`,
+        preview: `preview-${env}.example`,
+      });
+    });
+  });
+});
 
 describe('NxLocOptions - loadConnectorServiceOptions', () => {
   beforeEach(() => {
@@ -149,6 +180,58 @@ describe('NxLocOptions - loadConnectorServiceOptions', () => {
     await el.loadConnectorServiceOptions();
 
     expect(el._serviceOptions).to.equal(undefined);
+  });
+
+  it('fetches only select options and leaves free-text values untouched', async () => {
+    installFetch((u) => {
+      if (u.includes('/integrations/translated/status')) {
+        return new Response(JSON.stringify({ connected: true }), { status: 200 });
+      }
+      if (u.endsWith('/v2/symbol/service-type-names')) {
+        return new Response(JSON.stringify([{ name: 'professional', human_enabled: true }]), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const el = createOptionsEl();
+    el._siteConfig.service = { name: 'Translated', envs: { prod: { instructions: 'Be formal.' } } };
+
+    await el.loadConnectorServiceOptions();
+
+    const envConfig = el._siteConfig.service.envs.prod;
+    expect(envConfig.serviceType).to.equal('professional');
+    expect(envConfig.instructions).to.equal('Be formal.');
+    expect(envConfig).to.not.have.property('references');
+    expect(el._options.service.instructions).to.equal('Be formal.');
+  });
+
+  it('matches a configured default service type regardless of case', async () => {
+    installFetch((u) => {
+      if (u.includes('/integrations/translated/status')) {
+        return new Response(JSON.stringify({ connected: true }), { status: 200 });
+      }
+      if (u.endsWith('/v2/symbol/service-type-names')) {
+        return new Response(JSON.stringify([
+          { name: 'economy', human_enabled: true },
+          { name: 'professional', human_enabled: true },
+        ]), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const el = createOptionsEl();
+    el._siteConfig.service = { name: 'Translated', envs: { prod: { serviceType: 'Professional' } } };
+
+    await el.loadConnectorServiceOptions();
+
+    expect(el._siteConfig.service.envs.prod.serviceType).to.equal('professional');
+    expect(el._options.service.serviceType).to.equal('professional');
+  });
+
+  it('stores a free-text service option edit in the project options', async () => {
+    const el = createOptionsEl();
+    el.updateOptions();
+    el.handleChangeServiceOption({ target: { dataset: { key: 'instructions' }, value: 'Be formal.' } });
+
+    expect(el._options.service.instructions).to.equal('Be formal.');
   });
 });
 
