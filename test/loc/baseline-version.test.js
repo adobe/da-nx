@@ -275,6 +275,62 @@ describe('baseline versions', () => {
     });
   });
 
+  describe('prepared sources', () => {
+    const expanded = (lang) => toPage(`<p>A ${lang}</p>`);
+    const sourcePosts = (admin) => admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`);
+
+    it('creates no version and records no version for placeholder-expanded sources', async () => {
+      const admin = createAdmin({ source: toPage('<p>A {{name}}</p>') });
+      admin.addVersion('v1', admin.source);
+      const copy = make(admin);
+      await Promise.all(['fr', 'de'].map((lang) => copy.overwriteCopy(
+        urlFor(lang, { sourceContent: expanded(lang) }),
+        'Proj',
+        { recordBaseline: true },
+      )));
+      expect(sourcePosts(admin)).to.have.length(0);
+      expect(admin.lists).to.equal(0);
+      ['fr', 'de'].forEach((lang) => {
+        expect(admin.saves[dest(lang)]).to.include('rolloutbase');
+        expect(admin.saves[dest(lang)]).to.not.include('rolloutbaseversion');
+      });
+    });
+
+    it('creates no version for an expanded source copied by smart overwrite', async () => {
+      const admin = createAdmin({ source: toPage('<p>A {{name}}</p>'), destinations: { [dest()]: toPage('<p>A local</p>') } });
+      const url = urlFor('fr', { sourceHtml: expanded('fr') });
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(url.status).to.equal('success');
+      expect(sourcePosts(admin)).to.have.length(0);
+      expect(admin.lists).to.equal(0);
+      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+    });
+
+    it('removes a previous version row when an expanded source is recorded', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>') });
+      const copy = make(admin);
+      await copy.overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
+      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+      await copy.overwriteCopy(urlFor('fr', { sourceContent: expanded('fr') }), 'Proj', { recordBaseline: true });
+      expect(admin.saves[dest()]).to.include('rolloutbase');
+      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+    });
+
+    it('still dedupes to one version when the supplied content equals the raw source', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>') });
+      const copy = make(admin);
+      await Promise.all(['fr', 'de', 'es'].map((lang) => copy.overwriteCopy(
+        urlFor(lang, { sourceContent: admin.source }),
+        'Proj',
+        { recordBaseline: true },
+      )));
+      expect(sourcePosts(admin)).to.have.length(1);
+      ['fr', 'de', 'es'].forEach((lang) => {
+        expect(rowOf(admin.saves[dest(lang)], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+      });
+    });
+  });
+
   describe('copies that record no baseline', () => {
     const noVersionCalls = (admin) => {
       expect(admin.lists).to.equal(0);

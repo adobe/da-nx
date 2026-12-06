@@ -129,6 +129,11 @@ export function createCopy({
     return text;
   };
 
+  const isRawSource = async (url, source) => {
+    if (!url.sourceContent && !url.sourceHtml) return true;
+    return (await readText(url.source)) === source;
+  };
+
   const setSaveStatus = (url, response) => {
     url.status = response.ok ? 'success' : 'error';
     if (!response.ok) url.error = `${url.destination}: Save failed (${response.status})`;
@@ -187,7 +192,8 @@ export function createCopy({
     }
     const tracksVersion = (smart || recordBaseline) && !!url.source
       && isHtmlPath(url.destination) && isPagePath(url.source)
-      && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source);
+      && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source)
+      && await isRawSource(url, source);
     const baselineVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
     const targetText = behavior === 'overwrite' ? null : await readText(url.destination);
     if (smart && targetText !== null && !targetText.trim()) {
@@ -367,7 +373,8 @@ export function createCopy({
       };
       let result = await engine.markInSync(markOptions);
       if (result.sync === 'marked') {
-        const tracksVersion = isPagePath(url.source) && !isSnapshotPath(url.source);
+        const tracksVersion = isPagePath(url.source) && !isSnapshotPath(url.source)
+          && await isRawSource(url, source);
         const baselineVersion = tracksVersion
           ? await versionStore.ensure(url.source, source)
           : null;

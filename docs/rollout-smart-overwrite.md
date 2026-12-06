@@ -68,7 +68,10 @@ before this existed have no row, so the base content appears from their second r
 The Loc app creates the source version only when the newest saved version of the source differs from the current
 source content (many pages already have a publish-time version, which is then reused). It never fails a rollout for
 this: when listing or saving the version fails, or the user has no write access to the source (403), the baseline is
-recorded without a version and the cards show labels only. This caller uses the legacy da-admin endpoints only; the
+recorded without a version and the cards show labels only. The same labels-only fallback applies to prepared sources:
+when a rollout supplies its own content (for example with placeholders expanded for the locale) and it differs from
+the raw source page, no source version is listed or created and no version row is stored, because the saved raw
+versions can never match what was merged. This caller uses the legacy da-admin endpoints only; the
 version I/O is isolated in `nx/public/loc/versions.js` so a Helix 6 implementation can replace it later (the new msm
 core implements the same protocol on both backends).
 
