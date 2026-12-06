@@ -54,6 +54,24 @@ Each page stores a baseline in its `da-metadata`: the upstream page as this page
 rolloutbase = <destination path>|<ordered upstream block hashes>
 ```
 
+```
+rolloutbaseversion = <id of a saved version of the source page>
+```
+
+The second row is optional. It holds an opaque id (on legacy da-admin the `{fileGuid}/{versionGuid}.html` tail of the
+version url) and is written in the same save as `rolloutbase`. At the next smart rollout the engine reads that
+version only when a conflict group has to show what the page was at the last rollout ("Last rollout" in the editor's
+review cards, as `<da-diff-base>`). The row lives and dies with `rolloutbase`: a new baseline replaces it (or removes
+it when no version could be saved), and removing `rolloutbase` removes it. It is not a content change. Pages recorded
+before this existed have no row, so the base content appears from their second rollout after it.
+
+The Loc app creates the source version only when the newest saved version of the source differs from the current
+source content (many pages already have a publish-time version, which is then reused). It never fails a rollout for
+this: when listing or saving the version fails, or the user has no write access to the source (403), the baseline is
+recorded without a version and the cards show labels only. This caller uses the legacy da-admin endpoints only; the
+version I/O is isolated in `nx/public/loc/versions.js` so a Helix 6 implementation can replace it later (the new msm
+core implements the same protocol on both backends).
+
 On opted-in sites the baseline is recorded by:
 - every smart rollout ("Smart Overwrite (keep local edits)");
 - plain **merge** and **overwrite** rollouts from the Loc app (including the legacy project rollout view) or the
@@ -321,5 +339,6 @@ upstream edits made after that moment and keep every existing local difference.
 - **Run it right after the import, before anyone edits the upstream pages.** Upstream edits made before setting it are
   treated as already handled and never roll out. For chains (global → region → locale), set the sync point on every
   level before editing any of them.
-- Undo: delete the `rolloutbase` row; the next smart rollout is a merge review again. (The "Sync point set"
+- A version of the source is saved or reused for it, as for a rollout, and its id is stored in `rolloutbaseversion`.
+- Undo: delete the `rolloutbase` row (and `rolloutbaseversion`); the next smart rollout is a merge review again. (The "Sync point set"
   version already contains the baseline, so restoring it does not undo it.)

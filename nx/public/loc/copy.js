@@ -1,3 +1,5 @@
+import { createVersionStore } from './versions.js';
+
 const DEFAULT_TIMEOUT = 20000;
 const VERSION_SAVE_EXTS = new Set(['json', 'html']);
 const MARKED_VERSION_LABEL = 'Sync point set';
@@ -80,6 +82,14 @@ export function createCopy({
     throw new TypeError('Copy requires authenticated fetch, loadConfig, and daOrigin');
   }
   const versionSaving = new Map();
+  const versionStore = createVersionStore({
+    fetch,
+    daOrigin,
+    warn: (message) => {
+      // eslint-disable-next-line no-console
+      console.warn(message);
+    },
+  });
 
   const fail = (url, error) => {
     url.status = 'error';
@@ -162,7 +172,7 @@ export function createCopy({
   const applyCopy = async (url, {
     behavior, recordBaseline, labels, config: knownConfig,
   }) => {
-    const { engine } = await loadEngine();
+    const { engine, isSnapshotPath } = await loadEngine();
     const [, , site] = url.destination.split('/');
     const smart = behavior === 'smart-overwrite';
     const sourceFirst = smart ? await readSource(url) : undefined;
@@ -175,6 +185,18 @@ export function createCopy({
     const needsConfig = recordBaseline || !!target;
     const config = knownConfig
       ?? (needsConfig ? (await getConfig(url.destination)).config : {});
+    const tracksVersion = (smart || recordBaseline) && !!url.source
+      && isHtmlPath(url.destination) && isPagePath(url.source)
+      && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source);
+    const baselineVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
+    const versionOptions = (page) => {
+      if (!tracksVersion) return {};
+      const previous = page ? engine.readBaselineVersion(page, url.destination) : null;
+      return {
+        ...(baselineVersion ? { baselineVersion } : {}),
+        ...(previous ? { loadBaselineHtml: () => versionStore.read(url.source, previous) } : {}),
+      };
+    };
     const run = (page) => engine.applyCopy({
       source,
       target: page,
@@ -186,6 +208,7 @@ export function createCopy({
       recordBaseline,
       labels: { local: labels?.labelLocal, upstream: labels?.labelUpstream },
       normalizeImages: url.normalizeImages,
+      ...versionOptions(page),
     });
     const result = await run(target);
     if (!target || !result.html || result.report.contentChanged) return result;
@@ -327,9 +350,14 @@ export function createCopy({
       if (!target) return setSync(url, 'missing');
       const source = await readSource(url);
       const latest = await readText(url.destination);
-      const result = await engine.markInSync({
+      const markOptions = {
         source, target: latest, path: url.destination, site, config, dryRun,
-      });
+      };
+      let result = await engine.markInSync(markOptions);
+      if (result.sync === 'marked' && isPagePath(url.source) && !isSnapshotPath(url.source)) {
+        const baselineVersion = await versionStore.ensure(url.source, source);
+        if (baselineVersion) result = await engine.markInSync({ ...markOptions, baselineVersion });
+      }
       if (result.sync !== 'marked') {
         return setSync(url, result.sync, result.sync === 'to-mark' ? { differences: result.differences } : {});
       }
