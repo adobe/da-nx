@@ -1,6 +1,7 @@
 import { createVersionStore } from './versions.js';
 
 const DEFAULT_TIMEOUT = 20000;
+const MAX_RERUNS = 2;
 const VERSION_SAVE_EXTS = new Set(['json', 'html']);
 const MARKED_VERSION_LABEL = 'Sync point set';
 const NOT_ENABLED = 'Smart overwrite is not enabled for this site';
@@ -208,12 +209,21 @@ export function createCopy({
         config = {};
       }
     }
+    const loads = new Map();
+    let loaded = false;
+    const loadPrevious = (previous) => {
+      if (!loads.has(previous)) {
+        loaded = true;
+        loads.set(previous, versionStore.read(url.source, previous));
+      }
+      return loads.get(previous);
+    };
     const versionOptions = (page) => {
       if (!tracksVersion) return {};
       const previous = page ? engine.readBaselineVersion(page, url.destination) : null;
       return {
         ...(baselineVersion ? { baselineVersion } : {}),
-        ...(previous ? { loadBaselineHtml: () => versionStore.read(url.source, previous) } : {}),
+        ...(previous ? { loadBaselineHtml: () => loadPrevious(previous) } : {}),
       };
     };
     const run = (page) => engine.applyCopy({
@@ -229,11 +239,22 @@ export function createCopy({
       normalizeImages: url.normalizeImages,
       ...versionOptions(page),
     });
-    const result = await run(target);
-    if (!target || !result.html || result.report.contentChanged) return result;
-    const latest = await readText(url.destination);
-    if (!latest?.trim()) throw new Error('Unexpected destination content');
-    return latest === targetText ? result : run(latest);
+    let current = target;
+    let result = await run(current);
+    for (let reruns = 0; current && result.html; reruns += 1) {
+      if (!reruns && !loaded && result.report.contentChanged) return result;
+      const latest = await readText(url.destination);
+      if (!latest?.trim()) throw new Error('Unexpected destination content');
+      if (latest === current) return result;
+      if (reruns >= MAX_RERUNS) {
+        throw new Error(`${url.destination} changed during the copy. Try again.`);
+      }
+      current = latest;
+      loaded = false;
+      // eslint-disable-next-line no-await-in-loop
+      result = await run(current);
+    }
+    return result;
   };
 
   const persist = async (url, title, { report }, response, expired) => {

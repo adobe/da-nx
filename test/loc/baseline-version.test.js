@@ -275,6 +275,117 @@ describe('baseline versions', () => {
     });
   });
 
+  describe('destination edits during the previous version read', () => {
+    const onVersionRead = (admin, v1, action) => {
+      const original = admin.fetch;
+      let reads = 0;
+      admin.fetch = async (href, opts) => {
+        if (href.includes(`/versionsource/org/site/file-guid/${v1}.html`)) {
+          reads += 1;
+          if (reads === 2) action();
+        }
+        return original(href, opts);
+      };
+    };
+    const destReads = (admin) => {
+      const original = admin.fetch;
+      const reads = { count: 0 };
+      admin.fetch = async (href, opts = {}) => {
+        if (href.endsWith(`/source${dest()}`) && !opts.method) reads.count += 1;
+        return original(href, opts);
+      };
+      return reads;
+    };
+    const conflicted = async (admin) => {
+      await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
+      admin.destinations[dest()] = admin.saves[dest()].replace('<p>B</p>', '<p>B local</p>');
+      admin.source = toPage('<p>A</p><p>B global</p>');
+      return urlFor('fr', { sourceContent: admin.source });
+    };
+
+    it('keeps an edit to another block made while the previous version is read', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      const url = await conflicted(admin);
+      onVersionRead(admin, 'v1', () => {
+        admin.destinations[dest()] = admin.destinations[dest()].replace('<p>A</p>', '<p>A edited</p>');
+      });
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(url.status).to.equal('success');
+      expect(admin.saves[dest()]).to.include('A edited');
+      expect(admin.saves[dest()]).to.match(/<da-diff-base[^>]*><p>B<\/p><\/da-diff-base>/);
+    });
+
+    it('does not recreate a destination deleted or emptied during the previous version read', async () => {
+      const results = [];
+      for (const gone of [undefined, '']) {
+        const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+        const url = await conflicted(admin);
+        const saves = Object.keys(admin.saves).length;
+        const before = admin.saves[dest()];
+        onVersionRead(admin, 'v1', () => {
+          if (gone === undefined) delete admin.destinations[dest()];
+          else admin.destinations[dest()] = gone;
+        });
+        await make(admin).smartOverwriteCopy(url, 'Proj');
+        const kept = admin.saves[dest()] === before;
+        results.push([url.status, kept, Object.keys(admin.saves).length === saves]);
+      }
+      expect(results).to.deep.equal([['error', true, true], ['error', true, true]]);
+    });
+
+    it('fails cleanly when the destination keeps changing', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      const url = await conflicted(admin);
+      const before = admin.saves[dest()];
+      const original = admin.fetch;
+      let n = 0;
+      admin.fetch = async (href, opts = {}) => {
+        const res = await original(href, opts);
+        if (href.endsWith(`/source${dest()}`) && !opts.method) {
+          n += 1;
+          admin.destinations[dest()] += `<!-- ${n} -->`;
+        }
+        return res;
+      };
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(url.status).to.equal('error');
+      expect(url.error).to.include(dest());
+      expect(url.error).to.include('changed during the copy');
+      expect(admin.saves[dest()]).to.equal(before);
+    });
+
+    it('reads the destination only once more when no previous version is read', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
+      admin.destinations[dest()] = admin.saves[dest()];
+      admin.source = toPage('<p>A</p><p>B global</p>');
+      const reads = destReads(admin);
+      const url = urlFor('fr', { sourceContent: admin.source });
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(url.status).to.equal('success');
+      expect(admin.saves[dest()]).to.include('B global');
+      expect(reads.count).to.equal(1);
+    });
+
+    it('reads the previous version once when the engine is rerun', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      const url = await conflicted(admin);
+      const v1Reads = () => admin.versionReads.filter((p) => p.endsWith('/v1.html')).length;
+      const start = v1Reads();
+      const control = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      const controlUrl = await conflicted(control);
+      const controlStart = control.versionReads.filter((p) => p.endsWith('/v1.html')).length;
+      await make(control).smartOverwriteCopy(controlUrl, 'Proj');
+      const expected = control.versionReads.filter((p) => p.endsWith('/v1.html')).length - controlStart;
+      onVersionRead(admin, 'v1', () => {
+        admin.destinations[dest()] = admin.destinations[dest()].replace('<p>A</p>', '<p>A edited</p>');
+      });
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(admin.saves[dest()]).to.include('A edited');
+      expect(v1Reads() - start).to.equal(expected);
+    });
+  });
+
   describe('prepared sources', () => {
     const expanded = (lang) => toPage(`<p>A ${lang}</p>`);
     const sourcePosts = (admin) => admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`);
