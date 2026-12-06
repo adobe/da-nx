@@ -175,20 +175,33 @@ export function createCopy({
     const { engine, isSnapshotPath } = await loadEngine();
     const [, , site] = url.destination.split('/');
     const smart = behavior === 'smart-overwrite';
-    const sourceFirst = smart ? await readSource(url) : undefined;
+    const source = await readSource(url);
+    let config = knownConfig;
+    let configError;
+    if (!config && behavior !== 'overwrite') {
+      try {
+        config = (await getConfig(url.destination)).config;
+      } catch (error) {
+        configError = error;
+      }
+    }
+    const tracksVersion = (smart || recordBaseline) && !!url.source
+      && isHtmlPath(url.destination) && isPagePath(url.source)
+      && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source);
+    const baselineVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
     const targetText = behavior === 'overwrite' ? null : await readText(url.destination);
     if (smart && targetText !== null && !targetText.trim()) {
       throw new Error('Unexpected destination content');
     }
     const target = targetText || null;
-    const source = sourceFirst ?? await readSource(url);
-    const needsConfig = recordBaseline || !!target;
-    const config = knownConfig
-      ?? (needsConfig ? (await getConfig(url.destination)).config : {});
-    const tracksVersion = (smart || recordBaseline) && !!url.source
-      && isHtmlPath(url.destination) && isPagePath(url.source)
-      && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source);
-    const baselineVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
+    if (!config) {
+      if (recordBaseline || target) {
+        if (configError) throw configError;
+        config = (await getConfig(url.destination)).config;
+      } else {
+        config = {};
+      }
+    }
     const versionOptions = (page) => {
       if (!tracksVersion) return {};
       const previous = page ? engine.readBaselineVersion(page, url.destination) : null;
@@ -349,14 +362,21 @@ export function createCopy({
       const target = await readText(url.destination);
       if (!target) return setSync(url, 'missing');
       const source = await readSource(url);
-      const latest = await readText(url.destination);
       const markOptions = {
-        source, target: latest, path: url.destination, site, config, dryRun,
+        source, target, path: url.destination, site, config, dryRun,
       };
       let result = await engine.markInSync(markOptions);
-      if (result.sync === 'marked' && isPagePath(url.source) && !isSnapshotPath(url.source)) {
-        const baselineVersion = await versionStore.ensure(url.source, source);
-        if (baselineVersion) result = await engine.markInSync({ ...markOptions, baselineVersion });
+      if (result.sync === 'marked') {
+        const tracksVersion = isPagePath(url.source) && !isSnapshotPath(url.source);
+        const baselineVersion = tracksVersion
+          ? await versionStore.ensure(url.source, source)
+          : null;
+        const latest = await readText(url.destination);
+        result = await engine.markInSync({
+          ...markOptions,
+          target: latest,
+          ...(baselineVersion ? { baselineVersion } : {}),
+        });
       }
       if (result.sync !== 'marked') {
         return setSync(url, result.sync, result.sync === 'to-mark' ? { differences: result.differences } : {});

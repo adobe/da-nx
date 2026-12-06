@@ -230,6 +230,51 @@ describe('baseline versions', () => {
     });
   });
 
+  describe('destination edits during version resolution', () => {
+    const editDuringList = (admin, path, html) => {
+      const original = admin.fetch;
+      let edited = false;
+      admin.fetch = async (href, opts) => {
+        if (!edited && href.includes('/versionlist')) {
+          edited = true;
+          admin.destinations[path] = html;
+        }
+        return original(href, opts);
+      };
+    };
+
+    it('keeps an edit made while set sync point resolves the version', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') } });
+      admin.addVersion('v1', 'stale');
+      editDuringList(admin, dest(), toPage('<p>A local edited</p>'));
+      const url = urlFor();
+      await make(admin).markInSync(url);
+      expect(url.sync).to.equal('marked');
+      expect(admin.saves[dest()]).to.include('A local edited');
+      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v2.html');
+    });
+
+    it('keeps an edit made while set sync point finds no usable version', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') }, listStatus: 500 });
+      editDuringList(admin, dest(), toPage('<p>A local edited</p>'));
+      await make(admin).markInSync(urlFor());
+      expect(admin.saves[dest()]).to.include('A local edited');
+      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+    });
+
+    it('keeps an edit made while a smart rollout resolves the version', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p><p>B</p>') });
+      await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
+      admin.source = toPage('<p>A</p><p>B global</p>');
+      editDuringList(admin, dest(), admin.saves[dest()].replace('<p>A</p>', '<p>A edited</p>'));
+      const url = urlFor('fr', { sourceContent: admin.source });
+      await make(admin).smartOverwriteCopy(url, 'Proj');
+      expect(url.status).to.equal('success');
+      expect(admin.saves[dest()]).to.include('A edited');
+      expect(admin.saves[dest()]).to.include('B global');
+    });
+  });
+
   describe('copies that record no baseline', () => {
     const noVersionCalls = (admin) => {
       expect(admin.lists).to.equal(0);

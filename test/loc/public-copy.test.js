@@ -36,8 +36,8 @@ describe('Shared loc copy', () => {
     expect(url.status).to.equal('success');
     expect(loadConfig.calledOnceWithExactly({ org: 'target-org', site: 'target-site' })).to.equal(true);
     expect(fetch.args.map(([href]) => href)).to.deep.equal([
-      `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/source${SOURCE}`,
+      `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/versionsource${DESTINATION}`,
     ]);
@@ -80,8 +80,8 @@ describe('Shared loc copy', () => {
   });
 
   it('overwrites a missing destination and removes old diff annotations', async () => {
-    fetch.onFirstCall().resolves(new Response('', { status: 404 }));
-    fetch.onSecondCall().resolves(new Response(html('<span da-diff-added>Keep</span><da-diff-deleted>Remove</da-diff-deleted>')));
+    fetch.onFirstCall().resolves(new Response(html('<span da-diff-added>Keep</span><da-diff-deleted>Remove</da-diff-deleted>')));
+    fetch.onSecondCall().resolves(new Response('', { status: 404 }));
     const result = await copy.mergeCopy({ source: SOURCE, destination: DESTINATION }, 'Merge', NO_BASELINE);
     expect(result.ok).to.equal(true);
     const saved = await fetch.args[2][1].body.get('data').text();
@@ -345,10 +345,10 @@ describe('Public localization core', () => {
     });
     expect(result).to.deep.equal({ ok: true, status: 200 });
     expect(fetch.args.map(([href]) => href)).to.deep.equal([
-      `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/source${SOURCE}`,
       `${ORIGIN}/source/target-org/target-site/.da/translate.json`,
       `${ORIGIN}/source/target-org/.da/translate.json`,
+      `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/source${DESTINATION}`,
       `${ORIGIN}/versionsource${DESTINATION}`,
     ]);
@@ -442,7 +442,7 @@ describe('Public localization core', () => {
       expect(result).to.deep.equal({
         ok: false, status: 500, error: 'Outside permitted scope', code: 'denied',
       });
-      expect(fetch.calledOnceWithExactly(`${ORIGIN}/source${DESTINATION}`)).to.equal(true);
+      expect(fetch.calledOnceWithExactly(`${ORIGIN}/source${SOURCE}`)).to.equal(true);
       expect(ambientFetch.called).to.equal(false);
     } finally {
       ambientFetch.restore();
