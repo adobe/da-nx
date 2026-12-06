@@ -12,7 +12,7 @@ const rowOf = (html, key) => html.match(new RegExp(`<div>${key}</div><div>([^<]*
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
 function createAdmin({
-  source, destinations = {}, versions = [], postStatus = 201, listStatus = 200,
+  source, destinations = {}, versions = [], postStatus = 201, listStatus = 200, rawFail,
 }) {
   const state = {
     source,
@@ -57,6 +57,10 @@ function createAdmin({
       return new Response('', { status: postStatus });
     }
     if (path === '/source/org/site/.da/translate.json') return json(CONFIG);
+    if (path === `/source${SOURCE}` && rawFail !== undefined) {
+      if (rawFail === 'reject') throw new TypeError('network');
+      return new Response('', { status: rawFail });
+    }
     if (path === `/source${SOURCE}`) return new Response(state.source);
     if (opts.method === 'POST' && path.startsWith('/source/')) {
       const dest = path.slice('/source'.length);
@@ -425,6 +429,71 @@ describe('baseline versions', () => {
       await copy.overwriteCopy(urlFor('fr', { sourceContent: expanded('fr') }), 'Proj', { recordBaseline: true });
       expect(admin.saves[dest()]).to.include('rolloutbase');
       expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+    });
+
+    [503, 403, 'reject'].forEach((rawFail) => {
+      describe(`failing verification read (${rawFail})`, () => {
+        const noVersionCalls = (admin) => {
+          expect(admin.lists).to.equal(0);
+          expect(admin.versionReads).to.have.length(0);
+          expect(sourcePosts(admin)).to.have.length(0);
+        };
+
+        it('still saves an overwrite copy without version tracking', async () => {
+          const admin = createAdmin({
+            source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') }, rawFail,
+          });
+          const url = urlFor('fr', { sourceContent: expanded('fr') });
+          const result = await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
+          expect(result.ok).to.equal(true);
+          expect(url.status).to.equal('success');
+          expect(admin.saves[dest()]).to.include('A fr');
+          expect(admin.saves[dest()]).to.include('rolloutbase');
+          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          noVersionCalls(admin);
+        });
+
+        it('still saves a smart overwrite copy without version tracking', async () => {
+          const admin = createAdmin({
+            source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') }, rawFail,
+          });
+          const url = urlFor('fr', { sourceHtml: expanded('fr') });
+          await make(admin).smartOverwriteCopy(url, 'Proj');
+          expect(url.status).to.equal('success');
+          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          noVersionCalls(admin);
+        });
+
+        it('removes a previous version row when the verification read fails', async () => {
+          const prior = `${toPage('<p>A fr</p>', '<div class="rolloutbase"><div><div>rolloutbaseversion</div><div>file-guid/v1.html</div></div></div>')}`;
+          const admin = createAdmin({ source: toPage('<p>A</p>'), destinations: { [dest()]: prior }, rawFail });
+          const url = urlFor('fr', { sourceContent: expanded('fr') });
+          await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
+          expect(url.status).to.equal('success');
+          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+        });
+
+        it('still sets the sync point without version tracking', async () => {
+          const admin = createAdmin({
+            source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') }, rawFail,
+          });
+          const url = urlFor('fr', { sourceContent: toPage('<p>A local</p>') });
+          await make(admin).markInSync(url);
+          expect(url.status).to.equal('success');
+          expect(url.sync).to.equal('marked');
+          expect(admin.saves[dest()]).to.include('rolloutbase');
+          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          noVersionCalls(admin);
+        });
+      });
+    });
+
+    it('keeps a source read failure fatal when no content is supplied', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>'), rawFail: 503 });
+      const url = urlFor();
+      const result = await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
+      expect(result.ok).to.equal(false);
+      expect(admin.saves[dest()]).to.equal(undefined);
     });
 
     it('still dedupes to one version when the supplied content equals the raw source', async () => {

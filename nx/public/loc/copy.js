@@ -130,9 +130,20 @@ export function createCopy({
     return text;
   };
 
+  const unverifiedSources = new Set();
+
   const isRawSource = async (url, source) => {
     if (!url.sourceContent && !url.sourceHtml) return true;
-    return (await readText(url.source)) === source;
+    try {
+      return (await readText(url.source)) === source;
+    } catch (error) {
+      if (!unverifiedSources.has(url.source)) {
+        unverifiedSources.add(url.source);
+        // eslint-disable-next-line no-console
+        console.warn(`${url.source}: source version not tracked (${error.message})`);
+      }
+      return false;
+    }
   };
 
   const setSaveStatus = (url, response) => {
