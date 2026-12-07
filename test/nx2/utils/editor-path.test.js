@@ -91,6 +91,22 @@ describe('getEditorName', () => {
     expect(await getEditorName({ org, site, path: 'forms/doc' })).to.equal(undefined);
   });
 
+  it('reads only the site config on Helix 6', async () => {
+    installFetch();
+    window.fetch = async (url) => {
+      const u = url.toString();
+      if (u.includes(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (u.includes(`/${org}/sites/${site}/config/editor/da.json`)) {
+        return new Response(JSON.stringify({ data: [rule(`/${org}/${site}/forms=/form#`)] }), { status: 200 });
+      }
+      return new Response(sheet([rule(`/${org}/${site}/apps=/form#`)]), { status: 200 });
+    };
+    expect(await getEditorName({ org, site, path: 'forms/doc' })).to.equal(EDITOR.FORM);
+    expect(await getEditorName({ org, site, path: 'apps/doc' })).to.equal(undefined);
+  });
+
   it('returns undefined when the configs fail to load', async () => {
     serveConfigs({ status: 404 });
     expect(await getEditorName({ org, site, path: 'forms/doc' })).to.equal(undefined);

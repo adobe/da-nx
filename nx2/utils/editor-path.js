@@ -1,3 +1,4 @@
+import { isHlx6 } from './api.js';
 import { fetchDaConfigs, getFirstSheet } from './daConfig.js';
 
 /** The DA editors that an `editor.path` rule can name. The name is the path of the editor URL. */
@@ -44,15 +45,19 @@ export function toEditorName(editor) {
 }
 
 /**
- * Returns the `EDITOR` value that the `editor.path` rules of the org or site assign to a path.
+ * Returns the `EDITOR` value that the `editor.path` rules assign to a path. Helix 6 sites
+ * keep org settings in the site's default profile, so only the site config is read there.
+ * Other sites read the org and site configs.
  * @param {{ org: string, site: string, path: string }} params `path` is relative to the site.
  * @returns {Promise<string|undefined>} `undefined` when no rule matches a known editor.
  */
 export async function getEditorName({ org, site, path }) {
   try {
-    const configs = await Promise.all(fetchDaConfigs({ org, site }));
+    const hlx6 = await isHlx6(org, site);
+    const [orgConfig, siteConfig] = fetchDaConfigs({ org, site });
     // Site rules come first, so they win over org rules with the same prefix.
-    const editorConfs = configs.filter(Boolean).reverse()
+    const configs = await Promise.all(hlx6 ? [siteConfig] : [siteConfig, orgConfig]);
+    const editorConfs = configs.filter(Boolean)
       .flatMap((json) => getFirstSheet(json) || [])
       .filter(({ key, value }) => key === 'editor.path' && value)
       .map(({ value }) => value);
