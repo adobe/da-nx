@@ -447,6 +447,38 @@ describe('lilt connector', () => {
       expect(messages.some((m) => m?.text?.includes('Memory is not ready.'))).to.equal(true);
     });
 
+    it('keeps and saves the ids of languages that started when another language\'s request throws', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/memories')) {
+          return new Response(JSON.stringify([...memories, { id: 12, srclang: 'en', trglang: 'de' }]), { status: 200 });
+        }
+        if (u.includes('/v2/translate/file') && u.includes('memoryId=12')) {
+          throw new TypeError('Failed to fetch');
+        }
+        return defaultHandler(u, opts);
+      });
+      const service = baseService();
+      const options = { service };
+      const langs = [{ code: 'fr-FR', name: 'French' }, { code: 'de-DE', name: 'German' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const messages = [];
+      let saved;
+      const actions = {
+        sendMessage: (m) => messages.push(m),
+        saveState: async (state) => { saved = state; },
+      };
+
+      await sendAllLanguages({
+        title: 'P', service, options, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('created');
+      expect(langs[1].translation).to.equal(undefined);
+      expect(JSON.parse(options.service.translationIds.value)).to.deep.equal({ 'fr-FR': { '/page': 101 } });
+      expect(saved.options).to.equal(options);
+      expect(messages.some((m) => m?.type === 'error' && m.text.includes('Failed to fetch'))).to.equal(true);
+    });
+
     it('does not call Lilt when there is no IMS session', async () => {
       setMockIms({ anonymous: true });
       const service = baseService();

@@ -221,7 +221,9 @@ async function requestInIdChunks({
   if (method) opts.method = method;
   for (const group of chunk(ids, MAX_IDS_PER_REQUEST)) {
     // eslint-disable-next-line no-await-in-loop
-    const resp = await fetchWithRetry(buildUrl(group.join(',')), opts, retryConfig(service, opts));
+    const resp = await fetchWithRetry(buildUrl(group.join(',')), opts, retryConfig(service, opts))
+      .catch((e) => e);
+    if (resp instanceof Error) return { infos, error: resp.message || 'network error' };
     // eslint-disable-next-line no-await-in-loop
     const json = await resp.json().catch(() => null);
     if (!resp.ok) return { infos, error: extractErrorMessage(json) };
@@ -358,7 +360,7 @@ async function sendAiTranslation({
       ids: fileIds,
       method: 'POST',
       buildUrl: (ids) => `${resolveOrigin(service)}/v2/translate/file?fileId=${ids}&memoryId=${memoryId}${configParam}`,
-    });
+    }).catch((e) => ({ infos: [], error: e.message }));
     if (error) errors.push(`Lilt translation request failed for ${lang.name}: ${error}`);
     if (error && !infos.length) return;
 
