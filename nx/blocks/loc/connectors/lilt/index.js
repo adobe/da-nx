@@ -316,10 +316,12 @@ function getJobIdsByLang(service) {
 }
 
 /**
- * Starts AI Translation for every requested language: resolves each language's memory,
- * then kicks off one `/v2/translate/file` call per language covering every uploaded file.
- * Persists the resulting per-language, per-url translation ids so {@link getStatusAll} and
- * {@link saveItems} can poll/download them later.
+ * Starts AI Translation for every requested language: kicks off one `/v2/translate/file`
+ * call per language covering every uploaded file. Persists the resulting per-language,
+ * per-url translation ids so {@link getStatusAll} and {@link saveItems} can poll/download
+ * them later. If every language fails, langs keep no `.translation` so the project stays
+ * resendable. If only some fail, the failed ones are marked `error` with
+ * `submissionFailed`, since the view can't resend part of a project.
  * @param {Object} conf
  * @param {Object} conf.service - The flattened per-environment service config.
  * @param {Object} conf.options - The full options sheet; `options.service` is mutated so
@@ -327,34 +329,24 @@ function getJobIdsByLang(service) {
  * @param {Object[]} conf.langs - The target languages, mutated in place (`.translation`).
  * @param {Object[]} conf.urls - The urls being translated.
  * @param {Object} conf.fileIdsByPath - `daBasePath` -> uploaded Lilt file id.
- * @param {Object[]} conf.memories - The account's memories.
- * @param {string} conf.srcLang - The lowercase 2-letter source language.
- * @param {string} [conf.srcLocale] - The uppercase source locale, if any.
+ * @param {Object} conf.memoryIdsByLang - Language code -> memory id, for every language.
  * @param {Function} conf.sendMessage - Reports a single rolled-up error, sourced from
  *  the first language that failed, if any language fails.
  * @returns {Promise<boolean>} True if an error was reported, so the caller should not
  *  clear it with a follow-up {@link sendMessage} call.
  */
 async function sendAiTranslation({
-  service, options, langs, urls, fileIdsByPath, memories, srcLang, srcLocale, sendMessage,
+  service, options, langs, urls, fileIdsByPath, memoryIdsByLang, sendMessage,
 }) {
   const fileIds = Object.values(fileIdsByPath);
   const configId = getConfigId(service);
   const configParam = configId ? `&configId=${configId}` : '';
   const translationIdsByLang = {};
   const errors = [];
+  const failedLangs = [];
 
   await Promise.all(langs.map(async (lang) => {
-    // On failure, leave `.translation` untouched so the project stays retryable.
-    const { lang: trgLang, locale: trgLocale } = splitLocale(lang.code);
-    const memoryId = findMemoryId(memories, {
-      srcLang, srcLocale, trgLang, trgLocale,
-    });
-    if (!memoryId) {
-      errors.push(`No Lilt memory found for ${srcLang} -> ${lang.code}.`);
-      return;
-    }
-
+    const memoryId = memoryIdsByLang[lang.code];
     const { infos, error } = await requestInIdChunks({
       service,
       ids: fileIds,
@@ -362,7 +354,10 @@ async function sendAiTranslation({
       buildUrl: (ids) => `${resolveOrigin(service)}/v2/translate/file?fileId=${ids}&memoryId=${memoryId}${configParam}`,
     }).catch((e) => ({ infos: [], error: e.message }));
     if (error) errors.push(`Lilt translation request failed for ${lang.name}: ${error}`);
-    if (error && !infos.length) return;
+    if (error && !infos.length) {
+      failedLangs.push(lang);
+      return;
+    }
 
     const translationIdsByPath = {};
     urls.forEach((url) => {
@@ -372,6 +367,7 @@ async function sendAiTranslation({
     });
     if (!Object.keys(translationIdsByPath).length) {
       errors.push(`Lilt returned no translation ids for ${lang.name}.`);
+      failedLangs.push(lang);
       return;
     }
     translationIdsByLang[lang.code] = translationIdsByPath;
@@ -385,6 +381,15 @@ async function sendAiTranslation({
       errors.push(`Lilt started only ${lang.translation.sent} of ${urls.length} files for ${lang.name}.`);
     }
   }));
+
+  const anyStarted = Object.keys(translationIdsByLang).length > 0;
+  if (anyStarted && failedLangs.length) {
+    failedLangs.forEach((lang) => {
+      lang.translation = { ...lang.translation, sent: 0, status: 'error', submissionFailed: true };
+    });
+    const names = failedLangs.map((lang) => lang.name).join(', ');
+    errors[0] = `${errors[0]} Resubmit ${names} in a new project.`;
+  }
 
   if (errors.length) sendMessage({ text: errors[0], type: 'error' });
 
@@ -479,9 +484,9 @@ async function saveAiItems({
 }
 
 /**
- * Starts Verified Translation: creates one Lilt job covering every matched language, then
+ * Starts Verified Translation: creates one Lilt job covering every language, then
  * persists the job id for {@link getStatusAll}/{@link saveItems}. On job-creation failure,
- * matched langs keep no `.translation` so the project stays resendable.
+ * langs keep no `.translation` so the project stays resendable.
  * @param {Object} conf
  * @param {string} conf.title - The project title, used as the Lilt job name.
  * @param {Object} conf.service - The flattened per-environment service config.
@@ -490,43 +495,25 @@ async function saveAiItems({
  * @param {Object[]} conf.langs - The target languages, mutated in place (`.translation`).
  * @param {Object[]} conf.urls - The urls being translated.
  * @param {Object} conf.fileIdsByPath - `daBasePath` -> uploaded Lilt file id.
- * @param {Object[]} conf.memories - The account's memories.
+ * @param {Object} conf.memoryIdsByLang - Language code -> memory id, for every language.
  * @param {string} conf.srcLang - The lowercase 2-letter source language.
  * @param {string} [conf.srcLocale] - The uppercase source locale, if any.
- * @param {Function} conf.sendMessage - Reports a single rolled-up error, sourced from
- *  the first language that failed to match a memory, if any language fails.
+ * @param {Function} conf.sendMessage - Reports an error if the job can't be created.
  * @returns {Promise<boolean>} True if an error was reported, so the caller should not
  *  clear it with a follow-up {@link sendMessage} call.
  */
 async function sendVerifiedTranslation({
-  title, service, options, langs, urls, fileIdsByPath, memories, srcLang, srcLocale, sendMessage,
+  title, service, options, langs, urls, fileIdsByPath, memoryIdsByLang, srcLang, srcLocale,
+  sendMessage,
 }) {
   const fileIds = Object.values(fileIdsByPath);
   const configId = getConfigId(service);
-  const languagePairs = [];
-  const matchedLangs = [];
-  const errors = [];
-
-  langs.forEach((lang) => {
+  const languagePairs = langs.map((lang) => {
     const { lang: trgLang, locale: trgLocale } = splitLocale(lang.code);
-    const memoryId = findMemoryId(memories, {
-      srcLang, srcLocale, trgLang, trgLocale,
-    });
-    if (!memoryId) {
-      // Leave `.translation` untouched so the project stays retryable.
-      errors.push(`No Lilt memory found for ${srcLang} -> ${lang.code}.`);
-      return;
-    }
-    languagePairs.push({
-      trgLang, trgLocale, memoryId, configId,
-    });
-    matchedLangs.push(lang);
+    return {
+      trgLang, trgLocale, memoryId: memoryIdsByLang[lang.code], configId,
+    };
   });
-
-  if (!languagePairs.length) {
-    sendMessage({ text: 'No Lilt memories matched the requested languages.', type: 'error' });
-    return true;
-  }
 
   const dueDateDays = Number(service.dueDateDays) || DEFAULT_DUE_DATE_DAYS;
   const body = {
@@ -549,17 +536,16 @@ async function sendVerifiedTranslation({
   }
 
   const jobIdsByLang = { ...getJobIdsByLang(options.service) };
-  matchedLangs.forEach((lang) => { jobIdsByLang[lang.code] = String(job.id); });
+  langs.forEach((lang) => { jobIdsByLang[lang.code] = String(job.id); });
   options.service.jobIds = { value: JSON.stringify(jobIdsByLang) };
 
-  matchedLangs.forEach((lang) => {
+  langs.forEach((lang) => {
     lang.translation ??= {};
     lang.translation.sent = urls.length;
     lang.translation.status = 'created';
   });
 
-  if (errors.length) sendMessage({ text: errors[0], type: 'error' });
-  return errors.length > 0;
+  return false;
 }
 
 /**
@@ -844,6 +830,24 @@ export async function sendAllLanguages({
     options?.['source.language']?.code || service.sourceLanguage || 'en-US',
   );
 
+  const { memories, error: memoriesError } = await fetchMemories(service);
+  if (memoriesError) {
+    sendMessage({ text: `Fetching Lilt memories failed: ${memoriesError}`, type: 'error' });
+    return;
+  }
+  // Check every language first: the view can't resend part of a project.
+  const memoryIdsByLang = Object.fromEntries(langs.map((lang) => {
+    const { lang: trgLang, locale: trgLocale } = splitLocale(lang.code);
+    return [lang.code, findMemoryId(memories, {
+      srcLang, srcLocale, trgLang, trgLocale,
+    })];
+  }));
+  const unmatched = langs.filter((lang) => !memoryIdsByLang[lang.code]).map((lang) => lang.code);
+  if (unmatched.length) {
+    sendMessage({ text: `No Lilt memory found for ${srcLang} -> ${unmatched.join(', ')}.`, type: 'error' });
+    return;
+  }
+
   sendMessage({ text: `Uploading ${urls.length} items to Lilt.` });
   const fileIdsByPath = await uploadAllFiles(service, urls, sendMessage);
   if (Object.keys(fileIdsByPath).length !== urls.length) {
@@ -851,12 +855,6 @@ export async function sendAllLanguages({
     return;
   }
   options.service.fileIds = { value: JSON.stringify(fileIdsByPath) };
-
-  const { memories, error: memoriesError } = await fetchMemories(service);
-  if (memoriesError) {
-    sendMessage({ text: `Fetching Lilt memories failed: ${memoriesError}`, type: 'error' });
-    return;
-  }
 
   const hadError = mode === VERIFIED_MODE
     ? await sendVerifiedTranslation({
@@ -866,13 +864,13 @@ export async function sendAllLanguages({
       langs,
       urls,
       fileIdsByPath,
-      memories,
+      memoryIdsByLang,
       srcLang,
       srcLocale,
       sendMessage,
     })
     : await sendAiTranslation({
-      service, options, langs, urls, fileIdsByPath, memories, srcLang, srcLocale, sendMessage,
+      service, options, langs, urls, fileIdsByPath, memoryIdsByLang, sendMessage,
     });
 
   // Don't clear: sendMessage is single-slot and would erase the reported error.

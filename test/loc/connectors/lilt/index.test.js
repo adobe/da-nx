@@ -448,7 +448,7 @@ describe('lilt connector', () => {
       expect(messages.some((m) => m?.text?.includes('Memory is not ready.'))).to.equal(true);
     });
 
-    it('keeps and saves the ids of languages that started when another language\'s request throws', async () => {
+    it('marks only the failed language as a failed submission when another language started', async () => {
       installFetch((u, opts) => {
         if (u.includes('/v2/memories')) {
           return new Response(JSON.stringify([...memories, { id: 12, srclang: 'en', trglang: 'de' }]), { status: 200 });
@@ -474,10 +474,56 @@ describe('lilt connector', () => {
       });
 
       expect(langs[0].translation.status).to.equal('created');
-      expect(langs[1].translation).to.equal(undefined);
+      expect(langs[1].translation).to.deep.equal({ sent: 0, status: 'error', submissionFailed: true });
       expect(JSON.parse(options.service.translationIds.value)).to.deep.equal({ 'fr-FR': { '/page': 101 } });
       expect(saved.options).to.equal(options);
-      expect(messages.some((m) => m?.type === 'error' && m.text.includes('Failed to fetch'))).to.equal(true);
+      const error = messages.find((m) => m?.type === 'error');
+      expect(error.text).to.include('Failed to fetch');
+      expect(error.text).to.include('Resubmit German in a new project');
+    });
+
+    it('starts nothing when any language has no memory', async () => {
+      const messages = [];
+      const langs = [{ code: 'fr-FR', name: 'French' }, { code: 'de-DE', name: 'German' }];
+      const service = baseService();
+
+      await sendAllLanguages({
+        title: 'P',
+        service,
+        options: { service },
+        langs,
+        urls: [{ daBasePath: '/page', content: '<p>hi</p>' }],
+        actions: { sendMessage: (m) => messages.push(m), saveState: async () => {} },
+      });
+
+      expect(calls.some((c) => c.url.includes('/v2/files') || c.url.includes('/v2/translate/file'))).to.equal(false);
+      expect(langs.every((lang) => lang.translation === undefined)).to.equal(true);
+      expect(messages.some((m) => m?.type === 'error' && m.text === 'No Lilt memory found for en -> de-DE.')).to.equal(true);
+    });
+
+    it('leaves every language untouched when no language starts', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/memories')) {
+          return new Response(JSON.stringify([...memories, { id: 12, srclang: 'en', trglang: 'de' }]), { status: 200 });
+        }
+        if (u.includes('/v2/translate/file')) throw new TypeError('Failed to fetch');
+        return defaultHandler(u, opts);
+      });
+      const service = baseService();
+      const langs = [{ code: 'fr-FR', name: 'French' }, { code: 'de-DE', name: 'German' }];
+      const messages = [];
+
+      await sendAllLanguages({
+        title: 'P',
+        service,
+        options: { service },
+        langs,
+        urls: [{ daBasePath: '/page', content: '<p>hi</p>' }],
+        actions: { sendMessage: (m) => messages.push(m), saveState: async () => {} },
+      });
+
+      expect(langs.every((lang) => lang.translation === undefined)).to.equal(true);
+      expect(messages.find((m) => m?.type === 'error').text).not.to.include('Resubmit');
     });
 
     it('does not call Lilt when there is no IMS session', async () => {
@@ -1426,11 +1472,24 @@ describe('lilt connector', () => {
       expect(body.languagePairs[0].memoryId).to.equal(9);
     });
 
-    it('errors instead of guessing when several regional memories exist', async () => {
-      const { body, errors } = await createJob(['pt-AO', 'pt-BR']);
+    it('errors instead of guessing when several regional memories exist, and starts nothing', async () => {
+      installFetch(memoryHandler(regionalMemories));
+      const service = baseService({ translationMode: 'verified' });
+      const langs = [{ code: 'pt-AO', name: 'pt-AO' }, { code: 'pt-BR', name: 'pt-BR' }];
+      const errors = [];
+      await sendAllLanguages({
+        title: 'P',
+        service,
+        options: { service },
+        langs,
+        urls: [{ daBasePath: '/page', content: '<p>hi</p>' }],
+        actions: { sendMessage: (m) => { if (m?.type === 'error') errors.push(m); }, saveState: async () => {} },
+      });
 
-      expect(body.languagePairs.map((p) => p.memoryId)).to.deep.equal([1]);
+      expect(calls.some((c) => c.url.includes('/v2/files') || c.url.endsWith('/v2/jobs'))).to.equal(false);
+      expect(langs.every((lang) => lang.translation === undefined)).to.equal(true);
       expect(errors[0].text).to.include('pt-AO');
+      expect(errors[0].text).not.to.include('pt-BR');
     });
 
     it('prefers a source-region match among memories for the same target', async () => {
