@@ -569,9 +569,13 @@ function isJobDelivered(job) {
  *  matched to another language's project.
  * @param {Object[]} conf.langs - The target languages to poll, mutated in place.
  * @param {Object[]} conf.urls - The urls being translated (only its `.length` is used).
- * @returns {Promise<void>}
+ * @param {Function} conf.sendMessage - Reports jobs whose creation failed in Lilt.
+ * @returns {Promise<boolean>} True if an error was reported, so the caller should not
+ *  clear it with a follow-up {@link sendMessage} call.
  */
-async function getVerifiedStatus({ service, langs, urls }) {
+async function getVerifiedStatus({
+  service, langs, urls, sendMessage,
+}) {
   const jobIdsByLang = getJobIdsByLang(service);
   const activeLangs = langs.filter((lang) => (
     !TERMINAL_LANG_STATUSES.includes(lang.translation?.status) && jobIdsByLang[lang.code]
@@ -580,6 +584,7 @@ async function getVerifiedStatus({ service, langs, urls }) {
     const jobId = jobIdsByLang[lang.code];
     return { ...acc, [jobId]: [...(acc[jobId] || []), lang] };
   }, {});
+  const failedLangs = [];
 
   await Promise.all(Object.entries(langsByJobId).map(async ([jobId, jobLangs]) => {
     const reqUrl = `${resolveOrigin(service)}/v2/jobs/${jobId}`;
@@ -587,6 +592,13 @@ async function getVerifiedStatus({ service, langs, urls }) {
     const resp = await fetchWithRetry(reqUrl, opts, retryConfig(service, opts));
     if (!resp.ok) return;
     const job = await resp.json().catch(() => null);
+    if (job?.creationStatus === 'FAILED') {
+      jobLangs.forEach((lang) => {
+        lang.translation = { ...lang.translation, status: 'error', submissionFailed: true };
+        failedLangs.push(lang);
+      });
+      return;
+    }
     const projects = job?.stats?.projects || [];
     const delivered = isJobDelivered(job);
 
@@ -603,6 +615,14 @@ async function getVerifiedStatus({ service, langs, urls }) {
       }
     });
   }));
+
+  if (!failedLangs.length) return false;
+  const names = failedLangs.map((lang) => lang.name).join(', ');
+  sendMessage({
+    text: `Lilt failed to create the job for ${names}. Resubmit in a new project.`,
+    type: 'error',
+  });
+  return true;
 }
 
 const jobZipCache = new Map();
@@ -907,13 +927,13 @@ export async function getStatusAll({
   sendMessage({ text: 'Checking Lilt translation status.' });
 
   const mode = service.translationMode || AI_MODE;
-  if (mode === VERIFIED_MODE) {
-    await getVerifiedStatus({ service, langs, urls });
-  } else {
-    await getAiStatus({ service, langs, urls });
-  }
+  const errorReported = mode === VERIFIED_MODE
+    ? await getVerifiedStatus({
+      service, langs, urls, sendMessage,
+    })
+    : await getAiStatus({ service, langs, urls });
 
-  sendMessage();
+  if (!errorReported) sendMessage();
   await saveState();
 }
 

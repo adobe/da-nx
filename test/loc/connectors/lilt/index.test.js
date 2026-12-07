@@ -945,6 +945,34 @@ describe('lilt connector', () => {
       expect(calls.some((c) => c.url.includes('/v2/jobs/501'))).to.equal(false);
       expect(langs[0].translation).to.deep.equal({ status: 'waiting' });
     });
+
+    it('marks the job\'s languages as failed submissions and reports it when job creation failed', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/jobs/') && !u.includes('export')) {
+          return new Response(JSON.stringify({
+            status: 'active', creationStatus: 'FAILED', stats: { projects: [] },
+          }), { status: 200 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { sent: 1, status: 'created' } }];
+      const messages = [];
+
+      await getStatusAll({
+        service: verifiedService(),
+        langs,
+        urls: [{ daBasePath: '/page' }],
+        actions: { sendMessage: (msg) => messages.push(msg), saveState: async () => {} },
+      });
+
+      expect(langs[0].translation).to.deep.equal({
+        sent: 1, status: 'error', submissionFailed: true,
+      });
+      expect(messages.at(-1)).to.deep.equal({
+        text: 'Lilt failed to create the job for French. Resubmit in a new project.',
+        type: 'error',
+      });
+    });
   });
 
   describe('saveItems - AI Translation', () => {
