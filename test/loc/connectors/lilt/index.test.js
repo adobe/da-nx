@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  connect, isConnected, sendAllLanguages, getStatusAll, saveItems, serviceOptions,
+  connect, isConnected, sendAllLanguages, getStatusAll, saveItems, serviceOptions, toFileName,
 } from '../../../../nx/blocks/loc/connectors/lilt/index.js';
 import { DA_TRANSLATE } from '../../../../nx2/utils/utils.js';
 import { zipSync, strToU8 } from '../../../../nx2/deps/fflate/dist/index.js';
@@ -18,6 +18,13 @@ const statusUrl = `https://da-etc.adobeaem.workers.dev/${org}/sites/${site}/inte
 
 let calls;
 let origFetch;
+
+// Builds a job zip entry path: `<folder>/<upload stem>.<locale infix><ext>`.
+function zipEntry(folder, daBasePath, infix) {
+  const name = toFileName(daBasePath);
+  const dot = name.lastIndexOf('.');
+  return `${folder}/${name.slice(0, dot)}.${infix}${name.slice(dot)}`;
+}
 
 function baseService(overrides = {}) {
   return { org, site, ...overrides };
@@ -62,7 +69,7 @@ function defaultHandler(u, opts) {
   if (u.endsWith('/download')) {
     const zip = zipSync({
       'Project_1_en-US_fr-FR/': new Uint8Array(0),
-      'Project_1_en-US_fr-FR/page.frFR.html': strToU8('translated content'),
+      [zipEntry('Project_1_en-US_fr-FR', '/page', 'frFR')]: strToU8('translated content'),
     });
     return new Response(zip, { status: 200 });
   }
@@ -204,7 +211,8 @@ describe('lilt connector', () => {
       const names = calls
         .filter((c) => c.url.startsWith(`${proxyOrigin}/v2/files?name=`))
         .map((c) => new URL(c.url).searchParams.get('name'));
-      expect(names).to.have.members(['a_sheet.json.html', 'a_page.html']);
+      expect(names).to.have.members([toFileName('/a/sheet.json'), toFileName('/a/page')]);
+      expect(names.every((name) => name.endsWith('.html'))).to.equal(true);
     });
 
     it('passes the configured configId to translate/file', async () => {
@@ -931,9 +939,9 @@ describe('lilt connector', () => {
       installFetch((u, opts) => {
         if (u.endsWith('/download')) {
           return new Response(zipSync({
-            'Project_2_en-US_de-DE/a_page.deDE.html': strToU8('<p>german</p>'),
-            'Project_1_en-US_fr-FR/x__a_page.frFR.html': strToU8('<p>other</p>'),
-            'Project_1_en-US_fr-FR/a_page.frFR.html': strToU8('<p>mine</p>'),
+            [zipEntry('Project_2_en-US_de-DE', '/a/page', 'deDE')]: strToU8('<p>german</p>'),
+            [zipEntry('Project_1_en-US_fr-FR', '/x/a/page', 'frFR')]: strToU8('<p>other</p>'),
+            [zipEntry('Project_1_en-US_fr-FR', '/a/page', 'frFR')]: strToU8('<p>mine</p>'),
           }), { status: 200 });
         }
         return defaultHandler(u, opts);
@@ -958,7 +966,7 @@ describe('lilt connector', () => {
       installFetch((u, opts) => {
         if (u.endsWith('/download')) {
           return new Response(zipSync({
-            'Project_1_en-US_fr-FR/a_sheet.json.frFR.html': strToU8('<p>sheet</p>'),
+            [zipEntry('Project_1_en-US_fr-FR', '/a/sheet.json', 'frFR')]: strToU8('<p>sheet</p>'),
           }), { status: 200 });
         }
         return defaultHandler(u, opts);
@@ -979,11 +987,38 @@ describe('lilt connector', () => {
       expect(saved[0]).to.include('sheet');
     });
 
+    it('saves paths that flatten alike to their own files', async () => {
+      installFetch((u, opts) => {
+        if (u.endsWith('/download')) {
+          return new Response(zipSync({
+            [zipEntry('Project_1_en-US_fr-FR', '/a_/b', 'frFR')]: strToU8('<p>first</p>'),
+            [zipEntry('Project_1_en-US_fr-FR', '/a/_b', 'frFR')]: strToU8('<p>second</p>'),
+          }), { status: 200 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const service = verifiedService();
+      const urls = [{ daBasePath: '/a_/b', ext: 'html' }, { daBasePath: '/a/_b', ext: 'html' }];
+      const saved = {};
+      const saveFn = async (url) => {
+        saved[url.daBasePath] = url.sourceContent;
+        url.status = 'success';
+      };
+
+      await saveItems({
+        org, site, service, lang: { code: 'fr-FR', name: 'French' }, urls, saveFn, sendMessage: () => {},
+      });
+
+      expect(toFileName('/a_/b')).to.not.equal(toFileName('/a/_b'));
+      expect(saved['/a_/b']).to.include('first');
+      expect(saved['/a/_b']).to.include('second');
+    });
+
     it('errors a url whose file only exists in another language folder', async () => {
       installFetch((u, opts) => {
         if (u.endsWith('/download')) {
           return new Response(zipSync({
-            'Project_2_en-US_de-DE/page.deDE.html': strToU8('<p>german</p>'),
+            [zipEntry('Project_2_en-US_de-DE', '/page', 'deDE')]: strToU8('<p>german</p>'),
           }), { status: 200 });
         }
         return defaultHandler(u, opts);
@@ -1001,8 +1036,8 @@ describe('lilt connector', () => {
 
     describe('multi-language job', () => {
       const twoLangZip = () => zipSync({
-        'Project_1_en-US_fr-FR/page.frFR.html': strToU8('<p>bonjour</p>'),
-        'Project_2_en-US_de-DE/page.deDE.html': strToU8('<p>hallo</p>'),
+        [zipEntry('Project_1_en-US_fr-FR', '/page', 'frFR')]: strToU8('<p>bonjour</p>'),
+        [zipEntry('Project_2_en-US_de-DE', '/page', 'deDE')]: strToU8('<p>hallo</p>'),
       });
 
       function jobHandler({ status = 'delivered', deliveredAt = 'd1', onArchive } = {}) {
@@ -1307,10 +1342,10 @@ describe('lilt connector', () => {
 
     describe('saving from a shared job', () => {
       const zip = () => zipSync({
-        'Project_10_en-US_pt-BR/page.ptBR.html': strToU8('<p>brasil</p>'),
-        'Project_11_en-US_pt-PT/page.ptPT.html': strToU8('<p>portugal</p>'),
-        'Project_12_en-US_zh/page.zh.html': strToU8('<p>simplified</p>'),
-        'Project_13_en-US_zh-Hant/page.zhHant.html': strToU8('<p>traditional</p>'),
+        [zipEntry('Project_10_en-US_pt-BR', '/page', 'ptBR')]: strToU8('<p>brasil</p>'),
+        [zipEntry('Project_11_en-US_pt-PT', '/page', 'ptPT')]: strToU8('<p>portugal</p>'),
+        [zipEntry('Project_12_en-US_zh', '/page', 'zh')]: strToU8('<p>simplified</p>'),
+        [zipEntry('Project_13_en-US_zh-Hant', '/page', 'zhHant')]: strToU8('<p>traditional</p>'),
       });
       const projects = [
         { id: 10, trgLang: 'pt', trgLocale: 'BR', isComplete: true },

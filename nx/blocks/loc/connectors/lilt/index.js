@@ -27,21 +27,36 @@ const TERMINAL_LANG_STATUSES = ['complete', 'cancelled'];
 const AI_DONE_STATUSES = ['Completed', 'ReadyForDownload'];
 
 /**
- * Flattens a nested DA path into a safe upload filename, escaping literal underscores
- * before collapsing path separators (so `/a/b_c` and `/a_b/c` can't collide), defaulting to
+ * Hashes a string to a short base36 id (32-bit FNV-1a).
+ * @param {string} str - The string to hash.
+ * @returns {string} The hash.
+ */
+function shortHash(str) {
+  const hash = [...str].reduce(
+    // eslint-disable-next-line no-bitwise
+    (h, char) => Math.imul(h ^ char.codePointAt(0), 16777619),
+    2166136261,
+  );
+  // eslint-disable-next-line no-bitwise
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Flattens a nested DA path into a readable upload filename plus a hash of the full path,
+ * so paths that flatten alike (`/a_/b` and `/a/_b`) still get distinct names. Defaults to
  * `.html` when the path has no extension. `.json` paths also get `.html`, since `addDnt`
  * converts sheets to HTML and Lilt picks its parser from the extension.
  * @param {string} daBasePath - The DA path to flatten.
- * @returns {string} The safe filename.
+ * @returns {string} The safe filename, e.g. `en_my_page.1x2y3z.html`.
  */
-function toFileName(daBasePath) {
+export function toFileName(daBasePath) {
   const trimmed = (daBasePath || '/document').replace(/^\//, '');
-  const escaped = trimmed
-    .split(/[/\\]/)
-    .map((segment) => segment.replace(/_/g, '__'))
-    .join('_') || 'document';
-  const hasExt = /\.[a-z0-9]+$/i.test(escaped) && !/\.json$/i.test(escaped);
-  return hasExt ? escaped : `${escaped}.html`;
+  const flat = trimmed.split(/[/\\]/).join('_') || 'document';
+  const keepExt = /\.[a-z0-9]+$/i.test(flat) && !/\.json$/i.test(flat);
+  const dot = flat.lastIndexOf('.');
+  const stem = keepExt ? flat.slice(0, dot) : flat;
+  const ext = keepExt ? flat.slice(dot) : '.html';
+  return `${stem}.${shortHash(trimmed)}${ext}`;
 }
 
 /**
