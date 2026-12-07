@@ -602,7 +602,8 @@ dialog.modal-overlay::backdrop {
 
 .source-filenames {
   margin: 0;
-  padding-left: 16px;
+  padding: 0;
+  list-style: none;
 }
 
 .source-filenames li + li {

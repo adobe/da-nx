@@ -1205,7 +1205,7 @@ class NxMediaInfo extends LitElement {
               ${sourcePaths.length > 1 ? html`
                 <div class="metadata-label">Source names</div>
                 <div class="metadata-value">
-                  <ul class="source-filenames">
+                  <ul class="source-filenames" role="list">
                     ${sourcePaths.map((path) => {
     const folder = folderPathFromAssetUrl(path, this.org, this.repo)
       || (path.includes('/') ? '/' : '');
