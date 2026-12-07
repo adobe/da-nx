@@ -356,6 +356,7 @@ describe('lilt connector', () => {
 
       expect(langs[0].translation.status).to.equal('error');
       expect(langs[0].translation.sent).to.equal(1);
+      expect(langs[0].translation.submissionFailed).to.equal(true);
       expect(messages.some((m) => m?.type === 'error' && m.text.includes('only 1 of 2'))).to.equal(true);
       expect(JSON.parse(options.service.translationIds.value)['fr-FR']).to.deep.equal({ '/a': 101 });
     });

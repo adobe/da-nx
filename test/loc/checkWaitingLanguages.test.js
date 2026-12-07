@@ -153,6 +153,43 @@ describe('checkWaitingLanguages', () => {
     expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('Error uploading') })).to.equal(true);
   });
 
+  it('does not resubmit a Lilt AI language after only some files started', async () => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    let fileId = 0;
+    let translateRequests = 0;
+    globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/integrations/lilt/status')) return json({ connected: true });
+      if (u.includes('/v2/memories')) return json([{ id: 11, srclang: 'fr', trglang: 'fr' }]);
+      if (u.includes('/v2/files') && opts.method === 'POST') {
+        fileId += 1;
+        return json({ id: fileId });
+      }
+      if (u.includes('/v2/translate/file') && opts.method === 'POST') {
+        translateRequests += 1;
+        return json([{ fileId: 1, id: 101 }]);
+      }
+      if (u.includes('/.da/translate')) return json({ config: { data: [] } });
+      return new Response('<p>hello</p>', { status: 200 });
+    });
+    const { conf, lang, sendMessage } = makeConf();
+    conf.options.service = { org: 'org', site: 'lilt-partial' };
+    conf.service = conf.options.service;
+    const urls = [{ suppliedPath: '/en/page' }, { suppliedPath: '/en/other' }];
+    conf.urls = urls;
+    conf.langs[0].translation.saved = urls.length;
+    const lilt = await import('../../nx/blocks/loc/connectors/lilt/index.js');
+
+    await checkWaitingLanguages(conf, lilt, urls, '/en');
+    await checkWaitingLanguages(conf, lilt, urls, '/en');
+
+    expect(translateRequests).to.equal(1);
+    expect(lang.translation.status).to.equal('error');
+    expect(lang.translation.submissionFailed).to.equal(true);
+    expect(lang.waitingFor).to.equal(undefined);
+    expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('only 1 of 2') })).to.equal(true);
+  });
+
   it('does not retry a Trados project whose start may have succeeded', async () => {
     sessionStorage.clear();
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status });

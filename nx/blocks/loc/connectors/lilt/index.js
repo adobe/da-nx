@@ -380,6 +380,8 @@ async function sendAiTranslation({
     lang.translation.sent = Object.keys(translationIdsByPath).length;
     lang.translation.status = lang.translation.sent === urls.length ? 'created' : 'error';
     if (lang.translation.status === 'error') {
+      // Started files are already billed; a retry would resubmit them.
+      lang.translation.submissionFailed = true;
       errors.push(`Lilt started only ${lang.translation.sent} of ${urls.length} files for ${lang.name}.`);
     }
   }));
