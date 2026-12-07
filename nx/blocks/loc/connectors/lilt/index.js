@@ -78,11 +78,12 @@ function getConfigId(service) {
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
-const TRADITIONAL_CHINESE_TAGS = ['HANT', 'TW', 'HK', 'MO'];
+const TRADITIONAL_CHINESE_REGIONS = ['TW', 'HK', 'MO'];
 
 /**
  * Splits a BCP-47 code (e.g. `en-US`) into Lilt's lowercase language and uppercase region
- * fields. Lilt has no region for Chinese: Simplified is `zh` and Traditional is `zt`.
+ * fields. Lilt has no region for Chinese: Simplified is `zh` and Traditional is `zt`. An
+ * explicit `Hans`/`Hant` script wins over the region.
  * @param {string} code - The BCP-47 code.
  * @returns {{lang: string, locale: string|undefined}} The Lilt language and region.
  */
@@ -90,7 +91,9 @@ function splitLocale(code) {
   const [lang = '', ...subtags] = (code || '').split('-');
   const tags = subtags.map((tag) => tag.toUpperCase());
   if (lang.toLowerCase() === 'zh') {
-    return { lang: tags.some((tag) => TRADITIONAL_CHINESE_TAGS.includes(tag)) ? 'zt' : 'zh' };
+    if (tags.includes('HANT')) return { lang: 'zt' };
+    if (tags.includes('HANS')) return { lang: 'zh' };
+    return { lang: tags.some((tag) => TRADITIONAL_CHINESE_REGIONS.includes(tag)) ? 'zt' : 'zh' };
   }
   return { lang: lang.toLowerCase(), locale: tags.find((tag) => /^([A-Z]{2}|\d{3})$/.test(tag)) };
 }

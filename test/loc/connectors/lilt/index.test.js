@@ -1494,6 +1494,15 @@ describe('lilt connector', () => {
       ]);
     });
 
+    it('lets an explicit Chinese script win over the region', async () => {
+      const { body } = await createJob(['zh-Hans-HK', 'zh-Hant-CN']);
+
+      expect(body.languagePairs).to.deep.equal([
+        { trgLang: 'zh', memoryId: 3 },
+        { trgLang: 'zt', memoryId: 4 },
+      ]);
+    });
+
     it('falls back to the only memory for a language', async () => {
       const { body } = await createJob(['ar-SA']);
 
