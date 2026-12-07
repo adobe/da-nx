@@ -498,7 +498,7 @@ describe('lilt connector', () => {
 
       expect(calls.some((c) => c.url.includes('/v2/files') || c.url.includes('/v2/translate/file'))).to.equal(false);
       expect(langs.every((lang) => lang.translation === undefined)).to.equal(true);
-      expect(messages.some((m) => m?.type === 'error' && m.text === 'No Lilt memory found for en -> de-DE.')).to.equal(true);
+      expect(messages.some((m) => m?.type === 'error' && m.text === 'Finding a Lilt memory failed: no memory for en -> de-DE.')).to.equal(true);
     });
 
     it('leaves every language untouched when no language starts', async () => {

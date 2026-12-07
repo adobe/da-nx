@@ -868,7 +868,7 @@ export async function sendAllLanguages({
   }));
   const unmatched = langs.filter((lang) => !memoryIdsByLang[lang.code]).map((lang) => lang.code);
   if (unmatched.length) {
-    sendMessage({ text: `No Lilt memory found for ${srcLang} -> ${unmatched.join(', ')}.`, type: 'error' });
+    sendMessage({ text: `Finding a Lilt memory failed: no memory for ${srcLang} -> ${unmatched.join(', ')}.`, type: 'error' });
     return;
   }
 
