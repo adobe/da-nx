@@ -7,6 +7,7 @@ import {
 import { normalizeExternalVideoUrl } from '../core/media.js';
 import { getDedupeKey, canonicalizeMediaUrl } from '../core/urls.js';
 import { ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from '../core/files.js';
 import {
   normalizePath,
   isHiddenPath,
@@ -52,10 +53,11 @@ export function normalizeOriginalPath(originalFilename) {
   try {
     const url = new URL(str);
     const parts = url.pathname.split('/').filter(Boolean);
-    if (parts.length > 2) {
+    if (/^(?:stage-)?(?:content|admin)\.da\.(?:live|page)$/.test(url.hostname)
+        && parts.length > 2) {
       return `/${parts.slice(2).join('/')}`;
     }
-    return url.pathname;
+    return str;
   } catch {
     return str;
   }
@@ -221,6 +223,10 @@ export function createMedialogEntry(media, options = {}) {
   const dedupeKey = getDedupeKey(url);
   const hash = media.mediaHash || dedupeKey;
   const canonical = computeCanonicalMetadata(media, existingMeta);
+  const originalPath = mergeOriginalPaths(
+    existingMeta?.originalPath,
+    normalizeOriginalPath(media.originalPath || media.originalFilename),
+  );
 
   let finalModifiedTimestamp = canonicalModifiedTimestamp ?? canonical.modifiedTimestamp;
   if (finalModifiedTimestamp === '') {
@@ -230,13 +236,13 @@ export function createMedialogEntry(media, options = {}) {
   return {
     hash,
     url,
-    originalPath: normalizeOriginalPath(media.originalPath || media.originalFilename),
+    originalPath,
     timestamp: media.timestamp || 0,
     user: media.user || '',
     operation: media.operation || '',
     type: detectMediaType(media),
     doc,
-    displayName: canonical.displayName,
+    displayName: getOriginalDisplayName({ originalPath, displayName: canonical.displayName }),
     modifiedTimestamp: finalModifiedTimestamp,
   };
 }

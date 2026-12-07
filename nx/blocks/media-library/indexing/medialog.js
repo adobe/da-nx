@@ -9,6 +9,50 @@ import {
 import { normalizePath } from './parse-utils.js';
 import { canonicalizeMediaUrl } from '../core/urls.js';
 import { isIndexedExternalMediaOperation } from '../core/media.js';
+import {
+  getOriginalPaths,
+  mergeOriginalPaths,
+  getOriginalDisplayName,
+  getFileName,
+} from '../core/files.js';
+
+export function mergeSourceAliases({ index, medialogEntries, org, repo }) {
+  const assets = new Map();
+  const owners = new Map();
+  index.forEach((entry) => {
+    const key = getDedupeKey(entry.url);
+    if (!assets.has(key)) assets.set(key, { entries: [], originalPath: '' });
+    const asset = assets.get(key);
+    asset.entries.push(entry);
+    asset.originalPath = mergeOriginalPaths(asset.originalPath, entry.originalPath);
+  });
+  medialogEntries.forEach((media) => {
+    if (!media.path || media.operation === 'unlink') return;
+    const key = getDedupeKey(canonicalizeMediaUrl(media.path, org, repo));
+    const originalPath = normalizeOriginalPath(media.originalPath || media.originalFilename);
+    const asset = assets.get(key);
+    if (asset) asset.originalPath = mergeOriginalPaths(asset.originalPath, originalPath);
+    getOriginalPaths(originalPath).forEach((path) => {
+      const previous = owners.get(path);
+      if (!previous || media.timestamp > previous.timestamp) {
+        owners.set(path, { key, timestamp: media.timestamp });
+      }
+    });
+  });
+  assets.forEach((asset, key) => {
+    const paths = getOriginalPaths(asset.originalPath).filter(
+      (path) => !owners.has(path) || owners.get(path).key === key,
+    );
+    const originalPath = mergeOriginalPaths(...paths);
+    asset.entries.forEach((entry) => {
+      const displayName = entry.originalPath && !originalPath
+        ? getFileName(entry.url)
+        : entry.displayName;
+      entry.originalPath = originalPath;
+      entry.displayName = getOriginalDisplayName({ originalPath, displayName });
+    });
+  });
+}
 
 /**
  * Copies canonical display/timestamp metadata from source to target.
@@ -164,9 +208,10 @@ export function mergeMedialogChunkIntoMap(
       existing.user = media.user ?? existing.user;
       existing.operation = media.operation ?? existing.operation;
     }
-    if (media.originalFilename) {
-      existing.originalPath = normalizeOriginalPath(media.originalFilename);
-    }
+    existing.originalPath = mergeOriginalPaths(
+      existing.originalPath,
+      normalizeOriginalPath(media.originalPath || media.originalFilename),
+    );
     existing.lastMedialog = media;
   });
 
@@ -181,7 +226,12 @@ export function mergeMedialogChunkIntoMap(
       user: media.user,
     };
     const canonical = computeCanonicalMetadata(ml, existingMeta);
-    copyCanonicalMetadataFields(media, canonical);
+    media.originalPath = mergeOriginalPaths(media.originalPath, existingMeta?.originalPath);
+    media.displayName = getOriginalDisplayName({
+      originalPath: media.originalPath,
+      displayName: media.displayName || canonical.displayName,
+    });
+    media.modifiedTimestamp = canonical.modifiedTimestamp;
   });
 
   // Flatten: expand each media with uniqueSources into multiple rows (one per page)
@@ -235,20 +285,27 @@ export function pageMediaToEntryMap(pageMediaMap) {
       const mediaKey = getDedupeKey(e.url);
       const key = `${mediaKey}|${doc}`;
       const existing = entryMap.get(key);
+      const originalPath = mergeOriginalPaths(existing?.originalPath, e.originalPath);
       if (!existing || e.timestamp > existing.timestamp) {
         entryMap.set(key, {
           hash: e.hash,
           url: e.url,
-          originalPath: e.originalPath || '',
+          originalPath,
           timestamp: e.timestamp,
           user: e.user,
           operation: e.operation,
           type: e.type,
           doc,
-          displayName: e.displayName,
+          displayName: getOriginalDisplayName({
+            originalPath,
+            displayName: existing?.displayName || e.displayName,
+          }),
           modifiedTimestamp: e.modifiedTimestamp,
         });
         referencedHashes.add(e.hash);
+      } else {
+        existing.originalPath = originalPath;
+        existing.displayName = getOriginalDisplayName(existing);
       }
     });
   });
@@ -474,5 +531,6 @@ export function processStandaloneUploads(
     }
   });
 
+  mergeSourceAliases({ index: updatedIndex, medialogEntries, org, repo });
   return added;
 }

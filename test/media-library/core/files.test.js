@@ -1,7 +1,16 @@
 import { expect } from '@esm-bundle/chai';
-import { decodeDisplayName } from '../../../nx/blocks/media-library/core/files.js';
+import {
+  decodeDisplayName, getOriginalPaths, mergeOriginalPaths,
+} from '../../../nx/blocks/media-library/core/files.js';
 
 describe('files', () => {
+  it('preserves legacy filenames with commas and brackets when merging paths', () => {
+    expect(getOriginalPaths('[final],test.png')).to.deep.equal(['[final],test.png']);
+    const merged = mergeOriginalPaths('/media/test,final.png', '/other/test.png', '/media/test,final.png');
+    expect(getOriginalPaths(merged)).to.deep.equal(['/media/test,final.png', '/other/test.png']);
+    expect(() => getOriginalPaths('["/media/test.png",null]')).to.throw('Invalid media original paths');
+  });
+
   describe('decodeDisplayName', () => {
     it('returns falsy input unchanged', () => {
       expect(decodeDisplayName(null)).to.equal(null);

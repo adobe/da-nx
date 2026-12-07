@@ -27,10 +27,14 @@ import {
   removeOrOrphanMedia,
   processPageMediaUpdates,
   processStandaloneUploads,
+  mergeSourceAliases,
 } from '../medialog.js';
+import { reconcileSourceAliases } from './source-aliases.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from '../../core/files.js';
 import {
   isPage,
   getDedupeKey,
+  normalizeOriginalPath,
 } from '../parse.js';
 import {
   normalizePath,
@@ -196,7 +200,13 @@ export async function buildIncrementalIndex(
   existingIndex.forEach((entry) => {
     if (entry.url) {
       const key = getDedupeKey(entry.url);
-      existingIndexMap.set(key, entry);
+      const previous = existingIndexMap.get(key);
+      const merged = {
+        ...entry,
+        originalPath: mergeOriginalPaths(previous?.originalPath, entry.originalPath),
+      };
+      merged.displayName = getOriginalDisplayName(merged);
+      existingIndexMap.set(key, merged);
     }
   });
 
@@ -282,7 +292,9 @@ export async function buildIncrementalIndex(
   let medialogScoped = medialogEntries;
   if (pathPrefix) {
     medialogScoped = medialogEntries.filter(
-      (m) => m.resourcePath && isUnderPath(normalizePath(m.resourcePath)),
+      (m) => (m.resourcePath
+        ? isUnderPath(normalizePath(m.resourcePath))
+        : isUnderPath(normalizeOriginalPath(m.originalFilename))),
     );
   }
 
@@ -324,7 +336,13 @@ export async function buildIncrementalIndex(
   perf.medialog.resourcePathCount = medialogResourcePathCount;
   perf.medialog.standalone = medialogStandaloneCount;
 
-  if (validEntries.length === 0 && medialogScoped.length === 0) {
+  onProgress({ stage: 'processing', message: 'Verifying source filename aliases...' });
+  const sourceListings = new Map();
+  const aliasesChanged = await reconcileSourceAliases({
+    index: existingIndex, org, repo, daOrigin, imsToken, listings: sourceListings,
+  });
+
+  if (validEntries.length === 0 && medialogScoped.length === 0 && !aliasesChanged) {
     perf.indexEntries = existingIndex.length;
     perf.totalDurationMs = Date.now() - t0;
     perf.collectedAt = new Date().toISOString();
@@ -402,6 +420,10 @@ export async function buildIncrementalIndex(
     org,
     repo,
   );
+  mergeSourceAliases({ index: updatedIndex, medialogEntries, org, repo });
+  await reconcileSourceAliases({
+    index: updatedIndex, org, repo, daOrigin, imsToken, listings: sourceListings,
+  });
   added += standaloneAdded;
 
   const processedPages = new Set(pagesByPath.keys());

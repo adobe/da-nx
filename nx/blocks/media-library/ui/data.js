@@ -23,6 +23,7 @@ import { getCanonicalMediaTimestamp } from '../core/utils.js';
 import { getDedupeKey, canonicalizeMediaUrl } from '../core/urls.js';
 import { isIndexedExternalMediaEntry } from '../core/media.js';
 import { normalizePath } from '../indexing/parse-utils.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from '../core/files.js';
 import {
   IndexFiles,
   SheetNames,
@@ -214,7 +215,7 @@ export function buildMediaIndexStructures(mediaData) {
       const merged = { ...item };
 
       if (existingItem) {
-        merged.originalPath = item.originalPath || existingItem.originalPath || '';
+        merged.originalPath = mergeOriginalPaths(item.originalPath, existingItem.originalPath);
         merged.displayName = item.displayName || existingItem.displayName || item.name;
         const hasModified = item.modifiedTimestamp !== undefined
           && item.modifiedTimestamp !== null;
@@ -224,7 +225,11 @@ export function buildMediaIndexStructures(mediaData) {
       }
 
       uniqueItemsMap.set(groupingKey, merged);
+    } else {
+      existingItem.originalPath = mergeOriginalPaths(existingItem.originalPath, item.originalPath);
     }
+    const representative = uniqueItemsMap.get(groupingKey);
+    representative.displayName = getOriginalDisplayName(representative);
 
     if (item.doc) {
       if (!usageByDoc.has(groupingKey)) {
