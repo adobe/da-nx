@@ -13,7 +13,9 @@ import {
   getMediaType,
   getImageOrientation,
 } from '../../../core/media.js';
-import { formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName } from '../../../core/files.js';
+import {
+  formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName, getOriginalPaths,
+} from '../../../core/files.js';
 import { getMediaName } from '../../templates.js';
 import { copyMediaToClipboard } from '../../../core/export.js';
 import {
@@ -26,6 +28,7 @@ import {
   isPreviewPreferredForMediaUrl,
   etcFetch,
   convertToAemPage,
+  folderPathFromAssetUrl,
 } from '../../../core/urls.js';
 import { getAppState } from '../../../core/state.js';
 import { getEditUrl, getViewUrl, formatDocPath } from '../../../core/paths.js';
@@ -1170,6 +1173,7 @@ class NxMediaInfo extends LitElement {
     const mediaType = getMediaType(this.media);
     const isFragment = mediaType === 'fragment';
     const showMimeType = !isFragment && this._mimeType && this._mimeType !== 'Unknown';
+    const sourcePaths = getOriginalPaths(this.media.originalPath);
 
     return html`
       <div class="tab-content">
@@ -1198,6 +1202,23 @@ class NxMediaInfo extends LitElement {
               <div class="metadata-value">${this._mediaOrigin || 'Loading...'}</div>
               <div class="metadata-label">Path</div>
               <div class="metadata-value">${this._mediaPath || 'Loading...'}</div>
+              ${sourcePaths.length > 1 ? html`
+                <div class="metadata-label">Source names</div>
+                <div class="metadata-value">
+                  <ul class="source-filenames">
+                    ${sourcePaths.map((path) => {
+    const folder = folderPathFromAssetUrl(path, this.org, this.repo)
+      || (path.includes('/') ? '/' : '');
+    return html`
+                      <li>
+                        <span class="source-file-name">${getFileName(path)}</span>
+                        ${folder ? html`<span class="source-file-folder">${folder}</span>` : ''}
+                      </li>
+                    `;
+  })}
+                  </ul>
+                </div>
+              ` : ''}
             </div>
           </div>
 
