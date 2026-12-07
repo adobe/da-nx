@@ -29,7 +29,10 @@ import {
 } from '../../templates.js';
 import { MediaType } from '../../../core/constants.js';
 import { getMessage } from '../../../core/messages.js';
-import { isMediaLibraryPluginMode } from '../../../core/utils.js';
+import {
+  debugLog, isMediaLibraryPluginMode, getSitePreviewImageUrl,
+  checkPreviewImage, checkSiteImageAccess,
+} from '../../../core/utils.js';
 
 const style = await loadStyle(import.meta.url);
 const nx2 = `${new URL(import.meta.url).origin}/nx2`;
@@ -50,7 +53,6 @@ class NxMediaGrid extends LitElement {
     org: { type: String },
     repo: { type: String },
     usePreviewDaLive: { type: Boolean },
-    previewAuthFailed: { type: Boolean },
     resultsBusy: { type: Boolean },
     pluginMode: { type: Boolean, reflect: true },
   };
@@ -61,6 +63,9 @@ class NxMediaGrid extends LitElement {
     this.iconsLoaded = false;
     this.usePreviewDaLive = false;
     this.resultsBusy = false;
+    this._loggedPreviewLoad = false;
+    this._loggedPreviewError = false;
+    this._previewErrorChecks = new Set();
     /** Thumbnail `error` → hide card (same browser load; no extra request). */
     this._failedPreviewKeys = new Set();
   }
@@ -228,17 +233,6 @@ class NxMediaGrid extends LitElement {
   renderMediaPreview(media) {
     const resolvedUrl = resolveMediaUrl(media?.url, this.org, this.repo, this.usePreviewDaLive);
 
-    if (this.previewAuthFailed
-      && isDeliveryStandaloneUrl(convertToAemPage(resolvedUrl), this.org, this.repo)
-      && (isImage(resolvedUrl) || isVideo(resolvedUrl))) {
-      return html`
-        <div class="placeholder-full auth-placeholder">
-          <span class="placeholder-label">${getMediaCardLabel(media)}</span>
-          <span class="placeholder-label">${getMessage('UI_SIGN_IN_TO_PREVIEW')}</span>
-        </div>
-      `;
-    }
-
     if (isExternalVideoUrl(resolvedUrl)) {
       const thumbnailUrl = getVideoThumbnail(resolvedUrl);
       return html`
@@ -286,7 +280,8 @@ class NxMediaGrid extends LitElement {
               alt=""
               loading="lazy"
               decoding="async"
-              @error=${() => this.handleImageLoadError(media, resolvedUrl)}
+              @load=${() => this.logPreviewLoad(resolvedUrl, true)}
+              @error=${(e) => this.handleImageLoadError(media, resolvedUrl, e.currentTarget.currentSrc || e.currentTarget.src)}
             >
           </picture>
         `;
@@ -297,7 +292,8 @@ class NxMediaGrid extends LitElement {
           alt=""
           loading="lazy"
           decoding="async"
-          @error=${() => this.handleImageLoadError(media, resolvedUrl)}
+          @load=${() => this.logPreviewLoad(resolvedUrl, true)}
+          @error=${(e) => this.handleImageLoadError(media, resolvedUrl, e.currentTarget.currentSrc || e.currentTarget.src)}
         >
       `;
     }
@@ -367,8 +363,38 @@ class NxMediaGrid extends LitElement {
     return parts.join(', ') || name || 'Media';
   }
 
-  handleImageLoadError(media, resolvedUrl) {
+  logPreviewLoad(resolvedUrl, success) {
+    if (!this.usePreviewDaLive
+      || !isDeliveryStandaloneUrl(convertToAemPage(resolvedUrl), this.org, this.repo)) return;
+    const key = success ? '_loggedPreviewLoad' : '_loggedPreviewError';
+    if (this[key]) return;
+    this[key] = true;
+    debugLog(success ? 'A protected preview image loaded' : 'A protected preview image failed to load', {
+      host: new URL(resolvedUrl).hostname,
+    });
+  }
+
+  handleImageLoadError(media, resolvedUrl, imageHref) {
+    this.logPreviewLoad(resolvedUrl, false);
     if (!media?.url) return;
+
+    const siteHref = getSitePreviewImageUrl(media, this.org, this.repo);
+    if (siteHref && imageHref && !this._previewErrorChecks.has(imageHref)
+      && (new URL(imageHref).origin === new URL(resolvedUrl).origin)) {
+      this._previewErrorChecks.add(imageHref);
+      const check = this.usePreviewDaLive
+        ? checkPreviewImage(imageHref)
+        : checkSiteImageAccess(siteHref);
+      check.then((result) => {
+        if (result.authFailed || result.error || result.requiresAuth) {
+          this.dispatchEvent(new CustomEvent('preview-access-error', {
+            detail: result.requiresAuth ? { recheckMedia: media } : result,
+            bubbles: true,
+            composed: true,
+          }));
+        }
+      });
+    }
 
     if (
       !isExternalUrl(resolvedUrl)

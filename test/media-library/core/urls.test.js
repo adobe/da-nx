@@ -5,9 +5,17 @@ import {
   isDeliveryStandaloneUrl,
   folderPathFromAssetUrl,
   canonicalizeMediaUrl,
+  resolveMediaUrl,
 } from '../../../nx/blocks/media-library/core/urls.js';
 
 describe('urls', () => {
+  it('uses the authenticated preview host for same-site named images without rewriting external images', () => {
+    expect(resolveMediaUrl('/image.png', 'adobe', 'blog', true))
+      .to.equal('https://main--blog--adobe.preview.da.live/image.png');
+    expect(resolveMediaUrl('https://cdn.example.com/image.png', 'adobe', 'blog', true))
+      .to.equal('https://cdn.example.com/image.png');
+  });
+
   describe('isInternalToSite', () => {
     const org = 'adobe';
     const repo = 'blog';

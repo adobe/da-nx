@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
+import sinon from 'sinon';
 import { buildMediaIndexStructures } from '../../../nx/blocks/media-library/ui/data.js';
 import '../../../nx/blocks/media-library/ui/views/grid/grid.js';
 
@@ -78,59 +79,59 @@ describe('nx-media-grid', () => {
     expect(opened).to.deep.equal([MEDIA[0]]);
   });
 
-  it('replaces protected thumbnails with sign-in placeholders while keeping names and actions', async () => {
-    el.previewAuthFailed = true;
-    el.usePreviewDaLive = true;
-    el.mediaData = [
-      MEDIA[0],
-      { url: 'https://main--site--org.aem.page/media/logo.svg', name: 'logo.svg' },
-      { url: 'https://main--site--org.aem.page/media_clip.mp4', name: 'clip.mp4' },
-    ];
-    await el.updateComplete;
-    await waitForCards(el, 3);
-
-    const cards = el.shadowRoot.querySelectorAll('.media-card');
-    expect(cards.length).to.equal(3);
-    cards.forEach((card, index) => {
-      expect(!!card.querySelector('img, video, source')).to.equal(false);
-      expect(card.textContent).to.include('Sign in to preview');
-      expect(card.textContent).to.include(el.mediaData[index].name);
-    });
-
-    const opened = [];
-    const copied = [];
-    el.addEventListener('mediaClick', (e) => opened.push(e.detail.media));
-    el.addEventListener('mediaCopy', (e) => copied.push(e.detail.media));
-    cards[0].querySelector('.media-open').click();
-    cards[0].querySelector('.share-button').click();
-    expect(opened).to.deep.equal([el.mediaData[0]]);
-    expect(copied).to.deep.equal([el.mediaData[0]]);
+  it('logs the first protected thumbnail success and failure without exposing the URL', () => {
+    const originalHref = window.location.href;
+    const log = sinon.spy(console, 'log');
+    try {
+      window.history.replaceState({}, '', '/apps/media-library?debug=auth');
+      el.usePreviewDaLive = true;
+      const url = 'https://main--site--org.preview.da.live/media_1.png?private=value';
+      el.logPreviewLoad(url, true);
+      el.logPreviewLoad(url, true);
+      el.logPreviewLoad(url, false);
+      el.logPreviewLoad('https://example.com/image.jpg', false);
+      const calls = log.getCalls().filter((call) => call.args[0].includes('protected preview image'));
+      expect(calls).to.have.lengthOf(2);
+      expect(calls[0].args[1]).to.deep.equal({ host: 'main--site--org.preview.da.live' });
+      expect(calls[1].args[1]).to.deep.equal({ host: 'main--site--org.preview.da.live' });
+    } finally {
+      window.history.replaceState({}, '', originalHref);
+      log.restore();
+    }
   });
 
-  it('keeps external thumbnails when site preview authentication fails', async () => {
-    el.previewAuthFailed = true;
-    el.usePreviewDaLive = true;
-    el.mediaData = [{ url: 'https://example.com/image.jpg', name: 'external.jpg' }];
-    await el.updateComplete;
-    await waitForCards(el, 1);
-
-    const card = el.shadowRoot.querySelector('.media-card');
-    expect(!!card.querySelector('img')).to.equal(true);
-    expect(card.textContent).not.to.include('Sign in to preview');
+  it('reports a confirmed later protected-image denial, but not a missing or external image', async () => {
+    const fetchStub = sinon.stub(window, 'fetch');
+    try {
+      fetchStub.onFirstCall().resolves(new Response(null, { status: 404 }));
+      fetchStub.onSecondCall().resolves(new Response(null, { status: 401 }));
+      el.usePreviewDaLive = true;
+      const events = [];
+      el.addEventListener('preview-access-error', (event) => events.push(event.detail));
+      const first = 'https://main--site--org.preview.da.live/one.png';
+      const second = 'https://main--site--org.preview.da.live/two.png';
+      el.handleImageLoadError({ url: 'https://main--site--org.aem.page/one.png' }, first, first);
+      el.handleImageLoadError({ url: 'https://main--site--org.aem.page/two.png' }, second, second);
+      el.handleImageLoadError({ url: 'https://example.com/image.jpg' }, 'https://example.com/image.jpg', 'https://example.com/image.jpg');
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(fetchStub.callCount).to.equal(2);
+      expect(events).to.deep.equal([{ authFailed: true, status: 401 }]);
+    } finally {
+      fetchStub.restore();
+    }
   });
 
-  it('restores thumbnails after authentication recovers', async () => {
-    el.previewAuthFailed = true;
-    el.usePreviewDaLive = true;
-    await el.updateComplete;
-    await waitForCards(el);
-    expect(!!el.shadowRoot.querySelector('.media-card img')).to.equal(false);
-
-    el.previewAuthFailed = false;
-    await el.updateComplete;
-    await waitForCards(el);
-    const card = el.shadowRoot.querySelector('.media-card');
-    expect(!!card.querySelector('img')).to.equal(true);
-    expect(card.textContent).not.to.include('Sign in to preview');
+  it('requests a fresh access check if a later site image becomes protected', async () => {
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 403 }));
+    try {
+      const events = [];
+      el.addEventListener('preview-access-error', (event) => events.push(event.detail));
+      const media = { url: 'https://main--site--org.aem.page/other.png' };
+      el.handleImageLoadError(media, media.url, media.url);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(events).to.deep.equal([{ recheckMedia: media }]);
+    } finally {
+      fetchStub.restore();
+    }
   });
 });

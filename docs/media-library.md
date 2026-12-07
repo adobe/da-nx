@@ -2,12 +2,27 @@
 
 ## Protected-site thumbnails
 
-When background preview authentication fails, the app and plugin replace
-same-site image and video thumbnails with the asset name and "Sign in to preview."
-These cards make no thumbnail requests while authentication remains failed.
-The existing login banner links to the site's preview page; names and card
-actions remain available. External thumbnails are unaffected. Reopening Media
-Library after successful authentication restores normal previews.
+The app and plugin check a site-owned image anonymously before rendering the
+grid. If preview access is protected, they request a preview login and verify
+the image again. A 401 or 403 from preview login or the image check shows an
+"Unable to access previews" message instead of previews. Later failed
+site-owned images are also checked; external images and missing images do not
+trigger the access message.
+When no site-owned images are available, the library opens without this check.
+
+The message links to the site's `.aem.page` preview and advises checking access
+with a site administrator. Opening `.aem.page` does not itself establish a
+`.preview.da.live` session. Select Refresh to retry without reopening the
+plugin. A network or other inconclusive verification failure shows a separate retry
+message rather than assuming sign-in is required. Redirects that cannot be
+verified through the browser or proxy are also treated as inconclusive.
+
+For authentication diagnostics, add `debug=auth` to the Media Library URL and
+filter the browser console for `[MediaLibrary:Auth]`. Logs include the site
+anonymous image-check status, whether an IMS token is available, the preview-login
+response, preview-image check status, and the first protected thumbnail load or
+failure. They do not include tokens or cookies. A successful login response
+alone does not confirm that the browser accepted its cookie.
 
 ## Named image URLs
 

@@ -358,7 +358,13 @@ export function convertToAemPage(url) {
 
 export function resolveMediaUrl(mediaUrl, org, repo, usePreviewDaLive = false) {
   const canonicalUrl = canonicalizeMediaUrl(mediaUrl, org, repo);
-  return usePreviewDaLive ? convertToPreviewDaLive(canonicalUrl) : canonicalUrl;
+  if (!usePreviewDaLive) return canonicalUrl;
+  const siteLiveOrigin = `https://main--${repo}--${org}${Domains.AEM_LIVE}`;
+  if (isDeliveryStandaloneUrl(convertToAemPage(mediaUrl), org, repo)
+    && new URL(canonicalUrl).origin === siteLiveOrigin) {
+    return canonicalUrl.replace(siteLiveOrigin, `https://main--${repo}--${org}${Domains.PREVIEW_DA_LIVE}`);
+  }
+  return convertToPreviewDaLive(canonicalUrl);
 }
 
 export function parseMediaUrl(mediaUrl) {
