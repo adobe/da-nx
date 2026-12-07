@@ -345,6 +345,8 @@ export async function sendAllLanguages({
     lang.translation ??= {};
     lang.translation.sent = accepted;
     lang.translation.status = accepted === urls.length ? 'created' : 'error';
+    // Accepted files are already in the job; retrying would duplicate them in a new job.
+    if (accepted > 0 && accepted < urls.length) lang.translation.submissionFailed = true;
   });
 
   await saveState({ options });
@@ -518,8 +520,10 @@ async function fetchJobProgress({
  *  percentage per locale, not a per-file breakdown). A lang already at
  *  `'complete'` or `'cancelled'` is left untouched - both are terminal,
  *  and Smartling keeps reporting 100% indefinitely, which would otherwise
- *  look "newly finished" on every subsequent check. If every lang is
- *  already terminal, skips the API call entirely.
+ *  look "newly finished" on every subsequent check. A lang with
+ *  `translation.submissionFailed` is also left untouched: its job holds
+ *  only some of the urls, so 100% progress must not mark it translated.
+ *  If every lang is skipped, skips the API call entirely.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks;
  *  `sendMessage` surfaces an error if no job has been created yet, or if
@@ -544,7 +548,9 @@ export async function getStatusAll({
   // translated forever once done, so without this guard every subsequent
   // status check would revert 'complete' back to 'translated' (triggering
   // a re-save) or 'cancelled' back to 'translated' (undoing the cancel).
-  const activeLangs = langs.filter((l) => !['complete', 'cancelled'].includes(l.translation.status));
+  // A partial submission stays failed: progress only covers its accepted files.
+  const activeLangs = langs.filter((l) => !l.translation.submissionFailed
+    && !['complete', 'cancelled'].includes(l.translation.status));
   if (!activeLangs.length) return;
 
   const progressByLocale = await fetchJobProgress({
