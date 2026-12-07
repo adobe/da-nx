@@ -561,9 +561,20 @@ async function sendVerifiedTranslation({
 }
 
 /**
+ * Whether a job's translations are ready to save. A job archived after one language
+ * saved still counts, so the job's other languages can be saved later.
+ * @param {?Object} job - The Lilt job.
+ * @returns {boolean} True once the job has been delivered.
+ */
+function isJobDelivered(job) {
+  return job?.status === 'delivered' || (job?.status === 'archived' && !!job.deliveredAt);
+}
+
+/**
  * Polls Verified Translation status for every not-yet-terminal language. A language is
- * translated once its job is `delivered`; project `isComplete` is not used because Lilt
- * leaves it false while a workflow's Review stage is unfinished, even after delivery.
+ * translated once its job is delivered (see {@link isJobDelivered}); project `isComplete`
+ * is not used because Lilt leaves it false while a workflow's Review stage is unfinished,
+ * even after delivery.
  * @param {Object} conf
  * @param {Object} conf.service - The flattened per-environment service config. Only languages
  *  with an entry in `service.jobIds` are polled, so `waiting` dependent languages are never
@@ -589,7 +600,7 @@ async function getVerifiedStatus({ service, langs, urls }) {
     if (!resp.ok) return;
     const job = await resp.json().catch(() => null);
     const projects = job?.stats?.projects || [];
-    const delivered = job?.status === 'delivered';
+    const delivered = isJobDelivered(job);
 
     jobLangs.forEach((lang) => {
       const project = findProject(projects, lang.code);
@@ -721,8 +732,8 @@ async function loadJobEntries(service, jobId) {
 }
 
 /**
- * Archives a job once it is delivered. Best-effort: archived jobs
- * stay downloadable, and a failure here must not fail the save.
+ * Archives a job once it is delivered, skipping a job that is already archived.
+ * Best-effort: archived jobs stay downloadable, and a failure here must not fail the save.
  * @param {Object} service - The flattened per-environment service config.
  * @param {string} jobId - The Lilt job id.
  * @param {Object} job - The job, as returned once its export finished.

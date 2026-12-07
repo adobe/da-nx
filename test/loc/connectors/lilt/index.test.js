@@ -795,6 +795,32 @@ describe('lilt connector', () => {
       expect(langs[0].translation.translated).to.equal(1);
     });
 
+    it('treats an archived job as delivered only when it has deliveredAt', async () => {
+      const respondWith = (job) => installFetch((u, opts) => {
+        if (u.includes('/v2/jobs/') && !u.includes('export')) {
+          return new Response(JSON.stringify({
+            ...job, stats: { projects: [{ id: 1, trgLang: 'fr' }] },
+          }), { status: 200 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const poll = async () => {
+        const langs = [{ code: 'fr-FR', translation: { status: 'created' } }];
+        await getStatusAll({
+          service: verifiedService(),
+          langs,
+          urls: [{ daBasePath: '/page' }],
+          actions: { sendMessage: () => {}, saveState: async () => {} },
+        });
+        return langs[0].translation.status;
+      };
+
+      respondWith({ status: 'archived', deliveredAt: '2026-12-01T00:00:00Z' });
+      expect(await poll()).to.equal('translated');
+      respondWith({ status: 'archived' });
+      expect(await poll()).to.equal('created');
+    });
+
     it('marks a language translated when the job is delivered but the project is not complete', async () => {
       installFetch((u, opts) => {
         if (u.includes('/v2/jobs/') && !u.includes('export')) {
@@ -1197,6 +1223,46 @@ describe('lilt connector', () => {
         });
 
         expect(archived).to.equal(0);
+      });
+
+      it('still saves a language after another language archived the shared job', async () => {
+        let status = 'delivered';
+        let archived = 0;
+        installFetch(jobHandler({
+          status: () => status,
+          onArchive: () => { archived += 1; status = 'archived'; },
+        }));
+        const service = verifiedService({ 'fr-FR': 'shared-7', 'de-DE': 'shared-7' });
+        const fr = { code: 'fr-FR', name: 'French', translation: { status: 'translated' } };
+        const de = { code: 'de-DE', name: 'German', translation: { status: 'translated' } };
+        const save = (lang, ok) => saveItems({
+          org,
+          site,
+          service,
+          lang,
+          urls: [{ daBasePath: '/page', ext: 'html' }],
+          saveFn: async (url) => { url.status = ok ? 'success' : 'error'; },
+          sendMessage: () => {},
+        });
+
+        await save(fr, true);
+        fr.translation.status = 'complete';
+        const deFailed = await save(de, false);
+        de.translation.status = 'error';
+        expect(deFailed[0].status).to.equal('error');
+        expect(status).to.equal('archived');
+
+        await getStatusAll({
+          service,
+          langs: [fr, de],
+          urls: [{ daBasePath: '/page' }],
+          actions: { sendMessage: () => {}, saveState: async () => {} },
+        });
+        expect(de.translation.status).to.equal('translated');
+
+        const deSaved = await save(de, true);
+        expect(deSaved[0].status).to.equal('success');
+        expect(archived).to.equal(1);
       });
 
       it('still succeeds when archiving fails', async () => {
