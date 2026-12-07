@@ -724,6 +724,22 @@ describe('lilt connector', () => {
       expect(langs[0].translation.status).to.equal('error');
     });
 
+    it('does not poll or advance a language whose submission failed', async () => {
+      const service = baseService({
+        translationIds: { value: JSON.stringify({ 'fr-FR': { '/page': 101 } }) },
+      });
+      const translation = { sent: 1, status: 'error', submissionFailed: true };
+      const langs = [{ code: 'fr-FR', translation: { ...translation } }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await getStatusAll({
+        service, langs, urls: [{ daBasePath: '/page' }], actions,
+      });
+
+      expect(calls.some((c) => c.url.includes('/v2/translate/file?translationIds='))).to.equal(false);
+      expect(langs[0].translation).to.deep.equal(translation);
+    });
+
     it('polls in bounded id chunks and counts the merged results', async () => {
       const count = 120;
       const idCounts = [];
@@ -944,6 +960,19 @@ describe('lilt connector', () => {
 
       expect(calls.some((c) => c.url.includes('/v2/jobs/501'))).to.equal(false);
       expect(langs[0].translation).to.deep.equal({ status: 'waiting' });
+    });
+
+    it('does not poll or advance a language whose submission failed', async () => {
+      const translation = { sent: 1, status: 'error', submissionFailed: true };
+      const langs = [{ code: 'fr-FR', translation: { ...translation } }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await getStatusAll({
+        service: verifiedService(), langs, urls: [{ daBasePath: '/page' }], actions,
+      });
+
+      expect(calls.some((c) => c.url.includes('/v2/jobs/'))).to.equal(false);
+      expect(langs[0].translation).to.deep.equal(translation);
     });
 
     it('marks the job\'s languages as failed submissions and reports it when job creation failed', async () => {

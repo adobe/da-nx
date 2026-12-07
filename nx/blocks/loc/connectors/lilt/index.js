@@ -24,6 +24,9 @@ const UPLOAD_CONCURRENCY = 5;
 const MAX_IDS_PER_REQUEST = 50;
 const ZIP_CACHE_MAX = 5;
 const TERMINAL_LANG_STATUSES = ['complete', 'cancelled'];
+
+const isPollable = (lang) => !TERMINAL_LANG_STATUSES.includes(lang.translation?.status)
+  && !lang.translation?.submissionFailed;
 const AI_DONE_STATUSES = ['Completed', 'ReadyForDownload'];
 
 /**
@@ -413,9 +416,7 @@ async function sendAiTranslation({
  */
 async function getAiStatus({ service, langs, urls }) {
   const translationIdsByLang = getTranslationIdsByLang(service);
-  const activeLangs = langs.filter(
-    (lang) => !TERMINAL_LANG_STATUSES.includes(lang.translation?.status),
-  );
+  const activeLangs = langs.filter(isPollable);
 
   await Promise.all(activeLangs.map(async (lang) => {
     const translationIdsByPath = translationIdsByLang[lang.code];
@@ -581,7 +582,7 @@ async function getVerifiedStatus({
 }) {
   const jobIdsByLang = getJobIdsByLang(service);
   const activeLangs = langs.filter((lang) => (
-    !TERMINAL_LANG_STATUSES.includes(lang.translation?.status) && jobIdsByLang[lang.code]
+    isPollable(lang) && jobIdsByLang[lang.code]
   ));
   const langsByJobId = activeLangs.reduce((acc, lang) => {
     const jobId = jobIdsByLang[lang.code];
@@ -916,9 +917,7 @@ export async function getStatusAll({
 }) {
   const { sendMessage, saveState } = actions;
 
-  const activeLangs = langs.filter(
-    (lang) => !TERMINAL_LANG_STATUSES.includes(lang.translation?.status),
-  );
+  const activeLangs = langs.filter(isPollable);
   if (!activeLangs.length) return;
 
   const connected = await isConnected(service);
