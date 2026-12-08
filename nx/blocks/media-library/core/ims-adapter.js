@@ -12,6 +12,10 @@ let isRedirectingToSignIn = false;
 
 const aemApiFetch = createSitePacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
 
+export function isSignInRedirectPending() {
+  return isRedirectingToSignIn;
+}
+
 /**
  * Inject IMS token for plugin mode
  * @param {string} token - Bearer token from plugin host
