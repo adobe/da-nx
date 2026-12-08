@@ -2,97 +2,32 @@ import {
   daFetch, source, versions, isHlx6, fromPath,
 } from '../../../../nx2/utils/api.js';
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
+import { getSiteLimiter, withRetry as withPacedRetry } from '../../../../nx2/utils/rate-limit.js';
 import { createConfigLoader } from '../../../public/loc/copy.js';
 
-// api.aem.live allows 10 requests/s per site, preflights included; 2 calls/s leave room for others.
-const HLX6_MIN_START_INTERVAL_MS = 500;
-const HLX6_MAX_IN_FLIGHT = 4;
-const HLX6_RETRY_DELAYS_MS = [5000, 20000, 60000];
-// A tripped limit answers every call with 429 for 60 s; a 429 on the preflight is a TypeError.
-const PENALTY_MS = 60000;
+// A Helix 6 call goes straight to the API: preflight and call count as two requests.
+const HLX6_COST = 2;
+const HLX6_503_DELAYS_MS = [5000, 20000, 60000];
 const GIVE_UP_MESSAGE = 'No answer from the AEM API. The site may be rate limited, try again in a few minutes.';
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export function createLimiter({
-  maxInFlight, minIntervalMs, wait = sleep, now = Date.now,
-}) {
-  let active = 0;
-  let nextStart = 0;
-  let pausedUntil = 0;
-  const waiting = [];
-
-  const acquire = async () => {
-    if (active < maxInFlight) {
-      active += 1;
-    } else {
-      await new Promise((resolve) => { waiting.push(resolve); });
-    }
-  };
-
-  const release = () => {
-    const next = waiting.shift();
-    if (next) {
-      next();
-    } else {
-      active -= 1;
-    }
-  };
-
-  const limit = async (task, { signal } = {}) => {
-    await acquire();
-    try {
-      let delay = Math.max(nextStart, pausedUntil) - now();
-      while (delay > 0) {
-        // eslint-disable-next-line no-await-in-loop
-        await wait(delay);
-        delay = Math.max(nextStart, pausedUntil) - now();
-      }
-      signal?.throwIfAborted();
-      nextStart = now() + minIntervalMs;
-      return await task();
-    } finally {
-      release();
-    }
-  };
-
-  limit.pause = (ms) => { pausedUntil = Math.max(pausedUntil, now() + ms); };
-
-  return limit;
-}
-
-const isRetryable = (result) => result?.status === 429 || result?.status === 503;
-
-function getPenalty(result) {
-  const seconds = Number(result.headers?.get?.('retry-after'));
-  return seconds > 0 ? Math.min(seconds * 1000, PENALTY_MS) : PENALTY_MS;
-}
-
 export async function withRetry(task, {
-  limiter, signal, delays = HLX6_RETRY_DELAYS_MS, attempt = 0,
+  limit, signal, delays = HLX6_503_DELAYS_MS, wait = sleep, attempt = 0,
 }) {
   let result;
-  let error;
   try {
-    result = await limiter(task, { signal });
+    result = await withPacedRetry(task, { limit, cost: HLX6_COST, signal });
   } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
-    error = e;
+    throw e instanceof TypeError ? new Error(GIVE_UP_MESSAGE, { cause: e }) : e;
   }
-  if (!error && !isRetryable(result)) return result;
-  const penalty = error ? PENALTY_MS : result.status === 429 && getPenalty(result);
-  const pause = penalty || delays[attempt];
-  if (pause) limiter.pause(pause);
-  if (attempt >= delays.length) {
-    if (error) throw new Error(GIVE_UP_MESSAGE, { cause: error });
-    return result;
-  }
+  if (result?.status !== 503 || attempt >= delays.length) return result;
+  await wait(delays[attempt]);
+  signal?.throwIfAborted();
   return withRetry(task, {
-    limiter, signal, delays, attempt: attempt + 1,
+    limit, signal, delays, wait, attempt: attempt + 1,
   });
 }
-
-const limiters = {};
 
 // Like main, which always used admin.da.live, a failed check means a legacy DA site. It
 // returns undefined, not false: nx2's helpers ping again and get the same cached rejection.
@@ -118,12 +53,8 @@ async function run(path, task, { signal, legacy } = {}) {
   const hlx6 = await checkSite(org, site);
   if (hlx6 === undefined) return legacy();
   if (!hlx6) return task(hlx6);
-  const key = `/${org}/${site}`;
-  limiters[key] ??= createLimiter({
-    maxInFlight: HLX6_MAX_IN_FLIGHT,
-    minIntervalMs: HLX6_MIN_START_INTERVAL_MS,
-  });
-  return withRetry(() => task(hlx6), { limiter: limiters[key], signal });
+  const limit = await getSiteLimiter({ org, site });
+  return withRetry(() => task(hlx6), { limit, signal });
 }
 
 export async function getSource(path, { noCache, signal } = {}) {
