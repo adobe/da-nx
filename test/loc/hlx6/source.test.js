@@ -187,6 +187,22 @@ describe('loc source helpers', () => {
       expect(pausedFor).to.be.above(0);
     });
 
+    it('holds the next start for a second when x-ratelimit-rate shows the site is busy', async function holdsWhenBusy() {
+      this.timeout(5000);
+      const starts = [];
+      installFetch(() => {
+        starts.push(performance.now());
+        return new Response('<main></main>', {
+          status: 200,
+          headers: { 'x-ratelimit-rate': '8', 'x-ratelimit-limit': '10' },
+        });
+      });
+      const { org, site } = makeSite({ hlx6: true });
+      await getSource(`/${org}/${site}/en/a.html`);
+      await getSource(`/${org}/${site}/en/b.html`);
+      expect(starts[1] - starts[0]).to.be.at.least(990);
+    });
+
     it('starts at most 2.5 requests per second per site, as each also costs a preflight', async () => {
       const starts = [];
       installFetch(() => {
