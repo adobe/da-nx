@@ -10,7 +10,7 @@ const RETRIES = 2;
 const NEAR_LIMIT_SHARE = 0.7;
 const SLOW_DOWN_MS = 1000;
 
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
+export const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.throwIfAborted();
   let timer;
   const onAbort = () => {
