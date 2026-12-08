@@ -17,6 +17,7 @@ import {
 } from '../../../nx/blocks/loc/connectors/glaas/multimodalApi.js';
 import { LOC_SRC_ATTR } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 import { DA_ETC } from '../../../nx/utils/utils.js';
+import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
 
 function docWithMain(mainHtml) {
   const doc = document.implementation.createHTMLDocument();
@@ -47,6 +48,13 @@ describe('GLaaS multimodal save', () => {
   });
 
   describe('DA source save path', () => {
+    // The save checks once per site whether it is on Helix 6; answer it before stubbing the save.
+    before(async () => {
+      const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+      await checkSite('org', 'site');
+      ping.restore();
+    });
+
     [
       { name: 'unsuccessful response', stub: (save) => save.resolves(new Response('', { status: 403 })) },
       { name: 'network failure', stub: (save) => save.rejects(new Error('Network error')) },

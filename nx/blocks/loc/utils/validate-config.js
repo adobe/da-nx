@@ -1,5 +1,5 @@
-import { daFetch } from '../../../../nx2/utils/api.js';
 import { normalizeLocation } from './utils.js';
+import { sourceFetch } from './source.js';
 
 const VALID_ACTIONS = ['translate', 'copy', 'rollout', 'skip'];
 const DEFAULT_ENV = 'prod';
@@ -109,7 +109,8 @@ export async function validateServiceValues({
 async function fetchKeySheet(keyPath) {
   const fail = (detail) => ({ error: `Unable to read the service key sheet "${keyPath}" (${detail}). Check "${KEY_PATH}" and your access to it.` });
   try {
-    const resp = await daFetch({ url: keyPath });
+    // An admin.da.live source url goes to the source bus on a Helix 6 site.
+    const resp = await sourceFetch(keyPath);
     if (!resp?.ok) return fail(`status ${resp?.status ?? 'unknown'}`);
     const json = await resp.json();
     return { map: rowsToMap(json?.data) };

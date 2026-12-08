@@ -72,7 +72,7 @@ function followsImageNamingGuidelines(href) {
 }
 
 /** One row per <img> found on the page, deduped by normalized src. */
-export function buildImageRows(htmlOrDoc) {
+export function buildImageRows(htmlOrDoc, { org, site } = {}) {
   const doc = typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
     : htmlOrDoc;
@@ -81,13 +81,13 @@ export function buildImageRows(htmlOrDoc) {
   const rows = [];
   [...doc.querySelectorAll('img[src]')].forEach((img) => {
     const src = img.getAttribute('src');
-    const href = toHref(src) ?? src;
+    const href = toHref(src, { org, site }) ?? src;
     if (seen.has(href)) return;
     seen.add(href);
     // Display-only: an aem.page thumbnail src needs the preview.da.live cookie to render
     // as an <img>. The row's own `src` (used for marking/writing) is never touched.
     const previewHost = parseAemPageHost(href);
-    const supported = isEligibleMultimodalImageUrl(src);
+    const supported = isEligibleMultimodalImageUrl(href);
     const validName = followsImageNamingGuidelines(href);
     rows.push({
       src: href,

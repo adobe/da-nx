@@ -55,7 +55,7 @@ class NxGlaasLocImages extends LitElement {
         return;
       }
       const doc = new DOMParser().parseFromString(pageHtml, 'text/html');
-      const rows = buildImageRows(doc);
+      const rows = buildImageRows(doc, { org, site });
       const videoRows = buildVideoRows(doc);
       await Promise.all([
         ensureThumbnailLogins(rows, token),
