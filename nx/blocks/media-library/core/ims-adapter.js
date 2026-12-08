@@ -4,13 +4,13 @@
  */
 
 import { AEM_API_ORIGIN } from './constants.js';
-import { createPacedFetch } from './rate-limit.js';
+import { createSitePacedFetch } from './rate-limit.js';
 
 let cachedImsDetails;
 let imsLoadPromise;
 let isRedirectingToSignIn = false;
 
-const aemApiFetch = createPacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
+const aemApiFetch = createSitePacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
 
 /**
  * Inject IMS token for plugin mode
@@ -87,7 +87,8 @@ export const daFetch = async (url, opts = {}, pacing = {}) => {
   try {
     response = await (isAemApi ? aemApiFetch(url, opts, pacing) : fetch(url, opts));
   } catch (err) {
-    response = new Response(null, { status: 500, statusText: err.message });
+    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    response = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 
   // Smart 401 handling: auto-redirect for anonymous users, show error for authenticated users

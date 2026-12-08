@@ -23,22 +23,26 @@ export function createRateLimiter(initialRate, { delay = defaultDelay, now = Dat
   };
 }
 
+// Once tripped, the AEM API answers every call of the site with 429 for 60 s, preflights too.
+const PENALTY_MS = 60_000;
+// The API counts the CORS preflight too, and these calls send Authorization.
+const COUNTED_PER_REQUEST = 2;
+
 function getRetryAfterMs(resp) {
   const seconds = parseInt(resp.headers.get('x-retry-after') || resp.headers.get('retry-after'), 10);
-  return seconds > 0 ? seconds * 1000 : 0;
+  return seconds > 0 ? seconds * 1000 : PENALTY_MS;
 }
 
-// The AEM API allows 10 req/s per project and its 429 has no CORS headers,
-// so in the browser a rate-limited request surfaces as a network error.
+// countedRate is per thread: the main thread and the worker each pace, under the API's 10/s.
 export function createPacedFetch({
   fetchFn,
   maxConcurrent = 4,
-  rate = 8,
+  countedRate = 4,
   retryDelaysMs = [1000, 2000, 4000],
   delay = defaultDelay,
   now = Date.now,
 }) {
-  const limiter = createRateLimiter(rate, { delay, now });
+  const limiter = createRateLimiter(countedRate / COUNTED_PER_REQUEST, { delay, now });
   const waiting = [];
   let active = 0;
 
@@ -69,17 +73,30 @@ export function createPacedFetch({
         } catch (e) {
           error = e;
         }
+        // A 429 on the preflight reaches the browser as a network error.
+        const penaltyMs = error ? PENALTY_MS : resp.status === 429 && getRetryAfterMs(resp);
+        if (penaltyMs) limiter.backoff(penaltyMs / 1000);
         const retryable = resp?.status === 429
           || (retry && (!!error || resp.status === 503));
         if (!retryable || attempt >= retryDelaysMs.length) {
           if (error) throw error;
           return resp;
         }
-        const waitMs = (resp?.status === 429 && getRetryAfterMs(resp)) || retryDelaysMs[attempt];
-        limiter.backoff(waitMs / 1000);
+        if (!penaltyMs) limiter.backoff(retryDelaysMs[attempt] / 1000);
       }
     } finally {
       releaseSlot();
     }
+  };
+}
+
+// The API counts each site on its own.
+export function createSitePacedFetch(options) {
+  const pacers = {};
+  return (url, ...args) => {
+    const [, org, , site] = new URL(url).pathname.split('/');
+    const key = `${org}/${site}`;
+    pacers[key] ??= createPacedFetch(options);
+    return pacers[key](url, ...args);
   };
 }

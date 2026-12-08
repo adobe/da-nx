@@ -19,6 +19,11 @@ const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 const aemPageMarkdownLimiter = createRateLimiter(AEM_PAGE_MARKDOWN_RATE);
 
+export function rateLimitedError(path) {
+  logMediaLibraryError(ErrorCodes.RATE_LIMITED, { path });
+  return new MediaLibraryError(ErrorCodes.RATE_LIMITED, getMessage('SITE_BUSY'), { path });
+}
+
 async function fetchWithAuthRaw(url, opts = {}) {
   return daFetch(url, opts);
 }
@@ -194,6 +199,8 @@ export async function loadMultiSheet(path, sheetName, options = {}) {
       return [];
     }
 
+    if (resp.status === 429) throw rateLimitedError(path);
+
     throw new Error(`Failed to load sheet from ${path}: HTTP ${resp.status}`);
   } catch (error) {
     if (allowMissing && error.message?.includes('404')) {
@@ -232,13 +239,18 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
               onProgressiveChunk(data, i, chunkCount);
               return { success: true, chunk: i, data, count: data.length };
             })
-            .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+            .catch((error) => ({
+              success: false, chunk: i, error: error.message, code: error.code, count: 0,
+            })),
         );
       }
 
       const remainingResults = await Promise.all(remainingPromises);
       const failures = remainingResults.filter((r) => !r.success);
 
+      if (failures.some((f) => f.code === ErrorCodes.RATE_LIMITED)) {
+        throw rateLimitedError(basePath);
+      }
       if (failures.length > 0) {
         const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
         throw new Error(`Failed to load ${failures.length}/${chunkCount - 1} chunks (${failedChunks})`);
@@ -258,13 +270,18 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
     chunkPromises.push(
       loadMultiSheet(chunkPath, sheetName)
         .then((data) => ({ success: true, chunk: i, data, count: data.length }))
-        .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+        .catch((error) => ({
+          success: false, chunk: i, error: error.message, code: error.code, count: 0,
+        })),
     );
   }
 
   const results = await Promise.all(chunkPromises);
   const failures = results.filter((r) => !r.success);
 
+  if (failures.some((f) => f.code === ErrorCodes.RATE_LIMITED)) {
+    throw rateLimitedError(basePath);
+  }
   if (failures.length > 0) {
     const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
     throw new Error(`Failed to load ${failures.length}/${chunkCount} chunks (${failedChunks})`);
@@ -289,7 +306,9 @@ export async function loadSheetMeta(path) {
       }
       return metaData;
     }
-  } catch {
+    if (resp.status === 429) throw rateLimitedError(path);
+  } catch (error) {
+    if (error instanceof MediaLibraryError) throw error;
     return null;
   }
   return null;

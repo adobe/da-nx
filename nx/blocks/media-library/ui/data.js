@@ -14,6 +14,7 @@ import { fetchSource } from '../core/source.js';
 import {
   loadIndexChunks,
   loadSheetMeta,
+  rateLimitedError,
 } from '../indexing/admin-api.js';
 import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
@@ -77,6 +78,7 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
           data: mappedData,
         };
       } catch (chunkError) {
+        if (chunkError.code === ErrorCodes.RATE_LIMITED) throw chunkError;
         // eslint-disable-next-line no-console
         console.warn(`[MediaIndexer:loadMediaSheet] Chunk load failed: ${chunkError.message}, falling back to single index.json`);
       }
@@ -98,6 +100,8 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
         })),
       };
     }
+
+    if (resp.status === 429) throw rateLimitedError(path);
 
     if (resp.status === 401
       || resp.status === 403) {

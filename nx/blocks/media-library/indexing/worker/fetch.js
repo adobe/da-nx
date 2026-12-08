@@ -7,9 +7,9 @@
 
 import { AEM_API_ORIGIN } from '../../core/constants.js';
 import { getSourceUrl, toSaveOptions } from '../../core/source-api.js';
-import { createPacedFetch } from '../../core/rate-limit.js';
+import { createSitePacedFetch } from '../../core/rate-limit.js';
 
-const aemApiFetch = createPacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
+const aemApiFetch = createSitePacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
 
 // Counter for generating unique request IDs for token refresh messages
 let tokenRefreshRequestId = 0;
@@ -107,7 +107,8 @@ export async function workerDaFetch(url, imsToken, opts = {}) {
   try {
     resp = await (isAemApi ? aemApiFetch(url, opts) : fetch(url, opts));
   } catch (err) {
-    resp = new Response(null, { status: 500, statusText: err.message });
+    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    resp = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 
   // Note: In worker context, we can't trigger sign-in on 401
