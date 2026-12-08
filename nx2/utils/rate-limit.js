@@ -6,6 +6,8 @@ const RATE = 5;
 const MAX_IN_FLIGHT = 4;
 const PAUSE_MS = 60000;
 const RETRIES = 2;
+const BUSY_SHARE = 0.7;
+const BUSY_GAP_MS = 1000;
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.throwIfAborted();
@@ -20,6 +22,13 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   }, ms);
   signal?.addEventListener('abort', onAbort, { once: true });
 });
+
+// x-ratelimit-rate drops at every 10 s bucket edge, so it only says when to slow down.
+function isSiteBusy(result) {
+  const siteRate = Number(result?.headers?.get('x-ratelimit-rate'));
+  const siteLimit = Number(result?.headers?.get('x-ratelimit-limit'));
+  return siteLimit > 0 && siteRate >= BUSY_SHARE * siteLimit;
+}
 
 export function createLimiter({
   rate = RATE, maxInFlight = MAX_IN_FLIGHT, wait = sleep, now = Date.now,
@@ -70,7 +79,9 @@ export function createLimiter({
         signal?.throwIfAborted();
       }
       nextStart = now() + (cost * 1000) / rate;
-      return await task();
+      const result = await task();
+      if (isSiteBusy(result)) nextStart = Math.max(nextStart, now() + BUSY_GAP_MS);
+      return result;
     } finally {
       release();
     }
