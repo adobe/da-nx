@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import {
   saveIndexChunks,
   saveIndexMeta,
@@ -76,5 +77,59 @@ describe('worker source access', () => {
     expect(write.opts.method).to.equal('PUT');
     expect(write.opts.body).to.be.instanceOf(FormData);
     expect(write.opts.headers['x-content-source-authorization']).to.be.undefined;
+  });
+});
+
+describe('worker source access on a busy site', () => {
+  let originalFetch;
+  let clock;
+  let site = 0;
+  const busyBase = () => {
+    site += 1;
+    return `/busy${site}/site/.da/media-insights`;
+  };
+  const whenSettled = async (run) => {
+    const result = run().catch((e) => e);
+    await clock.tickAsync(4 * 60000);
+    return result;
+  };
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+  });
+
+  afterEach(() => {
+    clock.restore();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('reports a busy meta read as a busy site, not as missing meta', async () => {
+    const base = busyBase();
+    const error = await whenSettled(() => loadSheetMeta(`${base}/index-meta.json`, AEM_API_ORIGIN, 'tok'));
+
+    expect(error?.code).to.equal('RATE_LIMITED');
+  });
+
+  it('reports a busy index read as a busy site', async () => {
+    const base = busyBase();
+    const error = await whenSettled(() => loadMultiSheet(`${base}/index-000.json`, 'media', AEM_API_ORIGIN, 'tok'));
+
+    expect(error?.code).to.equal('RATE_LIMITED');
+  });
+
+  it('reports a busy chunk save as a busy site', async () => {
+    const base = busyBase();
+    const error = await whenSettled(() => saveIndexChunks(base, [{ url: 'u' }], 100, AEM_API_ORIGIN, 'tok', 'index-'));
+
+    expect(error?.code).to.equal('RATE_LIMITED');
+  });
+
+  it('reports a busy meta save as a busy site', async () => {
+    const base = busyBase();
+    const error = await whenSettled(() => saveIndexMeta({ chunked: true }, `${base}/index-meta.json`, AEM_API_ORIGIN, 'tok'));
+
+    expect(error?.code).to.equal('RATE_LIMITED');
   });
 });

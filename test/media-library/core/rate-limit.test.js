@@ -208,6 +208,27 @@ describe('createPacedFetch', () => {
     expect(calls).to.deep.equal([60000, 60000, 60000]);
   });
 
+  it('gives up on every queued request within 3 minutes while the site stays down', async () => {
+    const { now, delay, runAll, settle } = fakeTimers();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      throw new TypeError('Failed to fetch');
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+    const settledAt = [];
+
+    const all = Promise.all(Array.from({ length: 10 }, (_, i) => pacedFetch(`/r/${i}`)
+      .catch(() => settledAt.push(now()))));
+    await settle();
+    await runAll();
+    await all;
+
+    expect(settledAt).to.have.length(10);
+    expect(Math.max(...settledAt)).to.equal(180000);
+    expect(count).to.equal(4);
+  });
+
   it('retries a 503 with backoff', async () => {
     const { calls, delay, now } = recordingDelay();
     const statuses = [503, 503, 200];
@@ -226,14 +247,14 @@ describe('createPacedFetch', () => {
     expect(calls).to.include.members([1000, 2000]);
   });
 
-  it('returns the last 429 once the retries are used up', async () => {
+  it('returns the last 429 once maxWaitMs has passed', async () => {
     const { delay, now } = recordingDelay();
     let count = 0;
     const fetchFn = async () => {
       count += 1;
       return response(429);
     };
-    const pacedFetch = createPacedFetch({ fetchFn, retryDelaysMs: [10, 20], delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, maxWaitMs: 120000, delay, now });
 
     const resp = await pacedFetch('/a');
 

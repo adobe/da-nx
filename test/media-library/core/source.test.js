@@ -5,7 +5,9 @@ import { setImsDetails } from '../../../nx/blocks/media-library/core/ims-adapter
 import {
   isHlx6, getSourceOrigin, saveSource, listSource,
 } from '../../../nx/blocks/media-library/core/source.js';
-import { listFolder, checkIndex, loadSheet } from '../../../nx/blocks/media-library/indexing/admin-api.js';
+import {
+  listFolder, checkIndex, loadSheet, loadIndexMeta,
+} from '../../../nx/blocks/media-library/indexing/admin-api.js';
 import {
   checkIndexLock, createIndexLock, removeIndexLock,
 } from '../../../nx/blocks/media-library/indexing/locks.js';
@@ -452,6 +454,44 @@ describe('media library source access', () => {
 
       expect(result.valid).to.equal(false);
       expect(result.error).to.include('busy');
+    });
+
+    it('reports a lock read that stays rate limited as a busy site, not as no lock', async () => {
+      const org = uniqueOrg('hlx6');
+      const lockUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-lock.json`;
+      stubFetch([[lockUrl, busy]]);
+
+      const error = await withRetryWaits(
+        () => checkIndexLock(`/${org}/site`).catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports an index meta read that stays rate limited as a busy site, not as no meta', async () => {
+      const org = uniqueOrg('hlx6');
+      const metaUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-meta.json`;
+      stubFetch([[metaUrl, busy]]);
+
+      const error = await withRetryWaits(
+        () => loadIndexMeta(`/${org}/site/.da/media-insights/index-meta.json`).catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports a folder listing that stays rate limited as a busy site, not as empty', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/.da/media-insights/`, busy]]);
+
+      const error = await withRetryWaits(
+        () => listFolder(`/${org}/site/.da/media-insights`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
     });
 
     it('reports a busy site, not a missing index, when the meta read stays rate limited', async () => {
