@@ -1,3 +1,10 @@
+# [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
+
+
+### Features
+
+* support per-pill content slots ([#1090](https://github.com/adobe/da-nx/issues/1090)) ([ecacce2](https://github.com/adobe/da-nx/commit/ecacce26a6cf4bf54d5fd9e51d627d99a4c66711))
+
 # [1.71.0](https://github.com/adobe/da-nx/compare/v1.70.0...v1.71.0) (2026-12-08)
 
 
