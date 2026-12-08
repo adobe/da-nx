@@ -1,3 +1,10 @@
+## [1.73.1](https://github.com/adobe/da-nx/compare/v1.73.0...v1.73.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **loc:** use Smartling file status instead of job percentComplete ([#809](https://github.com/adobe/da-nx/issues/809)) ([d659f59](https://github.com/adobe/da-nx/commit/d659f59142801ec9b222c8f8ce82c3823fe40cf2))
+
 # [1.73.0](https://github.com/adobe/da-nx/compare/v1.72.1...v1.73.0) (2026-12-08)
 
 
