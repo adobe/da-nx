@@ -15,6 +15,7 @@ export function createRateLimiter(initialRate, {
         if (nextStart > deadline) return false;
         await delay(waitMs);
       }
+      if (now() > deadline) return false;
       nextStart = now() + intervalMs;
       return true;
     },
@@ -57,17 +58,25 @@ export function createPacedFetch({
   const waiting = [];
   let active = 0;
 
-  const acquireSlot = () => {
+  const acquireSlot = (deadline) => {
     if (active < maxConcurrent) {
       active += 1;
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
-    return new Promise((resolve) => { waiting.push(resolve); });
+    return new Promise((resolve) => {
+      waiting.push(resolve);
+      if (deadline === Infinity) return;
+      delay(deadline - now()).then(() => {
+        if (!waiting.includes(resolve)) return;
+        waiting.splice(waiting.indexOf(resolve), 1);
+        resolve(false);
+      });
+    });
   };
 
   const releaseSlot = () => {
     const next = waiting.shift();
-    if (next) next();
+    if (next) next(true);
     else active -= 1;
   };
 
@@ -80,9 +89,10 @@ export function createPacedFetch({
   };
 
   // retry: false for writes: a network error or 503 doesn't say whether the write happened.
-  return async (url, opts, { retry = true, maxWaitMs: callMaxWaitMs = maxWaitMs } = {}) => {
-    const giveUpAt = now() + callMaxWaitMs;
-    await acquireSlot();
+  return async (url, opts, { retry = true, maxWaitMs: callMaxWaitMs } = {}) => {
+    const giveUpAt = now() + (callMaxWaitMs ?? maxWaitMs);
+    // Only a call with its own wait limit gives up on a slot; the slot holders bound the others.
+    if (!(await acquireSlot(callMaxWaitMs === undefined ? Infinity : giveUpAt))) return unwrap({});
     try {
       let last = {};
       for (let attempt = 0; ; attempt += 1) {
