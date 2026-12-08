@@ -123,6 +123,27 @@ describe('loc views on Helix 6', () => {
       expect(project.failedToLoad).to.equal(`Error while loading project ${projectPath} - No answer`);
     });
 
+    it('keeps a project it could not load when a filter is on', async () => {
+      installFetch(({ url }) => {
+        if (url.endsWith('/')) {
+          return json([
+            { name: '400.json', 'content-type': 'application/json', 'last-modified': '2026-10-04T00:00:00.000Z' },
+            { name: '500.json', 'content-type': 'application/json', 'last-modified': '2026-10-05T00:00:00.000Z' },
+          ]);
+        }
+        if (url.endsWith('/400.json')) throw new Error('No answer');
+        return json({ ...detailSite, title: 'Proj', langs: [] });
+      });
+      const data = await createProjectData({
+        ...detailSite, currentUser: 'me', initialType: 'active', handleError: () => {},
+      });
+      await data.applyFilters({ searchQuery: 'proj', viewAllProjects: true, showArchivedProjects: false });
+      const projects = await data.getDetailsForProjects(0, 10);
+      const projectPath = `/${detailSite.org}/${detailSite.site}/.da/translation/active/400`;
+      expect(projects.map((project) => project.failedToLoad ?? project.title).sort())
+        .to.deep.equal([`Error while loading project ${projectPath} - No answer`, 'Proj']);
+    });
+
     it('treats a missing project folder as an empty list', async () => {
       installFetch(() => new Response('', { status: 404 }));
       const errors = [];
