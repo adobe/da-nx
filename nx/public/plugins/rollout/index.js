@@ -1,13 +1,32 @@
 import { DA_ORIGIN } from '../../utils/constants.js';
-import { isSmartOverwriteEnabled } from '../../loc/copy.js';
+import { createCopy, isSmartOverwriteEnabled } from '../../loc/copy.js';
+import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
+import { fromPath } from '../../../../nx2/utils/api.js';
+import {
+  checkSite, createCopyConfigLoader, getSource, sourceFetch,
+} from '../../../blocks/loc/utils/source.js';
 
 const DA_TRANSLATE = '/.da/translate.json';
-const DA_SOURCE = `${DA_ORIGIN}/source/`;
+
+// Helix 6 sites read from the source bus; legacy DA sites keep admin.da.live and the plugin token.
+export async function loadSource(path, token) {
+  const { org, site } = fromPath(path);
+  if (await checkSite(org, site)) return getSource(path);
+  return fetch(`${DA_ORIGIN}/source${path}`, { headers: { Authorization: `Bearer ${token}` } });
+}
+
+// Same copy engine setup as the translation app: Helix 6 pages and versions go to the source bus.
+export function createRolloutCopy(legacyFetch) {
+  return createCopy({
+    fetch: (url, opts) => sourceFetch(url, opts, { legacyFetch }),
+    daOrigin: DA_ADMIN,
+    loadConfig: createCopyConfigLoader({ legacyFetch }),
+  });
+}
 
 async function fetchConf(org, repo, token) {
-  const opts = { headers: { Authorization: `Bearer ${token}` } };
   try {
-    const resp = await fetch(`${DA_SOURCE}${org}/${repo}${DA_TRANSLATE}`, opts);
+    const resp = await loadSource(`/${org}/${repo}${DA_TRANSLATE}`, token);
     return resp.json();
   } catch {
     // eslint-disable-next-line no-console

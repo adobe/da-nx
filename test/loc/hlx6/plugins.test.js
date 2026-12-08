@@ -49,15 +49,16 @@ describe('loc plugins', () => {
       const { org, site } = makeSite({ hlx6: true });
       const legacy = [];
       const url = { source: `/${org}/${site}/en/page.html`, destination: `/${org}/${site}/apac/page.html` };
-      await createRolloutCopy(async (href) => { legacy.push(href); }).overwriteCopy(url, 'Rollout');
+      const copy = createRolloutCopy(async (href) => { legacy.push(href); });
+      await copy.overwriteCopy(url, 'Rollout', { recordBaseline: true });
       expect(url.status).to.equal('success');
       expect(legacy).to.deep.equal([]);
-      expect(calls.filter(({ url: href }) => href.startsWith(DA_ADMIN))).to.deep.equal([]);
-      expect(calls.filter(({ method }) => method === 'POST').map(({ url: href }) => new URL(href).pathname))
-        .to.deep.equal([
-          `/${org}/sites/${site}/source/apac/page.html`,
-          `/${org}/sites/${site}/source/apac/page.html/.versions`,
-        ]);
+      expect(calls.map(({ method, url: href }) => `${method} ${new URL(href).pathname}`)).to.deep.equal([
+        `GET /${org}/sites/${site}/source/.da/translate.json`,
+        `GET /${org}/sites/${site}/source/en/page.html`,
+        `POST /${org}/sites/${site}/source/apac/page.html`,
+        `POST /${org}/sites/${site}/source/apac/page.html/.versions`,
+      ]);
     });
   });
 
@@ -72,7 +73,7 @@ describe('loc plugins', () => {
         return respondWithPage({ url: href, method });
       };
       const url = { source: `/${org}/${site}/en/page.html`, destination: `/${org}/${site}/apac/page.html` };
-      await createRolloutCopy(legacyFetch).overwriteCopy(url, 'Rollout');
+      await createRolloutCopy(legacyFetch).overwriteCopy(url, 'Rollout', { recordBaseline: true });
       expect(url.status).to.equal('success');
       expect(calls).to.deep.equal([]);
       expect(legacy).to.deep.equal([
