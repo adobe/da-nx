@@ -110,20 +110,15 @@ class NxLocValidate extends LitElement {
     const snapshotUrlFragment = createSnapshotPrefix(this._snapshot);
     const resp = await getSource(`/${this._org}/${this._site}${snapshotUrlFragment}${extPath}`)
       .catch((error) => ({ error }));
-    if (resp.error) {
-      url.status = `error - ${resp.error.message}`;
-      this.requestUpdate();
-      return;
-    }
-    const text = await resp.text();
+    if (resp.error) this._message = { type: 'error', text: resp.error.message };
     const ok = resp.status === 200;
-    url.status = ok ? 'ready' : 'error - not found';
+    url.status = ok ? 'ready' : `error - ${resp.error ? 'no answer' : 'not found'}`;
     url.checked = ok;
     url.sheet = isSheet;
     url.extPath = extPath;
     url.fragment = url.pathname.includes('/fragments/');
     url.daEdit = `${DA_LIVE}/edit#/${this._org}/${this._site}${snapshotUrlFragment}${url.pathname}`;
-    if (ok) await this.findFragments(text);
+    if (ok) await this.findFragments(await resp.text());
     this.requestUpdate();
   }
 

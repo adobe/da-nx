@@ -29,6 +29,9 @@ describe('loc views on Helix 6', () => {
   afterEach(() => restoreFetch());
 
   describe('dashboard', () => {
+    // project-cache never closes its IndexedDB, so tests that read project details share one site.
+    const detailSite = makeSite({ hlx6: true });
+
     it('fetches, copies and archives projects through the source bus', async function projectActions() {
       this.timeout(5000);
       installFetch(({ method }) => {
@@ -113,11 +116,11 @@ describe('loc views on Helix 6', () => {
         ]);
       });
       const data = await createProjectData({
-        org, site, currentUser: 'me', initialType: 'active', handleError: () => {},
+        ...detailSite, currentUser: 'me', initialType: 'active', handleError: () => {},
       });
       const [project] = await data.getDetailsForProjects(0, 1);
-      expect(project.failedToLoad)
-        .to.equal(`Error while loading project /${org}/${site}/.da/translation/active/300 - No answer`);
+      const projectPath = `/${detailSite.org}/${detailSite.site}/.da/translation/active/300`;
+      expect(project.failedToLoad).to.equal(`Error while loading project ${projectPath} - No answer`);
     });
 
     it('treats a missing project folder as an empty list', async () => {
@@ -135,14 +138,15 @@ describe('loc views on Helix 6', () => {
       installFetch(({ url }) => (url.endsWith('/') ? json([
         { name: '100.json', 'content-type': 'application/json', 'last-modified': '2026-10-01T00:00:00.000Z' },
         { name: '200.json', 'content-type': 'application/json', 'last-modified': '2026-10-02T00:00:00.000Z' },
-      ]) : json({ org, site, title: 'Proj', langs: [] })));
+      ]) : json({ ...detailSite, title: 'Proj', langs: [] })));
       const data = await createProjectData({
-        org, site, currentUser: 'me', initialType: 'active', handleError: () => {},
+        ...detailSite, currentUser: 'me', initialType: 'active', handleError: () => {},
       });
       expect(data.getTotalCount()).to.equal(2);
       calls.length = 0;
       await data.getDetailsForProjects(0, 1);
-      expect(calls.map((call) => call.url)).to.deep.equal([`${base}/.da/translation/active/200.json`]);
+      const detailBase = `${AEM_API}/${detailSite.org}/sites/${detailSite.site}/source`;
+      expect(calls.map((call) => call.url)).to.deep.equal([`${detailBase}/.da/translation/active/200.json`]);
     });
 
     it('still reports authorization errors', async () => {

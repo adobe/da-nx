@@ -360,6 +360,12 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     baseUrls,
     true,
   );
+  const unread = urls.filter((url) => url.error);
+  if (unread.length) {
+    const reasons = unread.map((url) => url.error).join(', ');
+    conf.actions.sendMessage({ text: `Unable to submit ${lang.name}: ${reasons}`, type: 'error' });
+    return;
+  }
   lang.translation.status = 'not started';
   delete lang.waitingFor;
 
