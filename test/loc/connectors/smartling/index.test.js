@@ -545,13 +545,22 @@ describe('smartling connector - legacy origin rewriting', () => {
 
   describe('pending cancellations', () => {
     const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
-    const mockFetch = (states) => {
+    let jobCalls;
+    const mockFetch = (states, jobLocales = ['es-ES', 'fr-FR']) => {
+      jobCalls = 0;
       origFetch = window.fetch;
       window.fetch = async (url) => {
         const u = url.toString();
-        const uid = Object.keys(states).find((k) => u.includes(`/processes/${k}`));
-        if (uid) {
+        if (u.includes('/processes/')) {
+          const uid = Object.keys(states).find((k) => u.includes(`/processes/${k}`));
+          if (!uid) return new Response('', { status: 404 });
           const body = { response: { data: { processState: states[uid] } } };
+          return new Response(JSON.stringify(body), { status: 200 });
+        }
+        if (u.endsWith('/jobs/job-1')) {
+          jobCalls += 1;
+          if (!jobLocales) return new Response('', { status: 404 });
+          const body = { response: { data: { targetLocaleIds: jobLocales } } };
           return new Response(JSON.stringify(body), { status: 200 });
         }
         return fileStatusResponse(10, [localeCounts('es-ES', 5), localeCounts('fr-FR', 10)]);
@@ -621,8 +630,51 @@ describe('smartling connector - legacy origin rewriting', () => {
       expect(langs[0].translation.cancelPending).to.equal(true);
     });
 
-    it('leaves a legacy pending lang without a process uid pending', async () => {
+    it('marks a pending lang without a process uid cancelled when its locale left the job', async () => {
+      mockFetch({}, ['es-ES']);
+      const langs = [{ code: 'fr-FR', translation: { status: '40% translated', translated: 1, cancelPending: true } }];
+      const saves = await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(langs[0].translation.translated).to.equal(0);
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(saves).to.equal(1);
+    });
+
+    it('resumes tracking a pending lang without a process uid when its locale is still in the job', async () => {
       mockFetch({});
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: '40% translated', cancelPending: true } }];
+      const messages = [];
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(messages.some((m) => m.type === 'warning' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('checks the job when Smartling has no record of the cancel process', async () => {
+      mockFetch({}, ['es-ES']);
+      const langs = [pendingLang('fr-FR', 'process-gone')];
+      await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+    });
+
+    it('fetches the job once for several pending langs without a process', async () => {
+      mockFetch({}, []);
+      const langs = [
+        { code: 'fr-FR', translation: { status: 'translated', cancelPending: true } },
+        pendingLang('es-ES', 'process-gone'),
+      ];
+      await run(langs);
+
+      expect(langs.map((l) => l.translation.status)).to.deep.equal(['cancelled', 'cancelled']);
+      expect(jobCalls).to.equal(1);
+    });
+
+    it('keeps the lang pending when the job lookup fails', async () => {
+      mockFetch({}, null);
       const langs = [{ code: 'fr-FR', translation: { status: 'translated', cancelPending: true } }];
       await run(langs);
 

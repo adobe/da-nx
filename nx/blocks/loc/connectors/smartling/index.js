@@ -620,7 +620,8 @@ function wait(ms) {
  * @param {string} params.jobUid - The job the process belongs to.
  * @param {string} params.processUid - The process to look up.
  * @returns {Promise<string>} The `processState` reported by Smartling
- *  (IN_PROGRESS, COMPLETED, or FAILED), or 'ERROR' if the request failed.
+ *  (IN_PROGRESS, COMPLETED, or FAILED), 'NOT_FOUND' if Smartling has no
+ *  record of the process, or 'ERROR' if the request failed.
  */
 async function fetchProcessState({
   org, site, env, endpoint, projectId, jobUid, processUid,
@@ -628,9 +629,32 @@ async function fetchProcessState({
   const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}/processes/${processUid}`;
   const opts = { headers: { Authorization: `Bearer ${await getToken(org, site, env)}` } };
   const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
+  if (resp.status === 404) return 'NOT_FOUND';
   if (!resp.ok) return 'ERROR';
   const json = await resp.json();
   return json.response.data.processState;
+}
+
+/**
+ * Fetches the locales a Smartling job still targets.
+ * @param {Object} params
+ * @param {string} params.org - The DA org.
+ * @param {string} params.site - The DA site.
+ * @param {string} params.env - The environment key (e.g. 'prod').
+ * @param {string} params.endpoint - The resolved Smartling API origin.
+ * @param {string} params.projectId - The Smartling project id.
+ * @param {string} params.jobUid - The job to look up.
+ * @returns {Promise<{targetLocaleIds: string[]}|{error: string, status: number}>}
+ */
+async function fetchJobLocales({
+  org, site, env, endpoint, projectId, jobUid,
+}) {
+  const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}`;
+  const opts = { headers: { Authorization: `Bearer ${await getToken(org, site, env)}` } };
+  const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
+  if (!resp.ok) return { error: `Could not get job ${jobUid}`, status: resp.status };
+  const json = await resp.json();
+  return { targetLocaleIds: json?.response?.data?.targetLocaleIds || [] };
 }
 
 /**
@@ -643,13 +667,14 @@ async function fetchProcessState({
  * @param {string} params.projectId - The Smartling project id.
  * @param {string} params.jobUid - The job the process belongs to.
  * @param {string} params.processUid - The process to poll.
- * @returns {Promise<string>} 'COMPLETED', 'FAILED', 'ERROR' (poll failed), or 'TIMEOUT'.
+ * @returns {Promise<string>} 'COMPLETED', 'FAILED', 'NOT_FOUND', 'ERROR'
+ *  (poll failed), or 'TIMEOUT'.
  */
 async function pollJobProcess(params) {
   for (let attempt = 0; attempt < MAX_PROCESS_POLL_ATTEMPTS; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
     const processState = await fetchProcessState(params);
-    if (['COMPLETED', 'FAILED', 'ERROR'].includes(processState)) return processState;
+    if (['COMPLETED', 'FAILED', 'NOT_FOUND', 'ERROR'].includes(processState)) return processState;
     // eslint-disable-next-line no-await-in-loop
     await wait(PROCESS_POLL_INTERVAL_MS);
   }
@@ -713,7 +738,7 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
     if (processState !== 'COMPLETED') {
       lang.translation.cancelPending = true;
       lang.translation.cancelProcessUid = processUid;
-      const reason = processState === 'ERROR'
+      const reason = ['ERROR', 'NOT_FOUND'].includes(processState)
         ? 'could not check the cancellation progress'
         : 'did not finish in time';
       sendMessage({ text: `Canceling ${lang.name} ${reason}. Status will update on the next check.`, type: 'warning' });
@@ -800,8 +825,11 @@ function getLangProgress({ code, fileStatuses }) {
  * Resolves langs whose cancel (`translation.cancelPending`) outlived
  * `cancelTranslation`'s polling by checking the persisted cancel process.
  * COMPLETED marks the lang 'cancelled'; FAILED clears the pending flag so
- * the lang reverts to normal progress tracking. Anything else, including a
- * lang with no persisted process id, stays pending.
+ * the lang reverts to normal progress tracking. If there is no process to
+ * check (no `cancelProcessUid`, or Smartling has no record of it), the
+ * job's target locales decide: a removed locale is 'cancelled', a locale
+ * still in the job reverts to normal tracking with a warning. Anything
+ * else, including a failed lookup, stays pending.
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
@@ -816,28 +844,53 @@ function getLangProgress({ code, fileStatuses }) {
 async function resolvePendingCancels({
   org, site, env, endpoint, projectId, jobUid, langs, sendMessage,
 }) {
-  const pending = langs.filter((l) => l.translation.cancelPending
-    && l.translation.cancelProcessUid);
-  const results = await Promise.all(pending.map(async (lang) => {
-    const processState = await fetchProcessState({
-      org, site, env, endpoint, projectId, jobUid, processUid: lang.translation.cancelProcessUid,
+  let jobLocales;
+  const getJobLocales = () => {
+    jobLocales ??= fetchJobLocales({
+      org, site, env, endpoint, projectId, jobUid,
     });
+    return jobLocales;
+  };
+  const markCancelled = (lang) => {
+    delete lang.translation.cancelPending;
+    delete lang.translation.cancelProcessUid;
+    lang.translation.translated = 0;
+    lang.translation.status = 'cancelled';
+  };
+  const clearPending = (lang) => {
+    delete lang.translation.cancelPending;
+    delete lang.translation.cancelProcessUid;
+  };
+
+  const pending = langs.filter((l) => l.translation.cancelPending);
+  const results = await Promise.all(pending.map(async (lang) => {
+    const processState = lang.translation.cancelProcessUid
+      ? await fetchProcessState({
+        org, site, env, endpoint, projectId, jobUid, processUid: lang.translation.cancelProcessUid,
+      })
+      : 'NOT_FOUND';
     // A save can finish while the request is in flight; don't overwrite it.
     if (!lang.translation.cancelPending) return false;
     if (processState === 'COMPLETED') {
-      delete lang.translation.cancelPending;
-      delete lang.translation.cancelProcessUid;
-      lang.translation.translated = 0;
-      lang.translation.status = 'cancelled';
+      markCancelled(lang);
       return true;
     }
     if (processState === 'FAILED') {
-      delete lang.translation.cancelPending;
-      delete lang.translation.cancelProcessUid;
+      clearPending(lang);
       sendMessage({ text: `Canceling ${lang.name} failed: Smartling reported the cancel process failed.`, type: 'error' });
       return true;
     }
-    return false;
+    if (processState !== 'NOT_FOUND') return false;
+
+    const { targetLocaleIds, error } = await getJobLocales();
+    if (error || !lang.translation.cancelPending) return false;
+    if (!targetLocaleIds.includes(lang.code)) {
+      markCancelled(lang);
+      return true;
+    }
+    clearPending(lang);
+    sendMessage({ text: `Canceling ${lang.name} did not finish. Smartling still lists it in the job, so its progress is tracked again.`, type: 'warning' });
+    return true;
   }));
   return results.some(Boolean);
 }
@@ -859,11 +912,13 @@ async function resolvePendingCancels({
  *  that locale, otherwise the lowest per-file progress, e.g. '62%
  *  translated') and `translation.translated` (number of files at 100%).
  *  A lang with a pending cancel (`translation.cancelPending`) is resolved
- *  from its cancel process (`translation.cancelProcessUid`): COMPLETED
- *  becomes `'cancelled'`, FAILED reverts to normal tracking, anything else
- *  stays pending and its file progress is ignored. A lang already at
- *  `'complete'` or `'cancelled'` is left untouched. If no lang needs file
- *  progress, skips the file status calls entirely.
+ *  from its cancel process (`translation.cancelProcessUid`), or from the
+ *  job's target locales when there is no process to check; see
+ *  `resolvePendingCancels`. While pending, its file progress is ignored. A lang with
+ *  `translation.submissionFailed` is skipped, since its job holds only some
+ *  of the urls. A lang already at `'complete'` or `'cancelled'` is left
+ *  untouched. If no lang needs file progress, skips the file status calls
+ *  entirely.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks;
  *  `sendMessage` surfaces an error if no job has been created yet, or
