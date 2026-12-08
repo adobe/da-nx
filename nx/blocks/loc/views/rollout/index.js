@@ -32,6 +32,7 @@ function getRespStatusText(status) {
     404: 'Not found',
     401: 'Not authorized',
     403: 'Not authorized',
+    429: 'Too many requests, try again in a few minutes',
   };
   return codeToText[status];
 }

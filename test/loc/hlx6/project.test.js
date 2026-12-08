@@ -80,11 +80,12 @@ describe('loc project storage on Helix 6', () => {
     expect(calls[0].url).to.equal(`${base}/en/page.html`);
     expect(calls[1].method).to.equal('POST');
     expect(calls[1].url).to.equal(`${base}/en/us/page.html`);
-    expect(calls[1].body).to.include('<p>Hello</p>');
+    expect(await calls[1].body.text()).to.include('<p>Hello</p>');
     expect(calls[2].url).to.include(`${base}/en/us/page.html/.versions`);
   });
 
-  it('merges by reading both copies and the site config from the source bus', async () => {
+  it('merges by reading both copies and the site config from the source bus', async function merges() {
+    this.timeout(5000);
     const regional = DOC.replace('Hello', 'Hallo');
     installFetch(({ method, url }) => {
       if (method === 'POST') return new Response('', { status: 201 });
@@ -104,7 +105,7 @@ describe('loc project storage on Helix 6', () => {
     ]);
     const write = calls.find((call) => call.method === 'POST' && !call.url.includes('/.versions'));
     expect(write.url).to.equal(`${base}/en/us/page.html`);
-    expect(write.body).to.include('da-diff-added');
+    expect(await write.body.text()).to.include('da-diff-added');
     expect(calls.every((call) => call.url.startsWith(AEM_API))).to.equal(true);
   });
 

@@ -4,12 +4,14 @@ import {
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
 import { createConfigLoader } from '../../../public/loc/copy.js';
 
-// api.aem.live allows 10 requests per second per project, and its 429 carries no
-// CORS headers, so the browser only sees a network error.
+// api.aem.live counts 10 requests/s per site and counts preflights too; 4 leaves room for editors.
+const HLX6_COUNTED_PER_SECOND = 4;
+const HLX6_MIN_START_INTERVAL_MS = 2000 / HLX6_COUNTED_PER_SECOND;
 const HLX6_MAX_IN_FLIGHT = 4;
-const HLX6_MIN_START_INTERVAL_MS = 125;
 const HLX6_RETRY_DELAYS_MS = [5000, 20000, 60000];
-const MAX_RETRY_AFTER_MS = 60000;
+// A tripped limit answers every call with 429 for 60 s; a 429 on the preflight is a TypeError.
+const PENALTY_MS = 60000;
+const GIVE_UP_MESSAGE = 'No answer from the AEM API. The site may be rate limited, try again in a few minutes.';
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -62,11 +64,9 @@ export function createLimiter({
 
 const isRetryable = (result) => result?.status === 429 || result?.status === 503;
 
-function getRetryDelay({ result, attempt, delays }) {
-  const header = result?.headers?.get?.('x-retry-after') || result?.headers?.get?.('retry-after');
-  const seconds = Number(header);
-  if (seconds > 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
-  return delays[attempt];
+function getPenalty(result) {
+  const seconds = Number(result?.headers?.get?.('retry-after'));
+  return seconds > 0 ? Math.min(seconds * 1000, PENALTY_MS) : PENALTY_MS;
 }
 
 export async function withRetry(task, {
@@ -77,15 +77,17 @@ export async function withRetry(task, {
   try {
     result = await limiter(task, { signal });
   } catch (e) {
-    if (e?.name === 'AbortError') throw e;
+    if (!(e instanceof TypeError)) throw e;
     error = e;
   }
   if (!error && !isRetryable(result)) return result;
+  const penalty = error || result.status === 429;
+  if (penalty) limiter.pause(error ? PENALTY_MS : getPenalty(result));
   if (attempt >= delays.length) {
-    if (error) throw error;
+    if (error) throw new Error(GIVE_UP_MESSAGE, { cause: error });
     return result;
   }
-  limiter.pause(getRetryDelay({ result, attempt, delays }));
+  if (!penalty) limiter.pause(delays[attempt]);
   return withRetry(task, {
     limiter, signal, delays, attempt: attempt + 1,
   });
@@ -103,7 +105,8 @@ export async function checkSite(org, site) {
   }
 }
 
-const daAdmin = (kind, path, opts) => daFetch({ url: `${DA_ADMIN}/${kind}${path}`, opts });
+const daFetchUrl = (url, opts) => daFetch({ url, opts });
+const daAdmin = (kind, path, opts) => daFetchUrl(`${DA_ADMIN}/${kind}${path}`, opts);
 
 const toForm = (name, value) => {
   const body = new FormData();
@@ -121,10 +124,9 @@ async function run(path, task, { retry = true, signal, legacy } = {}) {
     maxInFlight: HLX6_MAX_IN_FLIGHT,
     minIntervalMs: HLX6_MIN_START_INTERVAL_MS,
   });
-  const paced = () => task(hlx6);
-  return retry
-    ? withRetry(paced, { limiter: limiters[key], signal })
-    : limiters[key](paced, { signal });
+  return withRetry(() => task(hlx6), {
+    limiter: limiters[key], signal, delays: retry ? HLX6_RETRY_DELAYS_MS : [],
+  });
 }
 
 export async function getSource(path, { noCache, signal } = {}) {
@@ -176,12 +178,12 @@ export function createVersion(path, label) {
 const DA_ROUTES = ['source', 'versionsource'].map((kind) => ({ kind, prefix: `${DA_ADMIN}/${kind}` }));
 
 // The public copy engine builds DA admin URLs; on Helix 6 they go to the source bus instead.
-export async function sourceFetch(href, opts = {}) {
+export async function sourceFetch(href, opts = {}, { legacyFetch = daFetchUrl } = {}) {
   const route = DA_ROUTES.find(({ prefix }) => href.startsWith(`${prefix}/`));
-  if (!route) return daFetch({ url: href, opts });
+  if (!route) return legacyFetch(href, opts);
   const path = href.slice(route.prefix.length);
   const { org, site } = fromPath(path);
-  if (!(await checkSite(org, site))) return daFetch({ url: href, opts });
+  if (!(await checkSite(org, site))) return legacyFetch(href, opts);
   if (route.kind === 'versionsource') {
     const { label } = opts.body ? JSON.parse(opts.body) : {};
     return createVersion(path, label);
@@ -190,11 +192,6 @@ export async function sourceFetch(href, opts = {}) {
   const body = opts.body instanceof FormData ? opts.body.get('data') : opts.body;
   return saveSource(path, body);
 }
-
-const loadLegacyConfig = createConfigLoader({
-  fetch: (url, opts) => daFetch({ url, opts }),
-  daOrigin: DA_ADMIN,
-});
 
 const hlx6Configs = {};
 
@@ -206,12 +203,15 @@ async function loadHlx6Config({ org, site }) {
 }
 
 // Helix 6 has no org-level source, so only the site's translate.json counts.
-export async function loadCopyConfig({ org, site }) {
-  if (!(await checkSite(org, site))) return loadLegacyConfig({ org, site });
-  const key = `/${org}/${site}`;
-  hlx6Configs[key] ??= loadHlx6Config({ org, site }).catch((error) => {
-    delete hlx6Configs[key];
-    throw error;
-  });
-  return hlx6Configs[key];
+export function createCopyConfigLoader({ legacyFetch = daFetchUrl } = {}) {
+  const loadLegacyConfig = createConfigLoader({ fetch: legacyFetch, daOrigin: DA_ADMIN });
+  return async ({ org, site }) => {
+    if (!(await checkSite(org, site))) return loadLegacyConfig({ org, site });
+    const key = `/${org}/${site}`;
+    hlx6Configs[key] ??= loadHlx6Config({ org, site }).catch((error) => {
+      delete hlx6Configs[key];
+      throw error;
+    });
+    return hlx6Configs[key];
+  };
 }

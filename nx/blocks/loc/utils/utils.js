@@ -1,8 +1,8 @@
 import { DA_ADMIN, setPageTitle } from '../../../../nx2/utils/utils.js';
-import { daFetch, loadIms, source } from '../../../../nx2/utils/api.js';
+import { daFetch, loadIms } from '../../../../nx2/utils/api.js';
 import { createCopy } from '../../../public/loc/copy.js';
 import {
-  checkSite, getSource, loadCopyConfig, saveSource, sourceFetch,
+  checkSite, createCopyConfigLoader, getSource, sourceFetch,
 } from './source.js';
 import fetchWithRetry from './fetchWithRetry.js';
 import createRateLimiter from './rateLimiter.js';
@@ -52,25 +52,13 @@ export function daFetchWithRetry(url, opts = {}) {
   });
 }
 
-/**
- * Saves a source document, rate limited per site and retrying 429 and
- * 5xx responses with backoff.
- * @param {Object} args - `source.save` arguments.
- * @returns {Promise<Response>}
- */
-export function saveSourceWithRetry(args) {
-  const limiter = getWriteLimiter(args.org, args.site);
-  return fetchWithRetry(undefined, undefined, {
-    ...DA_RETRY,
-    fetch: () => limitWrite(limiter, () => source.save({ ...args })),
-  });
-}
+const legacy = { legacyFetch: daFetchWithRetry };
+const retryFetch = (url, opts) => sourceFetch(url, opts, legacy);
 
 export const copy = createCopy({
-  fetch: sourceFetch,
+  fetch: retryFetch,
   daOrigin: DA_ADMIN,
-  loadConfig: loadCopyConfig,
-  saveSource: ({ org, site, path, body }) => saveSource(`/${org}/${site}${path}`, body),
+  loadConfig: createCopyConfigLoader(legacy),
 });
 
 const CONFIG_PATH = '/.da/translate.json';
@@ -512,9 +500,19 @@ async function fetchProject({ path, updates, updateDocTitle = true }) {
   // If there's no updates, and there's a cache, use it.
   if (!updates && PROJECT_CACHE[path]) return { project: PROJECT_CACHE[path] };
 
-  const resp = await (updates
-    ? saveSource(`${path}.json`, JSON.stringify(updates))
-    : getSource(`${path}.json`));
+  const opts = {};
+  if (updates) {
+    const content = JSON.stringify(updates);
+    const data = new Blob([content], { type: 'application/json' });
+
+    const body = new FormData();
+    body.append('data', data);
+
+    opts.method = 'POST';
+    opts.body = body;
+  }
+
+  const resp = await retryFetch(`${DA_ADMIN}/source${path}.json`, opts);
   if (!resp.ok) {
     if (resp.status === 401 || resp.status === 403) {
       const [org, site] = path.substring(1).split('/');

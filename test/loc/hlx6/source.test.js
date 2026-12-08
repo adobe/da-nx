@@ -1,11 +1,12 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  getSource, saveSource, listSource, moveSource, createVersion, sourceFetch, loadCopyConfig,
+  getSource, saveSource, listSource, moveSource, createVersion, sourceFetch, createCopyConfigLoader,
 } from '../../../nx/blocks/loc/utils/source.js';
 import {
   AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch,
 } from './mock-fetch.js';
 
+const loadCopyConfig = createCopyConfigLoader();
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 describe('loc source helpers', () => {
