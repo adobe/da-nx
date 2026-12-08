@@ -80,8 +80,8 @@ export function createPacedFetch({
   };
 
   // retry: false for writes: a network error or 503 doesn't say whether the write happened.
-  return async (url, opts, { retry = true } = {}) => {
-    const giveUpAt = now() + maxWaitMs;
+  return async (url, opts, { retry = true, maxWaitMs: callMaxWaitMs = maxWaitMs } = {}) => {
+    const giveUpAt = now() + callMaxWaitMs;
     await acquireSlot();
     try {
       let last = {};
@@ -89,6 +89,7 @@ export function createPacedFetch({
         if (!(await limiter.acquire(giveUpAt))) return unwrap(last);
         last = await attemptFetch(url, opts);
         const { resp, error } = last;
+        if (['AbortError', 'TimeoutError'].includes(error?.name)) throw error;
         // A 429 on the preflight reaches the browser as a network error.
         const penaltyMs = error ? PENALTY_MS : resp.status === 429 && getRetryAfterMs(resp);
         if (penaltyMs) limiter.backoff(penaltyMs / 1000);

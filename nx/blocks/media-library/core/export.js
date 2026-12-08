@@ -61,6 +61,7 @@ function escapeHtml(str) {
 }
 
 const DA_SDK_LOAD_MS = 3000;
+const SOURCE_CHECK_TIMEOUT_MS = 5000;
 
 async function getDaSdkActions() {
   const { default: DA_SDK } = await import('../../../utils/sdk.js');
@@ -107,17 +108,17 @@ async function resolveImageAuthoringUrl({ media, org, repo }) {
   const url = new URL(mediaUrl, `https://main--${repo}--${org}.aem.page`);
   if (getFileName(url.href).startsWith(MEDIA_UNDERSCORE_PREFIX)) return mediaUrl;
 
-  const [{ daFetch }, { DA_ADMIN, DA_CONTENT }] = await Promise.all([
-    import('./ims-adapter.js'),
+  const [{ fetchSource }, { DA_CONTENT }] = await Promise.all([
+    import('./source.js'),
     import('../../../utils/utils.js'),
   ]);
   const sourcePath = `/${org}/${repo}${url.pathname}`;
-  const response = await daFetch(`${DA_ADMIN}/source${sourcePath}`, {
+  const response = await fetchSource(sourcePath, {
     method: 'HEAD',
-    cache: 'no-store',
-    signal: AbortSignal.timeout(5000),
-  });
+    signal: AbortSignal.timeout(SOURCE_CHECK_TIMEOUT_MS),
+  }, { maxWaitMs: SOURCE_CHECK_TIMEOUT_MS });
   if (response.status === 404) return mediaUrl;
+  if (response.status === 429) throw new Error(getMessage('SITE_BUSY'));
   if (!response.ok) {
     throw new Error(getMessage('NOTIFY_IMAGE_SOURCE_CHECK_FAILED', { status: response.status }));
   }

@@ -8,6 +8,7 @@ import {
   getFileName,
 } from '../../core/files.js';
 import { IndexConfig } from '../../core/constants.js';
+import { getListUrl, toListItems } from '../../core/source-api.js';
 
 export async function reconcileSourceAliases({
   index, org, repo, sourceOrigin, imsToken, listings = new Map(),
@@ -22,7 +23,8 @@ export async function reconcileSourceAliases({
     const tokens = new Set();
     let continuationToken;
     do {
-      const response = await workerDaFetch(`${sourceOrigin}/list/${org}/${repo}${folder}`, imsToken, {
+      const listPath = `/${org}/${repo}${folder}`;
+      const response = await workerDaFetch(getListUrl({ sourceOrigin, path: listPath }), imsToken, {
         headers: continuationToken ? { 'da-continuation-token': continuationToken } : {},
       });
       if (response.status === 404 && !continuationToken) break;
@@ -32,7 +34,8 @@ export async function reconcileSourceAliases({
         listings.set(folder, null);
         return;
       }
-      const items = await response.json();
+      const body = await response.json();
+      const items = Array.isArray(body) && toListItems({ sourceOrigin, path: listPath, body });
       if (!Array.isArray(items) || items.some((item) => typeof item.path !== 'string')) {
         throw new Error(`Invalid source listing for ${folder || '/'}`);
       }

@@ -56,7 +56,8 @@ describe('media authoring URLs', () => {
     const sourceCalls = fetchStub.getCalls().filter(({ args }) => args[0] === sourceUrl);
     expect(sourceCalls.length).to.equal(urls.length);
     sourceCalls.forEach(({ args }) => {
-      expect(args[1]).to.include({ method: 'HEAD', cache: 'no-store' });
+      expect(args[1].method).to.equal('HEAD');
+      expect(args[1].cache).to.equal(undefined);
     });
   });
 
@@ -99,7 +100,7 @@ describe('media authoring URLs', () => {
     fetchStub.withArgs(sourceUrl).resolves(new Response(null, { status: 404 }));
     await copyMediaToClipboard({ url: namedUrl }, 'org', 'site');
     expect(await copiedHtml()).to.equal(`<img src="${namedUrl}">`);
-    expect(fetchStub.firstCall.args[0]).to.equal(sourceUrl);
+    expect(fetchStub.getCalls().some(({ args }) => args[0] === sourceUrl)).to.equal(true);
   });
 
   it('reports source verification failures instead of copying an unverified URL', async () => {
