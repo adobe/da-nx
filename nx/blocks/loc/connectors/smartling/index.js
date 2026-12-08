@@ -643,9 +643,8 @@ function wait(ms) {
  * @param {string} params.projectId - The Smartling project id.
  * @param {string} params.jobUid - The job the process belongs to.
  * @param {string} params.processUid - The process to look up.
- * @returns {Promise<string>} The `processState` reported by Smartling
- *  (IN_PROGRESS, COMPLETED, or FAILED), 'NOT_FOUND' if Smartling has no
- *  record of the process, or 'ERROR' if the request failed.
+ * @returns {Promise<string>} 'IN_PROGRESS', 'COMPLETED', 'FAILED',
+ *  'NOT_FOUND' or 'ERROR'.
  */
 async function fetchProcessState({
   org, site, env, endpoint, projectId, jobUid, processUid,
@@ -707,10 +706,8 @@ async function pollJobProcess(params) {
 }
 
 /**
- * Cancels one language by removing its locale from the shared job (not
- * `cancelJob`, which would cancel every language). Polls async (202) removals;
- * a 202 without a `processUid` is an error. If polling doesn't finish, the
- * lang keeps `cancelPending`/`cancelProcessUid` for `getStatusAll` to resolve.
+ * Removes one locale from the shared job (`cancelJob` would cancel all).
+ * If async polling doesn't finish, leaves `cancelPending` for `getStatusAll`.
  * @param {Object} params
  * @param {Object} params.service - The service configuration.
  * @param {Object} params.lang - Set to `cancelled` on success.
@@ -778,18 +775,14 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
 }
 
 /**
- * Computes a locale's translation progress for one file per Smartling's
- * "Checking File Translation Status" formula. Unauthorized strings stay in
- * the denominator, so a file with any unauthorized string can never reach
- * 100% (otherwise source-language text bleeds through into the download).
- * The result is floored: 99.9999% reports as 99%.
+ * A locale's floored progress for one file. Unauthorized strings stay in the
+ * denominator so a file can't reach 100% while any remain.
  * @param {Object} params
  * @param {number} params.totalStringCount - Strings in the file.
  * @param {number} [params.completedStringCount] - Published strings.
  * @param {number} [params.excludedStringCount] - Strings excluded from
  *  translation.
- * @returns {number} Progress percentage, 0-100; 100 only when nothing is
- *  left to translate or every non-excluded string is complete.
+ * @returns {number} 0-100.
  */
 export function translationProgress({
   totalStringCount, completedStringCount = 0, excludedStringCount = 0,
@@ -800,9 +793,7 @@ export function translationProgress({
 }
 
 /**
- * Fetches per-locale string counts for one file. Unlike the job progress
- * endpoint this is not job-scoped and reports on unauthorized strings via
- * the file-level `totalStringCount`.
+ * Fetches per-locale string counts for one file (not job-scoped).
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
@@ -811,10 +802,7 @@ export function translationProgress({
  * @param {string} params.projectId - The Smartling project id.
  * @param {string} params.fileUri - The file's Smartling URI.
  * @param {string} params.path - The file's DA base path, for error messages.
- * @returns {Promise<{totalStringCount: number, items: Object[]}|{error: string, status: number}>}
- *  The file's total string count (0 for a file with nothing to translate)
- *  and per-locale `{ localeId, authorizedStringCount, completedStringCount,
- *  excludedStringCount }` items, or an error object on failure.
+ * @returns {Promise<{totalStringCount, items}|{error, status}>}
  */
 async function fetchFileStatus({
   org, site, env, endpoint, projectId, fileUri, path,
@@ -835,9 +823,8 @@ async function fetchFileStatus({
  * @param {Object} params
  * @param {string} params.code - The language's locale code.
  * @param {Object[]} params.fileStatuses - Results of `fetchFileStatus`.
- * @returns {number[]} One progress value per file; a file with no strings
- *  counts as 100, and a locale Smartling doesn't list for a file with
- *  strings counts as 0, never as complete.
+ * @returns {number[]} One value per file: 100 if the file has no strings,
+ *  0 if the locale is missing.
  */
 function getLangProgress({ code, fileStatuses }) {
   return fileStatuses.map(({ totalStringCount, items }) => {
@@ -848,14 +835,9 @@ function getLangProgress({ code, fileStatuses }) {
 }
 
 /**
- * Resolves langs whose cancel (`translation.cancelPending`) outlived
- * `cancelTranslation`'s polling by checking the persisted cancel process.
- * COMPLETED marks the lang 'cancelled'; FAILED clears the pending flag so
- * the lang reverts to normal progress tracking. If there is no process to
- * check (no `cancelProcessUid`, or Smartling has no record of it), the
- * job's target locales decide: a removed locale is 'cancelled', a locale
- * still in the job reverts to normal tracking with a warning. Anything
- * else, including a failed lookup, stays pending.
+ * Resolves langs whose cancel outlived `cancelTranslation`'s polling, using
+ * the cancel process or, if none, the job's target locales. Unresolved
+ * lookups stay pending.
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
@@ -922,35 +904,19 @@ async function resolvePendingCancels({
 }
 
 /**
- * Refreshes translation status for every target language of a job from
- * per-file, per-locale string counts (Smartling's
- * getFileTranslationStatusAllLocales), instead of the job-scoped
- * `percentComplete`, which ignores unauthorized strings and reports `null`
- * for locales it has no content for.
+ * Refreshes each lang's status from per-file string counts rather than the
+ * job's `percentComplete`, which ignores unauthorized strings.
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
- * @param {Object} params.service - The service configuration; reads
- *  `jobUid.value` (set by `sendAllLanguages`) to confirm something was
- *  sent, and `fileUriPrefix.value` to build each file's URI.
- * @param {Object[]} params.langs - Target languages; mutated in place with
- *  `translation.status` ('translated' only once every file is at 100% for
- *  that locale, otherwise the lowest per-file progress, e.g. '62%
- *  translated') and `translation.translated` (number of files at 100%).
- *  A lang with a pending cancel (`translation.cancelPending`) is resolved
- *  from its cancel process (`translation.cancelProcessUid`), or from the
- *  job's target locales when there is no process to check; see
- *  `resolvePendingCancels`. While pending, its file progress is ignored. A lang with
- *  `translation.submissionFailed` is skipped, since its job holds only some
- *  of the urls. A lang already at `'complete'` or `'cancelled'` is left
- *  untouched. If no lang needs file progress, skips the file status calls
- *  entirely.
+ * @param {Object} params.service - Reads `jobUid` and `fileUriPrefix`.
+ * @param {Object[]} params.langs - Mutated: `translation.status` is the lowest
+ *  per-file progress (or 'translated'); `translation.translated` counts files
+ *  at 100%. Pending cancels resolve via `resolvePendingCancels`; failed,
+ *  complete and cancelled langs are skipped.
  * @param {Object[]} params.urls - The urls in the project.
- * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks;
- *  `sendMessage` surfaces an error if no job has been created yet, or
- *  lists every file whose status request fails. A failed file counts as
- *  not done: progress comes from the other files, capped at 99%, so no
- *  lang becomes 'translated'. If every file fails, langs are untouched.
+ * @param {Object} params.actions - `{ saveState, sendMessage }`. A failed file
+ *  caps progress at 99%; if all fail, langs are untouched.
  * @returns {Promise<void>}
  */
 export async function getStatusAll({
