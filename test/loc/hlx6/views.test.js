@@ -164,6 +164,25 @@ describe('loc views on Helix 6', () => {
       await waitFor(() => calls.some((call) => call.url.includes('/.versions')));
       expect(calls.every((call) => call.url.startsWith(AEM_API))).to.equal(true);
     });
+
+    it('lists each source it could not read and why', async () => {
+      installFetch(({ url }) => {
+        if (url.endsWith('.json')) return new Response('', { status: 404 });
+        throw new Error('No answer');
+      });
+      const lang = { name: 'English', location: '/en', locales: [{ code: '/en/us' }], rollout: {} };
+      const result = await rolloutLang({
+        org,
+        site,
+        title: 'Proj',
+        options: { 'source.language': { location: '/en' }, 'rollout.conflict.behavior': 'overwrite' },
+        lang,
+        urls: [{ suppliedPath: '/en/page' }],
+        actions: { requestUpdate: () => {} },
+      });
+      expect(result.errors.map(({ error }) => error))
+        .to.deep.equal([`Error fetching content from /${org}/${site}/en/page.html - No answer`]);
+    });
   });
 
   describe('translate', () => {
@@ -176,6 +195,15 @@ describe('loc views on Helix 6', () => {
       const contentCall = calls.find((call) => call.url === `${base}/en/page.html`);
       expect(contentCall).to.exist;
       expect(contentCall.headers['Cache-Control']).to.be.undefined;
+    });
+
+    it('marks each page it could not read and why', async () => {
+      installFetch(({ url }) => {
+        if (url.endsWith('/.da/translate.json')) return json({ config: { data: [] } });
+        throw new Error('No answer');
+      });
+      const { urls } = await getUrls(org, site, {}, '/en', '/en', [{ suppliedPath: '/en/page' }], true);
+      expect(urls[0].error).to.equal('Error fetching content from /en/page.html - No answer');
     });
 
     it('counts copies saved with 201 as saved', async () => {
@@ -211,6 +239,20 @@ describe('loc views on Helix 6', () => {
       await Validate.prototype.checkUrl.call(ctx, url);
       expect(calls[0].url).to.equal(`${base}/en/page.html`);
       expect(url.status).to.equal('ready');
+    });
+
+    it('marks a url it could not check and why', async () => {
+      installFetch(() => { throw new Error('No answer'); });
+      const Validate = customElements.get('nx-loc-validate');
+      const ctx = {
+        _org: org,
+        _site: site,
+        findFragments: async () => {},
+        requestUpdate: () => {},
+      };
+      const url = new URL(`https://main--${site}--${org}.aem.page/en/page`);
+      await Validate.prototype.checkUrl.call(ctx, url);
+      expect(url.status).to.equal('error - No answer');
     });
   });
 

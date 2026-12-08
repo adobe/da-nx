@@ -54,6 +54,7 @@ describe('loc source helpers', () => {
       expect(calls[0].method).to.equal('PUT');
       expect(`${copy.origin}${copy.pathname}`).to.equal(`${AEM_API}/${org}/sites/${site}/source/.da/translation/archive/1.json`);
       expect(copy.searchParams.get('source')).to.equal('/.da/translation/active/1.json');
+      expect(copy.searchParams.get('collision')).to.equal('overwrite');
       expect(calls[1].method).to.equal('DELETE');
       expect(calls[1].url).to.equal(`${AEM_API}/${org}/sites/${site}/source/.da/translation/active/1.json`);
     });

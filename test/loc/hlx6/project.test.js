@@ -36,6 +36,13 @@ describe('loc project storage on Helix 6', () => {
     expect(calls[1].url).to.equal(`${base}/.da/translation/active/42.json`);
   });
 
+  it('reports a project save that gets no answer', async () => {
+    installFetch(() => { throw new Error('No answer'); });
+    const { message, project } = await updateProject({ updates: { org, site, title: 'New', view: 'basics' } });
+    expect(message.text).to.equal('No answer');
+    expect(project).to.equal(undefined);
+  });
+
   it('reads and saves the project status through the source bus', async () => {
     installFetch(({ method }) => (method === 'POST'
       ? new Response('', { status: 201 })
