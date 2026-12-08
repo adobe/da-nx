@@ -254,6 +254,7 @@ export default async function buildMediaIndex(
       { lockAge, ownerId: existingLock.ownerId },
     );
   }
+  const reindexCheck = await checkReindexEligibility(sitePath, org, repo);
   if (
     existingLock.exists
     && existingLock.locked
@@ -277,7 +278,6 @@ export default async function buildMediaIndex(
   const stopHeartbeat = startIndexLockHeartbeat({ sitePath, lockData: heartbeatLockData });
 
   try {
-    const reindexCheck = await checkReindexEligibility(sitePath, org, repo);
     const useIncremental = !forceFull && reindexCheck.shouldReindex;
 
     // Run build in worker (full or incremental)
