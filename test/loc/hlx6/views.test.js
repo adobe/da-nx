@@ -85,6 +85,41 @@ describe('loc views on Helix 6', () => {
       expect(calls.map(({ method }) => method)).to.deep.equal(['PUT']);
     });
 
+    it('says why a project archive failed', async () => {
+      installFetch(() => new Response('', { status: 403 }));
+      const messages = [];
+      const Dashboard = customElements.get('nx-loc-dashboard');
+      await Dashboard.prototype.handleArchive.call(
+        { setErrorMessage: (text) => messages.push(text) },
+        { path: `/${org}/${site}/.da/translation/active/1`, title: 'Proj' },
+      );
+      expect(messages).to.deep.equal(['Failed to archive project: "Proj" - Error archiving project: 403']);
+    });
+
+    it('reports a project list read that gets no answer', async () => {
+      installFetch(() => { throw new Error('No answer'); });
+      const errors = [];
+      await createProjectData({
+        org, site, currentUser: 'me', initialType: 'active', handleError: (e) => errors.push(e),
+      });
+      expect(errors[0].criticalError.message).to.equal('No answer');
+    });
+
+    it('marks a project it could not load and why', async () => {
+      installFetch(({ url }) => {
+        if (!url.endsWith('/')) throw new Error('No answer');
+        return json([
+          { name: '300.json', 'content-type': 'application/json', 'last-modified': '2026-10-03T00:00:00.000Z' },
+        ]);
+      });
+      const data = await createProjectData({
+        org, site, currentUser: 'me', initialType: 'active', handleError: () => {},
+      });
+      const [project] = await data.getDetailsForProjects(0, 1);
+      expect(project.failedToLoad)
+        .to.equal(`Error while loading project /${org}/${site}/.da/translation/active/300 - No answer`);
+    });
+
     it('treats a missing project folder as an empty list', async () => {
       installFetch(() => new Response('', { status: 404 }));
       const errors = [];
@@ -165,23 +200,38 @@ describe('loc views on Helix 6', () => {
       expect(calls.every((call) => call.url.startsWith(AEM_API))).to.equal(true);
     });
 
-    it('lists each source it could not read and why', async () => {
+    it('names each source that got no answer after its retries', async () => {
+      const realSetTimeout = window.setTimeout;
+      const realNow = Date.now;
+      let offset = 0;
+      Date.now = () => realNow() + offset;
+      window.setTimeout = (fn, ms = 0) => {
+        offset += ms;
+        return realSetTimeout(fn, 0);
+      };
       installFetch(({ url }) => {
         if (url.endsWith('.json')) return new Response('', { status: 404 });
-        throw new Error('No answer');
+        throw new TypeError('Failed to fetch');
       });
       const lang = { name: 'English', location: '/en', locales: [{ code: '/en/us' }], rollout: {} };
-      const result = await rolloutLang({
-        org,
-        site,
-        title: 'Proj',
-        options: { 'source.language': { location: '/en' }, 'rollout.conflict.behavior': 'overwrite' },
-        lang,
-        urls: [{ suppliedPath: '/en/page' }],
-        actions: { requestUpdate: () => {} },
-      });
-      expect(result.errors.map(({ error }) => error))
-        .to.deep.equal([`Error fetching content from /${org}/${site}/en/page.html - No answer`]);
+      try {
+        const result = await rolloutLang({
+          org,
+          site,
+          title: 'Proj',
+          options: { 'source.language': { location: '/en' }, 'rollout.conflict.behavior': 'overwrite' },
+          lang,
+          urls: [{ suppliedPath: '/en/page' }],
+          actions: { requestUpdate: () => {} },
+        });
+        expect(result.errors.map(({ error }) => error)).to.deep.equal([
+          `Error fetching content from /${org}/${site}/en/page.html - No answer from the AEM API. The site may be rate limited, try again in a few minutes.`,
+        ]);
+        expect(calls.filter(({ url }) => url.endsWith('/en/page.html'))).to.have.length(4);
+      } finally {
+        window.setTimeout = realSetTimeout;
+        Date.now = realNow;
+      }
     });
   });
 
@@ -241,7 +291,7 @@ describe('loc views on Helix 6', () => {
       expect(url.status).to.equal('ready');
     });
 
-    it('marks a url it could not check and why', async () => {
+    it('marks a url it could not check and says why', async () => {
       installFetch(() => { throw new Error('No answer'); });
       const Validate = customElements.get('nx-loc-validate');
       const ctx = {
@@ -252,7 +302,9 @@ describe('loc views on Helix 6', () => {
       };
       const url = new URL(`https://main--${site}--${org}.aem.page/en/page`);
       await Validate.prototype.checkUrl.call(ctx, url);
-      expect(url.status).to.equal('error - No answer');
+      expect(url.status).to.equal('error - no answer');
+      expect(url.daEdit.endsWith('/en/page')).to.equal(true);
+      expect(ctx._message).to.deep.equal({ type: 'error', text: 'No answer' });
     });
   });
 
