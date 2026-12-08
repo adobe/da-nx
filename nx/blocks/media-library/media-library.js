@@ -710,9 +710,9 @@ class NxMediaLibrary extends LitElement {
         const partial = accumulatedData.length > 0;
         updateAppState({
           siteBusy: !partial,
-          persistentError: partial ? { message: getMessage('SITE_BUSY_PARTIAL') } : null,
           sitePathValid: true,
           indexMissing: false,
+          ...(partial ? { persistentError: { message: getMessage('SITE_BUSY_PARTIAL') } } : {}),
         });
         await this.setMediaData(accumulatedData);
       } else if (error instanceof MediaLibraryError) {

@@ -54,16 +54,17 @@ function emit(event) {
   }
 }
 
-// On a busy site one tick can wait minutes; later ticks would queue up behind it.
-function skipWhileRunning(tick) {
-  let running = false;
+const runningPolls = new Set();
+
+// On a busy site one tick can wait minutes, also past a pause and resume of its interval.
+function skipWhileRunning(poll, tick) {
   return async () => {
-    if (running) return;
-    running = true;
+    if (runningPolls.has(poll)) return;
+    runningPolls.add(poll);
     try {
       await tick();
     } finally {
-      running = false;
+      runningPolls.delete(poll);
     }
   };
 }
@@ -79,7 +80,7 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
     console.log(`[perf] Starting checkIndex polling (60s interval) for ${sitePath}`);
   }
 
-  inwardPollingInterval = setInterval(skipWhileRunning(async () => {
+  inwardPollingInterval = setInterval(skipWhileRunning('index', async () => {
     try {
       const key = `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
       const hadPreviousTimestamp = !!localStorage.getItem(key);
@@ -222,7 +223,7 @@ function stopLockCheckPolling() {
 function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
   stopLockCheckPolling();
 
-  lockCheckInterval = setInterval(skipWhileRunning(async () => {
+  lockCheckInterval = setInterval(skipWhileRunning('lock', async () => {
     try {
       const lock = await checkIndexLock(sitePath);
 

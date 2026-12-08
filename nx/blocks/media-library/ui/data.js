@@ -136,6 +136,8 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
   }
 }
 
+const getLastUpdatedKey = (sitePath) => `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
+
 export async function hasMediaSheetChanged(sitePath, org, repo) {
   try {
     const status = await getIndexStatus(sitePath, org, repo);
@@ -144,15 +146,10 @@ export async function hasMediaSheetChanged(sitePath, org, repo) {
       return { hasChanged: true, fileTimestamp: null };
     }
 
-    const key = `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
-    const stored = localStorage.getItem(key);
+    const stored = localStorage.getItem(getLastUpdatedKey(sitePath));
     const lastKnown = stored ? parseInt(stored, 10) : null;
 
     const hasChanged = !lastKnown || status.indexLastModified > lastKnown;
-
-    if (status.indexLastModified) {
-      localStorage.setItem(key, status.indexLastModified.toString());
-    }
 
     return { hasChanged, fileTimestamp: status.indexLastModified };
   } catch (error) {
@@ -165,10 +162,13 @@ export async function hasMediaSheetChanged(sitePath, org, repo) {
 
 // Loads media sheet if index changed; returns { hasChanged, mediaData, indexMissing }.
 export async function loadMediaIfUpdated(sitePath, org, repo) {
-  const { hasChanged } = await hasMediaSheetChanged(sitePath, org, repo);
+  const { hasChanged, fileTimestamp } = await hasMediaSheetChanged(sitePath, org, repo);
 
   if (hasChanged) {
     const { data, indexMissing } = await loadMediaSheet(sitePath);
+    if (fileTimestamp) {
+      localStorage.setItem(getLastUpdatedKey(sitePath), fileTimestamp.toString());
+    }
     return {
       hasChanged: true,
       mediaData: data,
