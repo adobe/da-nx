@@ -28,7 +28,7 @@ describe('loc project storage on Helix 6', () => {
     expect(project.title).to.equal('New');
     expect(calls[0].method).to.equal('POST');
     expect(calls[0].url).to.match(new RegExp(`^${base}/\\.da/translation/active/\\d+\\.json$`));
-    expect(JSON.parse(await new Response(calls[0].body).text()).title).to.equal('New');
+    expect(JSON.parse(await calls[0].body.text()).title).to.equal('New');
     expect(hash).to.match(new RegExp(`^/basics/${org}/${site}/\\.da/translation/active/\\d+$`));
 
     const loaded = await loadProject({ path: `/${org}/${site}/.da/translation/active/42`, updateDocTitle: false });

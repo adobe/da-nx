@@ -52,13 +52,13 @@ export function daFetchWithRetry(url, opts = {}) {
   });
 }
 
-const legacy = { legacyFetch: daFetchWithRetry };
-const retryFetch = (url, opts) => sourceFetch(url, opts, legacy);
+const legacyOpts = { legacyFetch: daFetchWithRetry };
+const retryFetch = (url, opts) => sourceFetch(url, opts, legacyOpts);
 
 export const copy = createCopy({
   fetch: retryFetch,
   daOrigin: DA_ADMIN,
-  loadConfig: createCopyConfigLoader(legacy),
+  loadConfig: createCopyConfigLoader(legacyOpts),
 });
 
 const CONFIG_PATH = '/.da/translate.json';

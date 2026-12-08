@@ -4,9 +4,8 @@ import {
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
 import { createConfigLoader } from '../../../public/loc/copy.js';
 
-// api.aem.live counts 10 requests/s per site and counts preflights too; 4 leaves room for editors.
-const HLX6_COUNTED_PER_SECOND = 4;
-const HLX6_MIN_START_INTERVAL_MS = 2000 / HLX6_COUNTED_PER_SECOND;
+// api.aem.live allows 10 requests/s per site, preflights included; 2 calls/s leave room for others.
+const HLX6_MIN_START_INTERVAL_MS = 500;
 const HLX6_MAX_IN_FLIGHT = 4;
 const HLX6_RETRY_DELAYS_MS = [5000, 20000, 60000];
 // A tripped limit answers every call with 429 for 60 s; a 429 on the preflight is a TypeError.
@@ -65,7 +64,7 @@ export function createLimiter({
 const isRetryable = (result) => result?.status === 429 || result?.status === 503;
 
 function getPenalty(result) {
-  const seconds = Number(result?.headers?.get?.('retry-after'));
+  const seconds = Number(result.headers?.get?.('retry-after'));
   return seconds > 0 ? Math.min(seconds * 1000, PENALTY_MS) : PENALTY_MS;
 }
 
@@ -81,13 +80,13 @@ export async function withRetry(task, {
     error = e;
   }
   if (!error && !isRetryable(result)) return result;
-  const penalty = error || result.status === 429;
-  if (penalty) limiter.pause(error ? PENALTY_MS : getPenalty(result));
+  const penalty = error ? PENALTY_MS : result.status === 429 && getPenalty(result);
+  const pause = penalty || delays[attempt];
+  if (pause) limiter.pause(pause);
   if (attempt >= delays.length) {
     if (error) throw new Error(GIVE_UP_MESSAGE, { cause: error });
     return result;
   }
-  if (!penalty) limiter.pause(delays[attempt]);
   return withRetry(task, {
     limiter, signal, delays, attempt: attempt + 1,
   });
@@ -193,8 +192,6 @@ export async function sourceFetch(href, opts = {}, { legacyFetch = daFetchUrl } 
   return saveSource(path, body);
 }
 
-const hlx6Configs = {};
-
 async function loadHlx6Config({ org, site }) {
   const resp = await getSource(`/${org}/${site}/.da/translate.json`);
   if (resp.ok) return resp.json();
@@ -205,6 +202,7 @@ async function loadHlx6Config({ org, site }) {
 // Helix 6 has no org-level source, so only the site's translate.json counts.
 export function createCopyConfigLoader({ legacyFetch = daFetchUrl } = {}) {
   const loadLegacyConfig = createConfigLoader({ fetch: legacyFetch, daOrigin: DA_ADMIN });
+  const hlx6Configs = {};
   return async ({ org, site }) => {
     if (!(await checkSite(org, site))) return loadLegacyConfig({ org, site });
     const key = `/${org}/${site}`;
