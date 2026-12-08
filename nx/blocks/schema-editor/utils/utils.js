@@ -2,6 +2,7 @@ import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
 import {
   source, asText, daFetch, fromPath, isHlx6,
 } from '../../../../nx2/utils/api.js';
+import { createLimiter, withPauses } from './pace.js';
 
 // CodeMirror
 import {
@@ -50,6 +51,18 @@ async function storeFor(org, site) {
   return (await isHlx6(org, site).catch(() => false)) ? source : daSource;
 }
 
+// api.aem.live counts 100 requests per site in 10 s; a read of a new URL counts its preflight too.
+const WINDOW_MS = 10000;
+const SITE_BUDGET = 50;
+const READ_COST = 2;
+const limiters = {};
+
+function readerFor(store, sitePrefix, onWait) {
+  if (store !== source) return (task) => task();
+  limiters[sitePrefix] ??= createLimiter({ budget: SITE_BUDGET, windowMs: WINDOW_MS });
+  return (task) => withPauses(limiters[sitePrefix], task, { cost: READ_COST, onWait });
+}
+
 const toSchemaHtml = (jsonStr) => `<body><header></header><main><div><pre><code>${jsonStr}</code></pre></div></main><footer></footer></body>`;
 
 // loadSchema returns a tagged result the caller branches on via `status`:
@@ -59,8 +72,8 @@ const toSchemaHtml = (jsonStr) => `<body><header></header><main><div><pre><code>
 // The status is an explicit contract, so the editor never has to inspect a
 // schema's own fields (which could collide with a legitimate `invalid`/`error`
 // property) to tell a real schema from a malformed one.
-async function loadSchema(store, target) {
-  const { ok, data: html, error } = await asText(store.get(target)).catch(() => ({}));
+async function loadSchema(read) {
+  const { ok, data: html, error } = await asText(read()).catch(() => ({}));
   if (!ok || error) return { status: 'load-failed' };
 
   const parser = new DOMParser();
@@ -80,12 +93,13 @@ const listSchemas = (store, prefix) => store.list(`${prefix}${SCHEMAS_PATH}`);
 
 // Throws when the site's schemas can't be loaded, so the editor never shows
 // or writes schemas from another store than the site's.
-export async function loadSchemas(org, site) {
+export async function loadSchemas(org, site, { onWait } = {}) {
   const orgPrefix = `/${org}`;
   const sitePrefix = site ? `${orgPrefix}/${site}` : orgPrefix;
   const store = await storeFor(org, site);
+  const read = readerFor(store, sitePrefix, onWait);
 
-  let list = await listSchemas(store, sitePrefix);
+  let list = await read(() => listSchemas(store, sitePrefix));
   if (!list.ok && store === source) {
     // Helix 6 has no org-level store, and a site without schemas has no folder.
     if (list.status !== 404) throw new Error(`Cannot list schemas from ${sitePrefix}${SCHEMAS_PATH}.`);
@@ -101,14 +115,10 @@ export async function loadSchemas(org, site) {
     return {};
   }
 
-  // Map of schema name -> tagged result. Schemas that failed to fetch are
-  // dropped so the editor only lists ones it can actually open.
-  const results = await Promise.all(
-    list.items.map(async (entry) => [entry.name, await loadSchema(store, entry.path)]),
-  );
-  return Object.fromEntries(
-    results.filter(([, result]) => result.status !== 'load-failed'),
-  );
+  const results = await Promise.all(list.items.map(async ({ name, path }) => (
+    [name, await loadSchema(() => read(() => store.get(path)))]
+  )));
+  return Object.fromEntries(results);
 }
 
 // Helix 6 has no create-only save, so a create first checks that the name is free.

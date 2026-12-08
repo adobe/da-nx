@@ -104,42 +104,64 @@ class SchemaEditor extends LitElement {
       };
   }
 
-  async handleDetail({ detail }) {
-    this._org = detail.org;
-    this._site = detail.site;
+  clearSchemas() {
+    this._editor?.destroy();
+    this._editor = undefined;
+    this._schemas = undefined;
+    this._createNew = undefined;
+    this._currentSchema = undefined;
+    this._schemaErrors = undefined;
+    this._alert = undefined;
+  }
 
-    if (!this._org) {
+  async handleDetail({ detail }) {
+    const { org, site } = detail;
+    this._org = org;
+    this._site = site;
+    this.clearSchemas();
+
+    if (!org) {
       this._alert = { type: 'warning', message: 'Please enter an org/site to view schemas.' };
       return;
     }
 
-    const schemas = await loadSchemas(this._org, this._site).catch(() => undefined);
+    const isCurrent = () => this._org === org && this._site === site;
+    const onWait = (seconds) => {
+      if (isCurrent()) this._alert = { type: 'info', message: `The site is busy. Loading the schemas again in ${seconds} s.` };
+    };
+    const schemas = await loadSchemas(org, site, { onWait }).catch(() => undefined);
+    if (!isCurrent()) return;
+
     if (!schemas) {
-      this._editor?.destroy();
-      this._editor = undefined;
-      this._schemas = undefined;
-      this._createNew = undefined;
-      this._currentSchema = undefined;
+      this.clearSchemas();
       this._alert = { type: 'warning', message: 'Could not load schemas. Reload the page to try again.' };
       return;
     }
 
-    // We at least have an org, but the schemas are empty
-    if (!Object.keys(schemas).length) {
-      this._schemas = {};
+    this._schemas = schemas;
+    if (!this.readableSchemas.length) {
       this._createNew = true;
-      this._alert = { type: 'warning', message: 'No schemas found. Please create one.' };
+      this._alert = this.unreadSchemas.length
+        ? undefined
+        : { type: 'warning', message: 'No schemas found. Please create one.' };
       return;
     }
 
-    this._schemas = schemas;
     this.setDefault();
+  }
+
+  get readableSchemas() {
+    return Object.keys(this._schemas ?? {}).filter((id) => this._schemas[id].status !== 'load-failed');
+  }
+
+  get unreadSchemas() {
+    return Object.keys(this._schemas ?? {}).filter((id) => this._schemas[id].status === 'load-failed');
   }
 
   setDefault() {
     this._createNew = undefined;
     this._alert = { type: 'info', message: 'Select a schema to edit.' };
-    ([this._currentSchema] = Object.keys(this._schemas));
+    ([this._currentSchema] = this.readableSchemas);
   }
 
   getPrefix() {
@@ -235,7 +257,7 @@ class SchemaEditor extends LitElement {
     // Make a synthetic list with a "new schema" entry (same tagged shape).
     const schemas = { ...this._schemas, 'nx-new-schema': { status: 'loaded', schema: { title: 'New schema' } } };
     const select = document.createElement('sl-select');
-    const options = Object.keys(schemas).map((key) => {
+    const options = [...this.readableSchemas, 'nx-new-schema'].map((key) => {
       const option = document.createElement('option');
       option.value = key;
       // A malformed schema has no parsed title, so fall back to its name.
@@ -273,13 +295,20 @@ class SchemaEditor extends LitElement {
     `;
   }
 
-  renderAlert() {
-    if (!this._alert) return nothing;
+  get unreadAlert() {
+    const ids = this.unreadSchemas;
+    if (!ids.length) return undefined;
+    const what = ids.length === 1 ? 'the schema' : 'the schemas';
+    return { type: 'warning', message: `Could not read ${what} ${ids.join(', ')}. Reload the page to try again.` };
+  }
+
+  renderAlert(alert) {
+    if (!alert) return nothing;
 
     return html`
-      <div class="nx-alert ${this._alert.type || 'info'}">
-        <svg class="icon"><use href="${ALERT_ICONS[this._alert.type || 'info']}"/></svg>
-        <p>${this._alert.message}</p>
+      <div class="nx-alert ${alert.type || 'info'}">
+        <svg class="icon"><use href="${ALERT_ICONS[alert.type || 'info']}"/></svg>
+        <p>${alert.message}</p>
       </div>
     `;
   }
@@ -302,7 +331,8 @@ class SchemaEditor extends LitElement {
     return html`
       <nx-path label="Load schemas" @details=${this.handleDetail}></nx-path>
       <h1>Schema Editor</h1>
-      ${this.renderAlert()}
+      ${this.renderAlert(this._alert)}
+      ${this.renderAlert(this.unreadAlert)}
       ${this._schemas ? this.renderEditor() : nothing}
     `;
   }

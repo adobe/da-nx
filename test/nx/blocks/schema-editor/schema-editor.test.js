@@ -107,10 +107,11 @@ describe('schema editor', () => {
       [`GET ${DA_ADMIN}/source${path}/faqs.html`]: schemaResponse,
       [`GET ${DA_ADMIN}/source${path}/slides.html`]: () => new Response('', { status: 500 }),
     }));
-    await el.updateComplete;
+    const select = el.shadowRoot.querySelector('sl-select');
+    await waitFor(() => select.shadowRoot?.querySelectorAll('option').length);
 
     const warnings = [...el.shadowRoot.querySelectorAll('.nx-alert.warning p')].map((p) => p.textContent.trim());
-    const options = [...el.shadowRoot.querySelectorAll('sl-select option')].map((option) => option.value);
+    const options = [...select.shadowRoot.querySelectorAll('option')].map((option) => option.value);
     expect(warnings).to.deep.equal(['Could not read the schema slides. Reload the page to try again.']);
     expect(options).to.deep.equal(['faqs', 'nx-new-schema']);
     expect(el._currentSchema).to.equal('faqs');
