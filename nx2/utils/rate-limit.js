@@ -1,13 +1,14 @@
 import { isHlx6 } from './api.js';
 
 // api.aem.live allows 10 requests per second per site (averaged over 10 s) and then answers
-// 429 for 60 s. Pace to half of that so editors and other tabs keep working.
+// 429 for 60 s. Pace to half of that so editors and other tabs keep working, and wait a second
+// once a response says the site's rate has reached 70% of its limit.
 const RATE = 5;
 const MAX_IN_FLIGHT = 4;
 const PAUSE_MS = 60000;
 const RETRIES = 2;
-const BUSY_SHARE = 0.7;
-const BUSY_GAP_MS = 1000;
+const NEAR_LIMIT_SHARE = 0.7;
+const SLOW_DOWN_MS = 1000;
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.throwIfAborted();
@@ -23,11 +24,11 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', onAbort, { once: true });
 });
 
-// x-ratelimit-rate drops at every 10 s bucket edge, so it only says when to slow down.
-function isSiteBusy(result) {
-  const siteRate = Number(result?.headers?.get('x-ratelimit-rate'));
-  const siteLimit = Number(result?.headers?.get('x-ratelimit-limit'));
-  return siteLimit > 0 && siteRate >= BUSY_SHARE * siteLimit;
+// The rate resets at each 10 s bucket edge, so a low reading doesn't mean it's safe to speed up.
+function nearsLimit(result) {
+  const siteRate = Number(result?.headers?.get?.('x-ratelimit-rate'));
+  const allowed = Number(result?.headers?.get?.('x-ratelimit-limit'));
+  return allowed > 0 && siteRate >= NEAR_LIMIT_SHARE * allowed;
 }
 
 export function createLimiter({
@@ -80,7 +81,7 @@ export function createLimiter({
       }
       nextStart = now() + (cost * 1000) / rate;
       const result = await task();
-      if (isSiteBusy(result)) nextStart = Math.max(nextStart, now() + BUSY_GAP_MS);
+      if (nearsLimit(result)) nextStart = Math.max(nextStart, now() + SLOW_DOWN_MS);
       return result;
     } finally {
       release();
