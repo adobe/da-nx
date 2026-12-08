@@ -853,17 +853,22 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.translated).to.equal(1);
   });
 
-  it('surfaces an error and leaves status untouched when Smartling reports zero strings for a file', async () => {
+  it('counts a file with zero strings as 100% complete', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
-      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
-      if (url.toString().includes('/file/status')) return fileStatusResponse(0, []);
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        return u.includes('fileUri=%2Fempty')
+          ? fileStatusResponse(0, [])
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
       return new Response('{}', { status: 200 });
     };
 
     const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
     const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
-    const urls = [{ daBasePath: '/page' }];
+    const urls = [{ daBasePath: '/page' }, { daBasePath: '/empty' }];
     const messages = [];
     const actions = { saveState: async () => {}, sendMessage: (m) => messages.push(m) };
 
@@ -871,8 +876,73 @@ describe('smartling connector - legacy origin rewriting', () => {
       org, site, service, langs, urls, actions,
     });
 
-    expect(langs[0].translation.status).to.equal('created');
-    expect(messages.find((m) => m.type === 'error').text).to.include('no strings for /page');
+    expect(langs[0].translation.status).to.equal('translated');
+    expect(langs[0].translation.translated).to.equal(2);
+    expect(messages.some((m) => m.type === 'error')).to.equal(false);
+  });
+
+  it('reports progress from healthy files and lists every failing file', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        if (u.includes('fileUri=%2Fbad')) return new Response('', { status: 404 });
+        return u.includes('fileUri=%2Fhalf')
+          ? fileStatusResponse(10, [localeCounts('fr-FR', 6)])
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    const urls = [
+      { daBasePath: '/page' }, { daBasePath: '/half' }, { daBasePath: '/bad' }, { daBasePath: '/bad-2' },
+    ];
+    const messages = [];
+    let saveStateCalled = false;
+    const actions = {
+      saveState: async () => { saveStateCalled = true; },
+      sendMessage: (m) => messages.push(m),
+    };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('60% translated');
+    expect(langs[0].translation.translated).to.equal(1);
+    expect(saveStateCalled).to.equal(true);
+    const errorText = messages.find((m) => m.type === 'error').text;
+    expect(errorText).to.include('/bad');
+    expect(errorText).to.include('/bad-2');
+  });
+
+  it('caps progress at 99% and never marks translated when a file fails', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        return u.includes('fileUri=%2Fbad')
+          ? new Response('', { status: 404 })
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    const urls = [{ daBasePath: '/page' }, { daBasePath: '/bad' }];
+    const actions = { saveState: async () => {}, sendMessage: () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('99% translated');
+    expect(langs[0].translation.translated).to.equal(1);
   });
 
   it('does not overwrite a lang that became complete while status requests were in flight', async () => {

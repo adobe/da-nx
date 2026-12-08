@@ -761,9 +761,9 @@ export function translationProgress({
  * @param {string} params.projectId - The Smartling project id.
  * @param {string} params.fileUri - The file's DA base path.
  * @returns {Promise<{totalStringCount: number, items: Object[]}|{error: string, status: number}>}
- *  The file's total string count and per-locale `{ localeId,
- *  authorizedStringCount, completedStringCount, excludedStringCount }`
- *  items, or an error object on failure.
+ *  The file's total string count (0 for a file with nothing to translate)
+ *  and per-locale `{ localeId, authorizedStringCount, completedStringCount,
+ *  excludedStringCount }` items, or an error object on failure.
  */
 async function fetchFileStatus({
   org, site, env, endpoint, projectId, fileUri,
@@ -776,7 +776,6 @@ async function fetchFileStatus({
   if (!resp.ok) return { error: `Could not get status for ${fileUri}`, status: resp.status };
   const { response } = await resp.json();
   const { totalStringCount = 0, items = [] } = response?.data || {};
-  if (totalStringCount <= 0) return { error: `Smartling reported no strings for ${fileUri}`, status: resp.status };
   return { totalStringCount, items };
 }
 
@@ -785,11 +784,13 @@ async function fetchFileStatus({
  * @param {Object} params
  * @param {string} params.code - The language's locale code.
  * @param {Object[]} params.fileStatuses - Results of `fetchFileStatus`.
- * @returns {number[]} One progress value per file; a locale Smartling
- *  doesn't list for a file counts as 0, never as complete.
+ * @returns {number[]} One progress value per file; a file with no strings
+ *  counts as 100, and a locale Smartling doesn't list for a file with
+ *  strings counts as 0, never as complete.
  */
 function getLangProgress({ code, fileStatuses }) {
   return fileStatuses.map(({ totalStringCount, items }) => {
+    if (totalStringCount <= 0) return 100;
     const item = items.find((entry) => entry.localeId === code);
     return item ? translationProgress({ totalStringCount, ...item }) : 0;
   });
@@ -865,8 +866,10 @@ async function resolvePendingCancels({
  *  progress, skips the file status calls entirely.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks;
- *  `sendMessage` surfaces an error if no job has been created yet, or if
- *  any file status request fails.
+ *  `sendMessage` surfaces an error if no job has been created yet, or
+ *  lists every file whose status request fails. A failed file counts as
+ *  not done: progress comes from the other files, capped at 99%, so no
+ *  lang becomes 'translated'. If every file fails, langs are untouched.
  * @returns {Promise<void>}
  */
 export async function getStatusAll({
@@ -908,9 +911,13 @@ export async function getStatusAll({
   }, MAX_CONCURRENT_STATUS);
   await Promise.all(urls.map((url) => queue.push(url)));
 
-  const failed = fileStatuses.find((fileStatus) => fileStatus.error);
-  if (failed) {
-    sendMessage({ text: `Checking status failed: ${failed.error}.`, type: 'error' });
+  const failed = fileStatuses.filter((fileStatus) => fileStatus.error);
+  const healthy = fileStatuses.filter((fileStatus) => !fileStatus.error);
+  if (failed.length) {
+    const errors = failed.map(({ error }) => error).join('; ');
+    sendMessage({ text: `Checking status failed: ${errors}.`, type: 'error' });
+  }
+  if (!healthy.length) {
     if (resolved) await saveState();
     return;
   }
@@ -919,12 +926,17 @@ export async function getStatusAll({
   const stillActive = activeLangs.filter(isActive);
 
   for (const lang of stillActive) {
-    const progress = getLangProgress({ code: lang.code, fileStatuses });
+    const progress = getLangProgress({ code: lang.code, fileStatuses: healthy });
     const translated = progress.filter((percent) => percent === 100).length;
+    const lowest = Math.min(...progress);
     lang.translation.translated = translated;
-    lang.translation.status = translated === progress.length
-      ? 'translated'
-      : `${Math.min(...progress)}% translated`;
+    if (failed.length) {
+      lang.translation.status = `${Math.min(lowest, 99)}% translated`;
+    } else {
+      lang.translation.status = translated === progress.length
+        ? 'translated'
+        : `${lowest}% translated`;
+    }
   }
 
   await saveState();
