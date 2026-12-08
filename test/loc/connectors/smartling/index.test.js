@@ -565,6 +565,47 @@ describe('smartling connector - legacy origin rewriting', () => {
       expect(saved.at(-1).options.service.fileUriPrefix.value).to.equal(`/${org}/${site}`);
     });
 
+    it('keeps bare file uris when a project sent before the prefix sends a dependent language', async () => {
+      const options = {
+        service: { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'old-job' } },
+      };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal(['/page']);
+      const uploadCall = calls.find((c) => c.url.endsWith('/batch-1/file'));
+      expect(uploadCall.body.get('fileUri')).to.equal('/page');
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: '' });
+    });
+
+    it('keeps an existing prefix on a dependent language send', async () => {
+      const options = {
+        service: {
+          origin: 'https://api.smartling.com',
+          projectId: 'proj-1',
+          jobUid: { value: 'old-job' },
+          fileUriPrefix: { value: '/other-org/other-site' },
+        },
+      };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal(['/other-org/other-site/page']);
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: '/other-org/other-site' });
+    });
+
     it('uses the persisted prefix for getStatusAll file status', async () => {
       const service = {
         origin: 'https://api.smartling.com',
@@ -657,6 +698,8 @@ describe('smartling connector - legacy origin rewriting', () => {
         if (u.includes('/processes/')) {
           const uid = Object.keys(states).find((k) => u.includes(`/processes/${k}`));
           if (!uid) return new Response('', { status: 404 });
+          if (states[uid] === 'ERROR') return new Response('', { status: 400 });
+          if (states[uid] === 'MALFORMED') return new Response('not json', { status: 200 });
           const body = { response: { data: { processState: states[uid] } } };
           return new Response(JSON.stringify(body), { status: 200 });
         }
@@ -803,6 +846,61 @@ describe('smartling connector - legacy origin rewriting', () => {
 
       expect(langs[0].translation.cancelPending).to.equal(true);
       expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('stops waiting after repeated cancel process lookup errors', async () => {
+      mockFetch({ 'process-1': 'ERROR' });
+      const langs = [{
+        code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true, cancelProcessUid: 'process-1' },
+      }];
+      const messages = [];
+      await run(langs, messages);
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(true);
+      expect(langs[0].translation.cancelErrorCount).to.equal(2);
+      expect(messages.some((m) => m.type === 'error')).to.equal(false);
+
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+      expect(langs[0].translation.cancelErrorCount).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(messages.some((m) => m.type === 'error' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('stops waiting after repeated job lookup errors', async () => {
+      mockFetch({}, null);
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'translated', cancelPending: true } }];
+      const messages = [];
+      await run(langs, messages);
+      await run(langs, messages);
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(messages.some((m) => m.type === 'error' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('counts a malformed cancel process response as a lookup error', async () => {
+      mockFetch({ 'process-1': 'MALFORMED' });
+      const lang = pendingLang('fr-FR', 'process-1');
+      const saves = await run([lang]);
+
+      expect(lang.translation.cancelPending).to.equal(true);
+      expect(lang.translation.cancelErrorCount).to.equal(1);
+      expect(saves).to.equal(1);
+    });
+
+    it('resets the error count once the cancel process lookup succeeds', async () => {
+      mockFetch({ 'process-1': 'IN_PROGRESS' });
+      const lang = pendingLang('fr-FR', 'process-1');
+      lang.translation.cancelErrorCount = 2;
+      const saves = await run([lang]);
+
+      expect(lang.translation.cancelPending).to.equal(true);
+      expect(lang.translation.cancelErrorCount).to.equal(undefined);
+      expect(saves).to.equal(1);
     });
   });
 

@@ -559,6 +559,11 @@ export async function sendAllLanguages({
     }
   }
 
+  // Scopes files per site so sites sharing a Smartling project don't overwrite each other.
+  // Projects sent before the prefix existed keep bare file URIs.
+  const fileUriPrefix = options.service.fileUriPrefix?.value
+    ?? (options.service.jobUid?.value ? '' : `/${org}/${site}`);
+
   sendMessage({ text: `Creating job in Smartling for: ${title}.` });
   const jobUid = await createJob({
     org, site, env, endpoint, projectId, title, langs, sendMessage,
@@ -570,8 +575,6 @@ export async function sendAllLanguages({
 
   // Persist to the state for future reference
   options.service.jobUid = { value: jobUid };
-  // Scopes files per site so sites sharing a Smartling project don't overwrite each other.
-  const fileUriPrefix = `/${org}/${site}`;
   options.service.fileUriPrefix = { value: fileUriPrefix };
 
   sendMessage({ text: `Creating a batch in Smartling for: ${title}.` });
@@ -628,6 +631,7 @@ export async function sendAllLanguages({
 
 const PROCESS_POLL_INTERVAL_MS = 2000;
 const MAX_PROCESS_POLL_ATTEMPTS = 30; // ~60s before giving up on an async process
+const MAX_CANCEL_ERRORS = 3;
 
 function wait(ms) {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -654,8 +658,8 @@ async function fetchProcessState({
   const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
   if (resp.status === 404) return 'NOT_FOUND';
   if (!resp.ok) return 'ERROR';
-  const json = await resp.json();
-  return json.response.data.processState;
+  const json = await resp.json().catch(() => undefined);
+  return json?.response?.data?.processState ?? 'ERROR';
 }
 
 /**
@@ -836,8 +840,8 @@ function getLangProgress({ code, fileStatuses }) {
 
 /**
  * Resolves langs whose cancel outlived `cancelTranslation`'s polling, using
- * the cancel process or, if none, the job's target locales. Unresolved
- * lookups stay pending.
+ * the cancel process or, if none, the job's target locales. Failed lookups
+ * stay pending until they fail `MAX_CANCEL_ERRORS` checks in a row.
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
@@ -862,6 +866,7 @@ async function resolvePendingCancels({
   const markCancelled = (lang) => {
     delete lang.translation.cancelPending;
     delete lang.translation.cancelProcessUid;
+    delete lang.translation.cancelErrorCount;
     lang.translation.translated = 0;
     lang.translation.status = 'cancelled';
   };
@@ -869,7 +874,19 @@ async function resolvePendingCancels({
   const clearPending = (lang) => {
     delete lang.translation.cancelPending;
     delete lang.translation.cancelProcessUid;
+    delete lang.translation.cancelErrorCount;
     if (lang.translation.status === 'cancelling') lang.translation.status = 'created';
+  };
+  // Gives up after repeated lookup errors so the user can cancel again.
+  const recordError = (lang) => {
+    const count = (lang.translation.cancelErrorCount ?? 0) + 1;
+    if (count < MAX_CANCEL_ERRORS) {
+      lang.translation.cancelErrorCount = count;
+      return true;
+    }
+    clearPending(lang);
+    sendMessage({ text: `Canceling ${lang.name} could not be confirmed. Smartling lookups kept failing, so you can cancel it again.`, type: 'error' });
+    return true;
   };
 
   const pending = langs.filter((l) => l.translation.cancelPending);
@@ -890,10 +907,16 @@ async function resolvePendingCancels({
       sendMessage({ text: `Canceling ${lang.name} failed: Smartling reported the cancel process failed.`, type: 'error' });
       return true;
     }
-    if (processState !== 'NOT_FOUND') return false;
+    if (processState === 'ERROR') return recordError(lang);
+    if (processState !== 'NOT_FOUND') {
+      if (!lang.translation.cancelErrorCount) return false;
+      delete lang.translation.cancelErrorCount;
+      return true;
+    }
 
     const { targetLocaleIds, error } = await getJobLocales();
-    if (error || !lang.translation.cancelPending) return false;
+    if (!lang.translation.cancelPending) return false;
+    if (error) return recordError(lang);
     if (!targetLocaleIds.includes(lang.code)) {
       markCancelled(lang);
       return true;
@@ -918,7 +941,8 @@ async function resolvePendingCancels({
  *  complete and cancelled langs are skipped.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ saveState, sendMessage }`. A failed file
- *  caps progress at 99%; if all fail, langs are untouched.
+ *  caps progress at 99% until its status can be read again; if all fail,
+ *  langs are untouched.
  * @returns {Promise<void>}
  */
 export async function getStatusAll({
