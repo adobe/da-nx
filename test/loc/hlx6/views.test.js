@@ -144,6 +144,26 @@ describe('loc views on Helix 6', () => {
         .to.deep.equal([`Error while loading project ${projectPath} - No answer`, 'Proj']);
     });
 
+    it('sorts a project it could not load by its date', async function sortsFailed() {
+      this.timeout(5000);
+      installFetch(({ url }) => {
+        if (url.endsWith('/')) {
+          return json(['800', '700', '600'].map((id) => (
+            { name: `${id}.json`, 'content-type': 'application/json', 'last-modified': '2026-10-06T00:00:00.000Z' }
+          )));
+        }
+        if (url.endsWith('/700.json')) throw new Error('No answer');
+        return json({ ...detailSite, title: `Proj ${url.split('/').pop()}`, langs: [] });
+      });
+      const data = await createProjectData({
+        ...detailSite, currentUser: 'me', initialType: 'active', handleError: () => {},
+      });
+      await data.applyFilters({ searchQuery: 'proj', viewAllProjects: true, showArchivedProjects: false });
+      const projects = await data.getDetailsForProjects(0, 10);
+      expect(projects.map((project) => (project.failedToLoad ? 'failed' : project.title)))
+        .to.deep.equal(['Proj 800.json', 'failed', 'Proj 600.json']);
+    });
+
     it('treats a missing project folder as an empty list', async () => {
       installFetch(() => new Response('', { status: 404 }));
       const errors = [];
