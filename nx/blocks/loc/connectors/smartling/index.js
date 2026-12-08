@@ -1,6 +1,7 @@
 import { addDnt, removeDnt } from '../../dnt/dnt.js';
 import downloadQueue from '../../utils/downloadQueue.js';
 import fetchWithRetry from '../../utils/fetchWithRetry.js';
+import { Queue } from '../../../../../nx2/public/utils/tree.js';
 import {
   BASE_OPTS, resolveOrigin, getToken, onUnauthorized, isConnected, connect as establishConnection,
 } from './auth.js';
@@ -10,6 +11,9 @@ export const requiredKeys = ['origin'];
 export const requiredAnyKeys = [['accountUid', 'projectId']];
 
 export const requiredCredentialKeys = ['userIdentifier', 'userSecret'];
+
+const MAX_CONCURRENT_STATUS = 5;
+const TERMINAL_STATUSES = ['complete', 'cancelled'];
 
 export const dnt = { addDnt };
 
@@ -297,6 +301,18 @@ function extractErrorMessage(json) {
 }
 
 /**
+ * Builds a url's Smartling `fileUri`. Projects sent before files were
+ * scoped per site have no `fileUriPrefix` and keep the bare `daBasePath`.
+ * @param {Object} params
+ * @param {string} [params.fileUriPrefix] - The project's prefix, e.g. '/org/site'.
+ * @param {Object} params.url - The url (`daBasePath`).
+ * @returns {string} The file's `fileUri`.
+ */
+function toFileUri({ fileUriPrefix = '', url }) {
+  return `${fileUriPrefix}${url.daBasePath}`;
+}
+
+/**
  * Uploads every url to a Smartling batch, reporting each rejected file.
  * @param {Object} params
  * @param {string} params.org - The DA org.
@@ -307,6 +323,7 @@ function extractErrorMessage(json) {
  * @param {string} params.batchUid - The target batch.
  * @param {Object[]} params.langs - Target languages to authorize each file for.
  * @param {Object[]} params.urls - The urls to upload.
+ * @param {string} params.fileUriPrefix - Prepended to each `daBasePath`.
  * @param {Function} params.sendMessage - Surfaces status/error messages.
  * @returns {Promise<string[]>} Each file's response `code` (`'ACCEPTED'` on success).
  */
@@ -319,6 +336,7 @@ async function uploadFiles({
   batchUid,
   langs,
   urls,
+  fileUriPrefix,
   sendMessage,
 }) {
   const uploadUrl = `${endpoint}/job-batches-api/v2/projects/${projectId}/batches/${batchUid}/file`;
@@ -330,7 +348,7 @@ async function uploadFiles({
     const file = new Blob([url.content], { type: 'text/html' });
 
     body.append('file', file);
-    body.append('fileUri', url.daBasePath);
+    body.append('fileUri', toFileUri({ fileUriPrefix, url }));
     body.append('fileType', 'html');
     langs.forEach((lang) => {
       body.append('localeIdsToAuthorize[]', lang.code);
@@ -396,6 +414,7 @@ async function createJob({
  * @param {string} params.jobUid - The job to attach the batch to.
  * @param {Object[]} params.langs - Target languages, assigned to `workflowUid`.
  * @param {Object[]} params.urls - The urls to upload to this batch.
+ * @param {string} params.fileUriPrefix - Prepended to each `daBasePath`.
  * @param {boolean} params.autoAuthorize - Authorize the job once the batch completes.
  * @param {string} [params.workflowUid] - Workflow to authorize into when
  *  `autoAuthorize` is set; defaults to each locale's default workflow.
@@ -403,7 +422,8 @@ async function createJob({
  * @returns {Promise<string|null>} The batch id, or null on failure.
  */
 async function createBatch({
-  org, site, env, endpoint, projectId, jobUid, langs, urls, autoAuthorize, workflowUid, sendMessage,
+  org, site, env, endpoint, projectId, jobUid, langs, urls, fileUriPrefix,
+  autoAuthorize, workflowUid, sendMessage,
 }) {
   const localeWorkflows = autoAuthorize && workflowUid
     ? langs.map((lang) => ({ targetLocaleId: lang.code, workflowUid }))
@@ -412,7 +432,7 @@ async function createBatch({
   const body = JSON.stringify({
     authorize: autoAuthorize,
     translationJobUid: jobUid,
-    fileUris: urls.map((url) => url.daBasePath),
+    fileUris: urls.map((url) => toFileUri({ fileUriPrefix, url })),
     ...(localeWorkflows ? { localeWorkflows } : {}),
   });
 
@@ -438,12 +458,12 @@ async function createBatch({
  * @param {string} origin - The Smartling API origin.
  * @param {string} projectId - The Smartling project id.
  * @param {Object} lang - The target language (`code`).
- * @param {Object} url - The url to download (`daBasePath`).
+ * @param {string} fileUri - The file to download.
  * @returns {Promise<string|null>} The translated content, or null on failure.
  */
-async function downloadFile(opts, origin, projectId, lang, url) {
+async function downloadFile(opts, origin, projectId, lang, fileUri) {
   const reqUrl = new URL(`${origin}/files-api/v2/projects/${projectId}/locales/${lang.code}/file`);
-  reqUrl.searchParams.append('fileUri', url.daBasePath);
+  reqUrl.searchParams.append('fileUri', fileUri);
 
   const resp = await fetchWithRetry(reqUrl, opts, { onUnauthorized: onUnauthorized(opts) });
   if (!resp.ok) return null;
@@ -472,7 +492,9 @@ export async function saveItems({
   saveFn,
   sendMessage,
 }) {
-  const { origin, projectId, env } = service;
+  const {
+    origin, projectId, env, fileUriPrefix,
+  } = service;
   const endpoint = resolveOrigin(origin, org, site);
 
   const downloadCallback = async (url) => {
@@ -487,7 +509,8 @@ export async function saveItems({
       },
     };
 
-    const text = await downloadFile(opts, endpoint, projectId, lang, url);
+    const fileUri = toFileUri({ fileUriPrefix: fileUriPrefix?.value, url });
+    const text = await downloadFile(opts, endpoint, projectId, lang, fileUri);
 
     if (text === null) {
       sendMessage({ text: `Download failed for ${url.daBasePath}.`, type: 'error' });
@@ -536,6 +559,11 @@ export async function sendAllLanguages({
     }
   }
 
+  // Scopes files per site so sites sharing a Smartling project don't overwrite each other.
+  // Projects sent before the prefix existed keep bare file URIs.
+  const fileUriPrefix = options.service.fileUriPrefix?.value
+    ?? (options.service.jobUid?.value ? '' : `/${org}/${site}`);
+
   sendMessage({ text: `Creating job in Smartling for: ${title}.` });
   const jobUid = await createJob({
     org, site, env, endpoint, projectId, title, langs, sendMessage,
@@ -545,11 +573,9 @@ export async function sendAllLanguages({
     return;
   }
 
-  // Presist to the state for future reference
+  // Persist to the state for future reference
   options.service.jobUid = { value: jobUid };
-
-  // // Persist into the immediate config object - janktown, but ok for now
-  // config[`${env}.jobUid`] = jobUid;
+  options.service.fileUriPrefix = { value: fileUriPrefix };
 
   sendMessage({ text: `Creating a batch in Smartling for: ${title}.` });
   const batchUid = await createBatch({
@@ -561,6 +587,7 @@ export async function sendAllLanguages({
     jobUid,
     langs,
     urls,
+    fileUriPrefix,
     autoAuthorize: autoAuthorize === 'yes',
     workflowUid,
     sendMessage,
@@ -586,6 +613,7 @@ export async function sendAllLanguages({
     batchUid,
     langs,
     urls,
+    fileUriPrefix,
     sendMessage,
   });
   const accepted = results.filter((result) => result === 'ACCEPTED').length;
@@ -603,9 +631,57 @@ export async function sendAllLanguages({
 
 const PROCESS_POLL_INTERVAL_MS = 2000;
 const MAX_PROCESS_POLL_ATTEMPTS = 30; // ~60s before giving up on an async process
+const MAX_CANCEL_ERRORS = 3;
 
 function wait(ms) {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+/**
+ * Fetches the current state of a Smartling job async process once.
+ * @param {Object} params
+ * @param {string} params.org - The DA org.
+ * @param {string} params.site - The DA site.
+ * @param {string} params.env - The environment key (e.g. 'prod').
+ * @param {string} params.endpoint - The resolved Smartling API origin.
+ * @param {string} params.projectId - The Smartling project id.
+ * @param {string} params.jobUid - The job the process belongs to.
+ * @param {string} params.processUid - The process to look up.
+ * @returns {Promise<string>} 'IN_PROGRESS', 'COMPLETED', 'FAILED',
+ *  'NOT_FOUND' or 'ERROR'.
+ */
+async function fetchProcessState({
+  org, site, env, endpoint, projectId, jobUid, processUid,
+}) {
+  const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}/processes/${processUid}`;
+  const opts = { headers: { Authorization: `Bearer ${await getToken(org, site, env)}` } };
+  const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
+  if (resp.status === 404) return 'NOT_FOUND';
+  if (!resp.ok) return 'ERROR';
+  const json = await resp.json().catch(() => undefined);
+  return json?.response?.data?.processState ?? 'ERROR';
+}
+
+/**
+ * Fetches the locales a Smartling job still targets.
+ * @param {Object} params
+ * @param {string} params.org - The DA org.
+ * @param {string} params.site - The DA site.
+ * @param {string} params.env - The environment key (e.g. 'prod').
+ * @param {string} params.endpoint - The resolved Smartling API origin.
+ * @param {string} params.projectId - The Smartling project id.
+ * @param {string} params.jobUid - The job to look up.
+ * @returns {Promise<{targetLocaleIds: string[]}|{error: string, status: number}>}
+ */
+async function fetchJobLocales({
+  org, site, env, endpoint, projectId, jobUid,
+}) {
+  const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}`;
+  const opts = { headers: { Authorization: `Bearer ${await getToken(org, site, env)}` } };
+  const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
+  if (!resp.ok) return { error: `Could not get job ${jobUid}`, status: resp.status };
+  const json = await resp.json();
+  return { targetLocaleIds: json?.response?.data?.targetLocaleIds || [] };
 }
 
 /**
@@ -618,22 +694,14 @@ function wait(ms) {
  * @param {string} params.projectId - The Smartling project id.
  * @param {string} params.jobUid - The job the process belongs to.
  * @param {string} params.processUid - The process to poll.
- * @returns {Promise<string>} 'COMPLETED', 'FAILED', 'ERROR' (poll failed), or 'TIMEOUT'.
+ * @returns {Promise<string>} 'COMPLETED', 'FAILED', 'NOT_FOUND', 'ERROR'
+ *  (poll failed), or 'TIMEOUT'.
  */
-async function pollJobProcess({
-  org, site, env, endpoint, projectId, jobUid, processUid,
-}) {
-  const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}/processes/${processUid}`;
-
+async function pollJobProcess(params) {
   for (let attempt = 0; attempt < MAX_PROCESS_POLL_ATTEMPTS; attempt += 1) {
-    const opts = { headers: { Authorization: `Bearer ${await getToken(org, site, env)}` } };
     // eslint-disable-next-line no-await-in-loop
-    const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
-    if (!resp.ok) return 'ERROR';
-    // eslint-disable-next-line no-await-in-loop
-    const json = await resp.json();
-    const { processState } = json?.response?.data || {};
-    if (processState === 'COMPLETED' || processState === 'FAILED') return processState;
+    const processState = await fetchProcessState(params);
+    if (['COMPLETED', 'FAILED', 'NOT_FOUND', 'ERROR'].includes(processState)) return processState;
     // eslint-disable-next-line no-await-in-loop
     await wait(PROCESS_POLL_INTERVAL_MS);
   }
@@ -642,8 +710,8 @@ async function pollJobProcess({
 }
 
 /**
- * Cancels one language by removing its locale from the shared job (not
- * `cancelJob`, which would cancel every language). Polls async (202) removals.
+ * Removes one locale from the shared job (`cancelJob` would cancel all).
+ * If async polling doesn't finish, leaves `cancelPending` for `getStatusAll`.
  * @param {Object} params
  * @param {Object} params.service - The service configuration.
  * @param {Object} params.lang - Set to `cancelled` on success.
@@ -679,8 +747,7 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
     const { processUid } = json?.response?.data || {};
 
     if (!processUid) {
-      lang.translation.cancelPending = true;
-      sendMessage({ text: `Canceling ${lang.name}: Smartling accepted the request but returned no process id to track it. Status will update on the next check.`, type: 'warning' });
+      sendMessage({ text: `Canceling ${lang.name} failed: Smartling accepted the request but returned no process id to track it.`, type: 'error' });
       return { ok: false };
     }
 
@@ -695,7 +762,8 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
 
     if (processState !== 'COMPLETED') {
       lang.translation.cancelPending = true;
-      const reason = processState === 'ERROR'
+      lang.translation.cancelProcessUid = processUid;
+      const reason = ['ERROR', 'NOT_FOUND'].includes(processState)
         ? 'could not check the cancellation progress'
         : 'did not finish in time';
       sendMessage({ text: `Canceling ${lang.name} ${reason}. Status will update on the next check.`, type: 'warning' });
@@ -704,51 +772,177 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
   }
 
   delete lang.translation.cancelPending;
+  delete lang.translation.cancelProcessUid;
+  lang.translation.translated = 0;
   lang.translation.status = 'cancelled';
   return { ok: true };
 }
 
 /**
- * Fetches per-locale progress for a job. Locales with no content (`progress`
- * is null) are reported as 100%, matching Smartling's dashboard.
+ * A locale's floored progress for one file. Unauthorized strings stay in the
+ * denominator so a file can't reach 100% while any remain.
+ * @param {Object} params
+ * @param {number} params.totalStringCount - Strings in the file.
+ * @param {number} [params.completedStringCount] - Published strings.
+ * @param {number} [params.excludedStringCount] - Strings excluded from
+ *  translation.
+ * @returns {number} 0-100.
+ */
+export function translationProgress({
+  totalStringCount, completedStringCount = 0, excludedStringCount = 0,
+}) {
+  const translatable = totalStringCount - excludedStringCount;
+  if (translatable === 0) return 100;
+  return Math.floor((completedStringCount / translatable) * 100);
+}
+
+/**
+ * Fetches per-locale string counts for one file (not job-scoped).
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
  * @param {string} params.env - The environment key (e.g. 'prod').
  * @param {string} params.endpoint - The Smartling API origin.
  * @param {string} params.projectId - The Smartling project id.
- * @param {string} params.jobUid - The job.
- * @returns {Promise<Object[]|null>} `{ targetLocaleId, percentComplete }` per
- *  locale, or null on failure.
+ * @param {string} params.fileUri - The file's Smartling URI.
+ * @param {string} params.path - The file's DA base path, for error messages.
+ * @returns {Promise<{totalStringCount, items}|{error, status}>}
  */
-async function fetchJobProgress({
-  org, site, env, endpoint, projectId, jobUid,
+async function fetchFileStatus({
+  org, site, env, endpoint, projectId, fileUri, path,
 }) {
-  const url = `${endpoint}/jobs-api/v3/projects/${projectId}/jobs/${jobUid}/progress`;
+  const url = new URL(`${endpoint}/files-api/v2/projects/${projectId}/file/status`);
+  url.searchParams.set('fileUri', fileUri);
   const opts = { headers: { Authorization: `Bearer ${getToken(org, site, env)}` } };
 
   const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
-  if (!resp.ok) return null;
+  if (!resp.ok) return { error: `Could not get status for ${path}`, status: resp.status };
   const { response } = await resp.json();
-  const { contentProgressReport = [] } = response?.data || {};
-  return contentProgressReport.map(({ targetLocaleId, progress }) => ({
-    targetLocaleId,
-    percentComplete: progress === null ? 100 : (progress?.percentComplete ?? 0),
-  }));
+  const { totalStringCount = 0, items = [] } = response?.data || {};
+  return { totalStringCount, items };
 }
 
 /**
- * Refreshes each language's translation status from job progress. Langs already
- * `complete` or `cancelled` are skipped; skips the request if all are.
+ * Computes one language's progress (0-100) for every file.
+ * @param {Object} params
+ * @param {string} params.code - The language's locale code.
+ * @param {Object[]} params.fileStatuses - Results of `fetchFileStatus`.
+ * @returns {number[]} One value per file: 100 if the file has no strings,
+ *  0 if the locale is missing.
+ */
+function getLangProgress({ code, fileStatuses }) {
+  return fileStatuses.map(({ totalStringCount, items }) => {
+    if (totalStringCount <= 0) return 100;
+    const item = items.find((entry) => entry.localeId === code);
+    return item ? translationProgress({ totalStringCount, ...item }) : 0;
+  });
+}
+
+/**
+ * Resolves langs whose cancel outlived `cancelTranslation`'s polling, using
+ * the cancel process or, if none, the job's target locales. Failed lookups
+ * stay pending until they fail `MAX_CANCEL_ERRORS` checks in a row.
  * @param {Object} params
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
- * @param {Object} params.service - The service configuration (`jobUid`).
- * @param {Object[]} params.langs - Mutated with `translation.status` and
- *  `translation.translated`. Langs with `translation.submissionFailed` are
- *  skipped, since their job holds only some of the urls.
- * @param {Object[]} params.urls - The project urls.
- * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks.
+ * @param {string} params.env - The environment key (e.g. 'prod').
+ * @param {string} params.endpoint - The resolved Smartling API origin.
+ * @param {string} params.projectId - The Smartling project id.
+ * @param {string} params.jobUid - The job the cancels belong to.
+ * @param {Object[]} params.langs - Target languages; mutated in place.
+ * @param {Function} params.sendMessage - Surfaces a failed cancel.
+ * @returns {Promise<boolean>} Whether any lang was resolved.
+ */
+async function resolvePendingCancels({
+  org, site, env, endpoint, projectId, jobUid, langs, sendMessage,
+}) {
+  let jobLocales;
+  const getJobLocales = () => {
+    jobLocales ??= fetchJobLocales({
+      org, site, env, endpoint, projectId, jobUid,
+    });
+    return jobLocales;
+  };
+  const markCancelled = (lang) => {
+    delete lang.translation.cancelPending;
+    delete lang.translation.cancelProcessUid;
+    delete lang.translation.cancelErrorCount;
+    lang.translation.translated = 0;
+    lang.translation.status = 'cancelled';
+  };
+  // The view's transient 'cancelling' would exclude the lang from tracking forever.
+  const clearPending = (lang) => {
+    delete lang.translation.cancelPending;
+    delete lang.translation.cancelProcessUid;
+    delete lang.translation.cancelErrorCount;
+    if (lang.translation.status === 'cancelling') lang.translation.status = 'created';
+  };
+  // Gives up after repeated lookup errors so the user can cancel again.
+  const recordError = (lang) => {
+    const count = (lang.translation.cancelErrorCount ?? 0) + 1;
+    if (count < MAX_CANCEL_ERRORS) {
+      lang.translation.cancelErrorCount = count;
+      return true;
+    }
+    clearPending(lang);
+    sendMessage({ text: `Canceling ${lang.name} could not be confirmed. Smartling lookups kept failing, so you can cancel it again.`, type: 'error' });
+    return true;
+  };
+
+  const pending = langs.filter((l) => l.translation.cancelPending);
+  const results = await Promise.all(pending.map(async (lang) => {
+    const processState = lang.translation.cancelProcessUid
+      ? await fetchProcessState({
+        org, site, env, endpoint, projectId, jobUid, processUid: lang.translation.cancelProcessUid,
+      })
+      : 'NOT_FOUND';
+    // A save can finish while the request is in flight; don't overwrite it.
+    if (!lang.translation.cancelPending) return false;
+    if (processState === 'COMPLETED') {
+      markCancelled(lang);
+      return true;
+    }
+    if (processState === 'FAILED') {
+      clearPending(lang);
+      sendMessage({ text: `Canceling ${lang.name} failed: Smartling reported the cancel process failed.`, type: 'error' });
+      return true;
+    }
+    if (processState === 'ERROR') return recordError(lang);
+    if (processState !== 'NOT_FOUND') {
+      if (!lang.translation.cancelErrorCount) return false;
+      delete lang.translation.cancelErrorCount;
+      return true;
+    }
+
+    const { targetLocaleIds, error } = await getJobLocales();
+    if (!lang.translation.cancelPending) return false;
+    if (error) return recordError(lang);
+    if (!targetLocaleIds.includes(lang.code)) {
+      markCancelled(lang);
+      return true;
+    }
+    clearPending(lang);
+    sendMessage({ text: `Canceling ${lang.name} did not finish. Smartling still lists it in the job, so its progress is tracked again.`, type: 'warning' });
+    return true;
+  }));
+  return results.some(Boolean);
+}
+
+/**
+ * Refreshes each lang's status from per-file string counts rather than the
+ * job's `percentComplete`, which ignores unauthorized strings.
+ * @param {Object} params
+ * @param {string} params.org - The DA org.
+ * @param {string} params.site - The DA site.
+ * @param {Object} params.service - Reads `jobUid` and `fileUriPrefix`.
+ * @param {Object[]} params.langs - Mutated: `translation.status` is the lowest
+ *  per-file progress (or 'translated'); `translation.translated` counts files
+ *  at 100%. Pending cancels resolve via `resolvePendingCancels`; failed,
+ *  complete and cancelled langs are skipped.
+ * @param {Object[]} params.urls - The urls in the project.
+ * @param {Object} params.actions - `{ saveState, sendMessage }`. A failed file
+ *  caps progress at 99% until its status can be read again; if all fail,
+ *  langs are untouched.
  * @returns {Promise<void>}
  */
 export async function getStatusAll({
@@ -756,7 +950,7 @@ export async function getStatusAll({
 }) {
   const { saveState, sendMessage } = actions;
   const {
-    origin, projectId, jobUid, env,
+    origin, projectId, jobUid, env, fileUriPrefix,
   } = service;
   const endpoint = resolveOrigin(origin, org, site);
 
@@ -765,41 +959,64 @@ export async function getStatusAll({
     return;
   }
 
-  // 'complete'/'cancelled' are terminal - Smartling keeps reporting 100%
-  // translated forever once done, so without this guard every subsequent
-  // status check would revert 'complete' back to 'translated' (triggering
-  // a re-save) or 'cancelled' back to 'translated' (undoing the cancel).
-  // A partial submission stays failed: progress only covers its accepted files.
-  const activeLangs = langs.filter((l) => !l.translation.submissionFailed
-    && !['complete', 'cancelled'].includes(l.translation.status));
-  if (!activeLangs.length) return;
-
-  const progressByLocale = await fetchJobProgress({
-    org, site, env, endpoint, projectId, jobUid: jobUid.value,
+  const resolved = await resolvePendingCancels({
+    org, site, env, endpoint, projectId, jobUid: jobUid.value, langs, sendMessage,
   });
-  if (!progressByLocale) {
-    sendMessage({ text: 'Checking status failed: could not reach Smartling.', type: 'error' });
+  // 'complete'/'cancelled' are terminal - Smartling keeps reporting a file
+  // as translated forever once done, so without this guard every
+  // subsequent status check would revert 'complete' back to 'translated'
+  // (triggering a re-save) or 'cancelled' back to 'translated'.
+  // Cancelling and pending-cancel langs are skipped so a cancel isn't overwritten.
+  // A partial submission stays failed: progress only covers its accepted files.
+  const isActive = (l) => !TERMINAL_STATUSES.includes(l.translation.status)
+    && l.translation.status !== 'cancelling'
+    && !l.translation.cancelPending
+    && !l.translation.submissionFailed;
+  const activeLangs = langs.filter(isActive);
+  if (!activeLangs.length) {
+    if (resolved) await saveState();
     return;
   }
 
-  for (const lang of activeLangs) {
-    const entry = progressByLocale.find((p) => p.targetLocaleId === lang.code);
+  const fileStatuses = [];
+  const queue = new Queue(async (url) => {
+    fileStatuses.push(await fetchFileStatus({
+      org,
+      site,
+      env,
+      endpoint,
+      projectId,
+      fileUri: toFileUri({ fileUriPrefix: fileUriPrefix?.value, url }),
+      path: url.daBasePath,
+    }));
+  }, MAX_CONCURRENT_STATUS);
+  await Promise.all(urls.map((url) => queue.push(url)));
 
-    if (lang.translation.cancelPending && !entry) {
-      delete lang.translation.cancelPending;
-      lang.translation.translated = 0;
-      lang.translation.status = 'cancelled';
-      continue; // eslint-disable-line no-continue
-    }
+  const failed = fileStatuses.filter((fileStatus) => fileStatus.error);
+  const healthy = fileStatuses.filter((fileStatus) => !fileStatus.error);
+  if (failed.length) {
+    const errors = failed.map(({ error }) => error).join('; ');
+    sendMessage({ text: `Checking status failed: ${errors}.`, type: 'error' });
+  }
+  if (!healthy.length) {
+    if (resolved) await saveState();
+    return;
+  }
 
-    const percentComplete = entry?.percentComplete ?? 0;
+  // A save or cancel can start while the requests are in flight; don't overwrite it.
+  const stillActive = activeLangs.filter(isActive);
 
-    if (percentComplete === 100) {
-      lang.translation.translated = urls.length;
-      lang.translation.status = 'translated';
+  for (const lang of stillActive) {
+    const progress = getLangProgress({ code: lang.code, fileStatuses: healthy });
+    const translated = progress.filter((percent) => percent === 100).length;
+    const lowest = Math.min(...progress);
+    lang.translation.translated = translated;
+    if (failed.length) {
+      lang.translation.status = `${Math.min(lowest, 99)}% translated`;
     } else {
-      lang.translation.translated = 0;
-      lang.translation.status = `${percentComplete}% translated`;
+      lang.translation.status = translated === progress.length
+        ? 'translated'
+        : `${lowest}% translated`;
     }
   }
 

@@ -1,8 +1,8 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import {
-  isConnected, connect, saveItems, sendAllLanguages, getStatusAll, listProjects, listWorkflows,
-  serviceOptions, cancelTranslation, checkWorkflowCoverage,
+  isConnected, connect, saveItems, sendAllLanguages, getStatusAll, translationProgress,
+  listProjects, listWorkflows, serviceOptions, cancelTranslation, checkWorkflowCoverage,
 } from '../../../../nx/blocks/loc/connectors/smartling/index.js';
 import { DA_TRANSLATE } from '../../../../nx2/utils/utils.js';
 
@@ -40,17 +40,16 @@ async function tickUntilSettled(clock, promise, maxSteps = MAX_POLL_ATTEMPTS + 1
 let calls;
 let origFetch;
 
-// getJobProgress reports one precomputed percentComplete per locale for
-// the whole job - Smartling does its own floor/excluded-string handling,
-// so there's no per-file breakdown or formula left for us to reimplement.
-function jobProgressResponse(contentProgressReport) {
+function fileStatusResponse(totalStringCount, items) {
   return new Response(JSON.stringify({
-    response: { data: { contentProgressReport } },
+    response: { data: { totalStringCount, items } },
   }), { status: 200 });
 }
 
-function localeProgress(targetLocaleId, percentComplete) {
-  return { targetLocaleId, progress: { percentComplete } };
+function localeCounts(localeId, completedStringCount, excludedStringCount = 0) {
+  return {
+    localeId, authorizedStringCount: 0, completedStringCount, excludedStringCount,
+  };
 }
 
 function installFetch() {
@@ -78,8 +77,8 @@ function installFetch() {
     if (u.includes('/file') && opts.method === 'POST') {
       return new Response(JSON.stringify({ response: { code: 'ACCEPTED' } }), { status: 200 });
     }
-    if (u.includes('/jobs-api/v3/projects') && u.includes('/progress')) {
-      return jobProgressResponse([localeProgress('fr-FR', 100)]);
+    if (u.includes('/file/status')) {
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
     }
     if (u.includes('/files-api/v2/projects')) {
       return new Response('translated content', { status: 200 });
@@ -528,7 +527,7 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.submissionFailed).to.equal(true);
   });
 
-  it('rewrites the origin for getStatusAll job-progress polling', async () => {
+  it('rewrites the origin for getStatusAll file-status polling', async () => {
     const service = { origin: legacyOrigin, projectId: 'proj-1', jobUid: { value: 'job-1' } };
     const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
     const urls = [{ daBasePath: '/page' }];
@@ -538,65 +537,371 @@ describe('smartling connector - legacy origin rewriting', () => {
       org, site, service, langs, urls, actions,
     });
 
-    const expectedUrl = `${DA_TRANSLATE}/translate/smartling/${org}/${site}/jobs-api/v3/projects/proj-1/jobs/job-1/progress`;
+    const expectedUrl = `${DA_TRANSLATE}/translate/smartling/${org}/${site}/files-api/v2/projects/proj-1/file/status?fileUri=%2Fpage`;
     expect(calls[0].url).to.equal(expectedUrl);
     expect(langs[0].translation.status).to.equal('translated');
     expect(langs[0].translation.translated).to.equal(1);
   });
 
-  it('marks a pending-cancel lang cancelled once its locale is gone from job progress', async () => {
-    origFetch = window.fetch;
-    window.fetch = async () => new Response(JSON.stringify({
-      response: { data: { contentProgressReport: [{ targetLocaleId: 'de-DE', progress: { percentComplete: 50 } }] } },
-    }), { status: 200 });
-    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
-    const langs = [
-      { code: 'fr-FR', translation: { status: 'translated', cancelPending: true } },
-      { code: 'de-DE', translation: { status: 'translated', cancelPending: true } },
-      { code: 'es-ES', translation: { status: 'translated' } },
-    ];
-    await getStatusAll({
-      org, site, service, langs, urls: [], actions: { saveState: async () => {} },
+  describe('per-site file uris', () => {
+    const prefixedUri = encodeURIComponent(`/${org}/${site}/page`);
+
+    it('scopes batch and upload file uris by org/site and persists the prefix', async () => {
+      const options = { service: { origin: 'https://api.smartling.com', projectId: 'proj-1' } };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const saved = [];
+      const actions = { sendMessage: () => {}, saveState: async (s) => saved.push(s) };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal([`/${org}/${site}/page`]);
+      const uploadCall = calls.find((c) => c.url.endsWith('/batch-1/file'));
+      expect(uploadCall.body.get('fileUri')).to.equal(`/${org}/${site}/page`);
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: `/${org}/${site}` });
+      expect(saved.at(-1).options.service.fileUriPrefix.value).to.equal(`/${org}/${site}`);
     });
 
-    expect(langs[0].translation.status).to.equal('cancelled');
-    expect(langs[0].translation.cancelPending).to.equal(undefined);
-    expect(langs[1].translation.status).to.equal('50% translated');
-    expect(langs[1].translation.cancelPending).to.equal(true);
-    expect(langs[2].translation.status).to.equal('0% translated');
+    it('keeps bare file uris when a project sent before the prefix sends a dependent language', async () => {
+      const options = {
+        service: { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'old-job' } },
+      };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal(['/page']);
+      const uploadCall = calls.find((c) => c.url.endsWith('/batch-1/file'));
+      expect(uploadCall.body.get('fileUri')).to.equal('/page');
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: '' });
+    });
+
+    it('keeps an existing prefix on a dependent language send', async () => {
+      const options = {
+        service: {
+          origin: 'https://api.smartling.com',
+          projectId: 'proj-1',
+          jobUid: { value: 'old-job' },
+          fileUriPrefix: { value: '/other-org/other-site' },
+        },
+      };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal(['/other-org/other-site/page']);
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: '/other-org/other-site' });
+    });
+
+    it('uses the persisted prefix for getStatusAll file status', async () => {
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        jobUid: { value: 'job-1' },
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+      const urls = [{ daBasePath: '/page' }];
+
+      await getStatusAll({
+        org, site, service, langs, urls, actions: { saveState: async () => {} },
+      });
+
+      expect(calls[0].url).to.include(`fileUri=${prefixedUri}`);
+    });
+
+    it('reports the DA path, not the prefixed uri, when a status check fails', async () => {
+      origFetch = window.fetch;
+      window.fetch = async () => new Response('', { status: 404 });
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        jobUid: { value: 'job-1' },
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+      const messages = [];
+
+      await getStatusAll({
+        org,
+        site,
+        service,
+        langs,
+        urls: [{ daBasePath: '/page' }],
+        actions: { saveState: async () => {}, sendMessage: (m) => messages.push(m) },
+      });
+
+      const errorText = messages.find((m) => m.type === 'error').text;
+      expect(errorText).to.include('/page');
+      expect(errorText).to.not.include(`/${org}/${site}/page`);
+    });
+
+    it('uses the persisted prefix for saveItems downloads', async () => {
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const urls = [{ daBasePath: '/page', ext: 'html' }];
+
+      await saveItems({
+        org,
+        site,
+        service,
+        lang: { code: 'fr-FR' },
+        urls,
+        saveFn: async (url) => { url.status = 'success'; },
+      });
+
+      const call = calls.find((c) => c.url.includes('/locales/fr-FR/file'));
+      expect(call.url).to.include(`fileUri=${prefixedUri}`);
+    });
+
+    it('falls back to the bare daBasePath for saveItems on projects sent without a prefix', async () => {
+      const service = { origin: 'https://api.smartling.com', projectId: 'proj-1' };
+
+      await saveItems({
+        org,
+        site,
+        service,
+        lang: { code: 'fr-FR' },
+        urls: [{ daBasePath: '/page', ext: 'html' }],
+        saveFn: async (url) => { url.status = 'success'; },
+      });
+
+      const call = calls.find((c) => c.url.includes('/locales/fr-FR/file'));
+      expect(call.url).to.include('fileUri=%2Fpage');
+    });
   });
 
-  it('reconciles a cancelled locale against a real job progress payload that omits it', async () => {
-    const report = (id, percentComplete) => ({
-      targetLocaleId: id,
-      unauthorizedProgressReport: { stringCount: 0, wordCount: 0 },
-      workflowProgressReportList: [],
-      progress: { totalWordCount: 252, percentComplete },
-    });
-    origFetch = window.fetch;
-    window.fetch = async () => new Response(JSON.stringify({
-      response: {
-        code: 'SUCCESS',
-        data: {
-          contentProgressReport: [report('it-IT', 53), report('es-ES', 50), report('fr-FR', 53)],
-          progress: { totalWordCount: 756, percentComplete: 52 },
-        },
-      },
-    }), { status: 200 });
+  describe('pending cancellations', () => {
     const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
-    const langs = ['de-DE', 'it-IT', 'es-ES', 'fr-FR'].map((code) => ({
-      code, translation: { status: '0% translated', translated: 0 },
-    }));
-    langs[0].translation.cancelPending = true;
+    let jobCalls;
+    const mockFetch = (states, jobLocales = ['es-ES', 'fr-FR']) => {
+      jobCalls = 0;
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        const u = url.toString();
+        if (u.includes('/processes/')) {
+          const uid = Object.keys(states).find((k) => u.includes(`/processes/${k}`));
+          if (!uid) return new Response('', { status: 404 });
+          if (states[uid] === 'ERROR') return new Response('', { status: 400 });
+          if (states[uid] === 'MALFORMED') return new Response('not json', { status: 200 });
+          const body = { response: { data: { processState: states[uid] } } };
+          return new Response(JSON.stringify(body), { status: 200 });
+        }
+        if (u.endsWith('/jobs/job-1')) {
+          jobCalls += 1;
+          if (!jobLocales) return new Response('', { status: 404 });
+          const body = { response: { data: { targetLocaleIds: jobLocales } } };
+          return new Response(JSON.stringify(body), { status: 200 });
+        }
+        return fileStatusResponse(10, [localeCounts('es-ES', 5), localeCounts('fr-FR', 10)]);
+      };
+    };
+    const pendingLang = (code, uid) => ({
+      code, name: code, translation: { status: 'translated', cancelPending: true, cancelProcessUid: uid },
+    });
+    const run = async (langs, messages = []) => {
+      let saves = 0;
+      await getStatusAll({
+        org, site, service, langs, urls: [{ daBasePath: '/page' }], actions: { saveState: async () => { saves += 1; }, sendMessage: (m) => messages.push(m) },
+      });
+      return saves;
+    };
 
-    await getStatusAll({
-      org, site, service, langs, urls: [], actions: { saveState: async () => {} },
+    it('marks a pending-cancel lang cancelled when its process COMPLETED', async () => {
+      mockFetch({ 'process-1': 'COMPLETED' });
+      const langs = [pendingLang('fr-FR', 'process-1'), { code: 'es-ES', translation: { status: 'translated' } }];
+      const saves = await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(langs[0].translation.translated).to.equal(0);
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+      expect(langs[1].translation.status).to.equal('50% translated');
+      expect(saves).to.be.greaterThan(0);
     });
 
-    expect(langs.map((l) => l.translation.status)).to.deep.equal([
-      'cancelled', '53% translated', '50% translated', '53% translated',
-    ]);
-    expect(langs[0].translation.cancelPending).to.equal(undefined);
+    it('persists a COMPLETED cancel even when no other lang is active', async () => {
+      mockFetch({ 'process-1': 'COMPLETED' });
+      const langs = [pendingLang('fr-FR', 'process-1')];
+      const saves = await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(saves).to.equal(1);
+    });
+
+    it('clears the pending flags and reports an error when the process FAILED', async () => {
+      mockFetch({ 'process-1': 'FAILED' });
+      const langs = [pendingLang('fr-FR', 'process-1')];
+      const messages = [];
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(messages.some((m) => m.type === 'error' && m.text.includes('cancel process failed'))).to.equal(true);
+    });
+
+    it('keeps the lang pending while the process is still running', async () => {
+      mockFetch({ 'process-1': 'IN_PROGRESS' });
+      const langs = [pendingLang('fr-FR', 'process-1')];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(true);
+      expect(langs[0].translation.cancelProcessUid).to.equal('process-1');
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('never marks a pending-cancel lang translated from file status', async () => {
+      mockFetch({ 'process-1': 'IN_PROGRESS' });
+      const langs = [pendingLang('fr-FR', 'process-1'), { code: 'es-ES', translation: { status: 'translated' } }];
+      await run(langs);
+
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(langs[0].translation.cancelPending).to.equal(true);
+    });
+
+    it('marks a pending lang without a process uid cancelled when its locale left the job', async () => {
+      mockFetch({}, ['es-ES']);
+      const langs = [{ code: 'fr-FR', translation: { status: '40% translated', translated: 1, cancelPending: true } }];
+      const saves = await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(langs[0].translation.translated).to.equal(0);
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(saves).to.equal(1);
+    });
+
+    it('resumes tracking a pending lang without a process uid when its locale is still in the job', async () => {
+      mockFetch({});
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: '40% translated', cancelPending: true } }];
+      const messages = [];
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(messages.some((m) => m.type === 'warning' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('checks the job when Smartling has no record of the cancel process', async () => {
+      mockFetch({}, ['es-ES']);
+      const langs = [pendingLang('fr-FR', 'process-gone')];
+      await run(langs);
+
+      expect(langs[0].translation.status).to.equal('cancelled');
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+    });
+
+    it('fetches the job once for several pending langs without a process', async () => {
+      mockFetch({}, []);
+      const langs = [
+        { code: 'fr-FR', translation: { status: 'translated', cancelPending: true } },
+        pendingLang('es-ES', 'process-gone'),
+      ];
+      await run(langs);
+
+      expect(langs.map((l) => l.translation.status)).to.deep.equal(['cancelled', 'cancelled']);
+      expect(jobCalls).to.equal(1);
+    });
+
+    it('resumes tracking a lang stuck in cancelling when its cancel process FAILED', async () => {
+      mockFetch({ 'process-1': 'FAILED' });
+      const langs = [{
+        code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true, cancelProcessUid: 'process-1' },
+      }];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('resumes tracking a lang stuck in cancelling when its locale is still in the job', async () => {
+      mockFetch({});
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true } }];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('keeps the lang pending when the job lookup fails', async () => {
+      mockFetch({}, null);
+      const langs = [{ code: 'fr-FR', translation: { status: 'translated', cancelPending: true } }];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(true);
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('stops waiting after repeated cancel process lookup errors', async () => {
+      mockFetch({ 'process-1': 'ERROR' });
+      const langs = [{
+        code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true, cancelProcessUid: 'process-1' },
+      }];
+      const messages = [];
+      await run(langs, messages);
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(true);
+      expect(langs[0].translation.cancelErrorCount).to.equal(2);
+      expect(messages.some((m) => m.type === 'error')).to.equal(false);
+
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.cancelProcessUid).to.equal(undefined);
+      expect(langs[0].translation.cancelErrorCount).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+      expect(messages.some((m) => m.type === 'error' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('stops waiting after repeated job lookup errors', async () => {
+      mockFetch({}, null);
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'translated', cancelPending: true } }];
+      const messages = [];
+      await run(langs, messages);
+      await run(langs, messages);
+      await run(langs, messages);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(messages.some((m) => m.type === 'error' && m.text.includes('French'))).to.equal(true);
+    });
+
+    it('counts a malformed cancel process response as a lookup error', async () => {
+      mockFetch({ 'process-1': 'MALFORMED' });
+      const lang = pendingLang('fr-FR', 'process-1');
+      const saves = await run([lang]);
+
+      expect(lang.translation.cancelPending).to.equal(true);
+      expect(lang.translation.cancelErrorCount).to.equal(1);
+      expect(saves).to.equal(1);
+    });
+
+    it('resets the error count once the cancel process lookup succeeds', async () => {
+      mockFetch({ 'process-1': 'IN_PROGRESS' });
+      const lang = pendingLang('fr-FR', 'process-1');
+      lang.translation.cancelErrorCount = 2;
+      const saves = await run([lang]);
+
+      expect(lang.translation.cancelPending).to.equal(true);
+      expect(lang.translation.cancelErrorCount).to.equal(undefined);
+      expect(saves).to.equal(1);
+    });
   });
 
   it('surfaces an error and does nothing when the job has not been created yet (no jobUid)', async () => {
@@ -616,13 +921,13 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(errorMessage.text).to.include('no Smartling job has been created yet');
   });
 
-  it('surfaces an error and does not touch lang status when the progress request fails', async () => {
+  it('surfaces an error and does not touch lang status when the file status request fails', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
+      if (u.includes('/file/status')) {
         return new Response('', { status: 404 });
       }
       return new Response('{}', { status: 200 });
@@ -648,14 +953,14 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(errorMessage.text).to.include('Checking status failed');
   });
 
-  it('reports Smartling\'s real progress percentage, not a stale status, when translation is incomplete', async () => {
+  it('reports the computed progress percentage, not a stale status, when translation is incomplete', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
-        return jobProgressResponse([localeProgress('fr-FR', 50)]);
+      if (u.includes('/file/status')) {
+        return fileStatusResponse(10, [localeCounts('fr-FR', 5)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -679,7 +984,7 @@ describe('smartling connector - legacy origin rewriting', () => {
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
-      if (u.includes('/progress')) return jobProgressResponse([localeProgress('fr-FR', 100)]);
+      if (u.includes('/status')) return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
       return new Response('{}', { status: 200 });
     };
 
@@ -695,19 +1000,17 @@ describe('smartling connector - legacy origin rewriting', () => {
 
     expect(langs[0].translation.status).to.equal('error');
     expect(langs[0].translation.translated).to.equal(0);
-    expect(calls.some((c) => c.url.includes('/progress'))).to.equal(false);
+    expect(calls.some((c) => c.url.includes('/status'))).to.equal(false);
   });
 
-  it('passes through Smartling\'s percentComplete verbatim, without re-deriving it ourselves', async () => {
+  it('floors progress so 99.9999% is not reported as complete', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
-        // Smartling floors internally (e.g. 99.9999% -> 99) - we must not
-        // re-round or otherwise recompute this ourselves.
-        return jobProgressResponse([localeProgress('fr-FR', 99)]);
+      if (u.includes('/file/status')) {
+        return fileStatusResponse(1000000, [localeCounts('fr-FR', 999999)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -724,14 +1027,14 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.status).to.equal('99% translated');
   });
 
-  it('marks a lang translated (full file count) once Smartling reports 100% complete', async () => {
+  it('marks a lang translated (full file count) once every file is 100% complete', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
-        return jobProgressResponse([localeProgress('fr-FR', 100)]);
+      if (u.includes('/file/status')) {
+        return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -749,14 +1052,14 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.translated).to.equal(2);
   });
 
-  it('marks a lang translated when Smartling reports no content for that locale (progress: null)', async () => {
+  it('never marks a lang translated when Smartling lists no entry for that locale', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
-        return jobProgressResponse([{ targetLocaleId: 'it-IT', progress: null }]);
+      if (u.includes('/file/status')) {
+        return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -770,8 +1073,210 @@ describe('smartling connector - legacy origin rewriting', () => {
       org, site, service, langs, urls, actions,
     });
 
+    expect(langs[0].translation.status).to.equal('0% translated');
+    expect(langs[0].translation.translated).to.equal(0);
+  });
+
+  it('does not mark a lang translated while any string is unauthorized (job percentComplete would say 100%)', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      if (url.toString().includes('/file/status')) {
+        return fileStatusResponse(85, [localeCounts('fr-FR', 81)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('95% translated');
+    expect(langs[0].translation.translated).to.equal(0);
+  });
+
+  it('reports the lowest per-file progress and counts only files at 100%', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        return u.includes('fileUri=%2Fpage-2')
+          ? fileStatusResponse(10, [localeCounts('fr-FR', 4)])
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+    const urls = [{ daBasePath: '/page' }, { daBasePath: '/page-2' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('40% translated');
+    expect(langs[0].translation.translated).to.equal(1);
+  });
+
+  it('counts a file with zero strings as 100% complete', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        return u.includes('fileUri=%2Fempty')
+          ? fileStatusResponse(0, [])
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    const urls = [{ daBasePath: '/page' }, { daBasePath: '/empty' }];
+    const messages = [];
+    const actions = { saveState: async () => {}, sendMessage: (m) => messages.push(m) };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
     expect(langs[0].translation.status).to.equal('translated');
     expect(langs[0].translation.translated).to.equal(2);
+    expect(messages.some((m) => m.type === 'error')).to.equal(false);
+  });
+
+  it('reports progress from healthy files and lists every failing file', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        if (u.includes('fileUri=%2Fbad')) return new Response('', { status: 404 });
+        return u.includes('fileUri=%2Fhalf')
+          ? fileStatusResponse(10, [localeCounts('fr-FR', 6)])
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    const urls = [
+      { daBasePath: '/page' }, { daBasePath: '/half' }, { daBasePath: '/bad' }, { daBasePath: '/bad-2' },
+    ];
+    const messages = [];
+    let saveStateCalled = false;
+    const actions = {
+      saveState: async () => { saveStateCalled = true; },
+      sendMessage: (m) => messages.push(m),
+    };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('60% translated');
+    expect(langs[0].translation.translated).to.equal(1);
+    expect(saveStateCalled).to.equal(true);
+    const errorText = messages.find((m) => m.type === 'error').text;
+    expect(errorText).to.include('/bad');
+    expect(errorText).to.include('/bad-2');
+  });
+
+  it('caps progress at 99% and never marks translated when a file fails', async () => {
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      calls.push({ url: u, method: opts.method, body: opts.body });
+      if (u.includes('/file/status')) {
+        return u.includes('fileUri=%2Fbad')
+          ? new Response('', { status: 404 })
+          : fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    const urls = [{ daBasePath: '/page' }, { daBasePath: '/bad' }];
+    const actions = { saveState: async () => {}, sendMessage: () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('99% translated');
+    expect(langs[0].translation.translated).to.equal(1);
+  });
+
+  it('does not overwrite a lang that became complete while status requests were in flight', async () => {
+    const langs = [{ code: 'fr-FR', translation: { translated: 1, status: 'translated' } }];
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      langs[0].translation.status = 'complete';
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('complete');
+  });
+
+  it('does not overwrite a lang that started cancelling while status requests were in flight', async () => {
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      langs[0].translation.status = 'cancelling';
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('cancelling');
+    expect(langs[0].translation.translated).to.equal(0);
+  });
+
+  it('skips a lang that is already cancelling', async () => {
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'cancelling' } }];
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('cancelling');
+    expect(calls).to.have.length(0);
   });
 
   it('does not revert a lang already saved to DA back to "translated"', async () => {
@@ -780,9 +1285,9 @@ describe('smartling connector - legacy origin rewriting', () => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
+      if (u.includes('/file/status')) {
         // Smartling keeps reporting 100% complete indefinitely once done.
-        return jobProgressResponse([localeProgress('fr-FR', 100)]);
+        return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -806,8 +1311,8 @@ describe('smartling connector - legacy origin rewriting', () => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
-        return jobProgressResponse([localeProgress('fr-FR', 100)]);
+      if (u.includes('/file/status')) {
+        return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
       }
       return new Response('{}', { status: 200 });
     };
@@ -842,12 +1347,12 @@ describe('smartling connector - legacy origin rewriting', () => {
           response: { data: { accessToken: 'new-token', refreshToken: 'new-refresh-token', expiresIn: 300 } },
         }), { status: 200 });
       }
-      if (u.includes('/progress')) {
+      if (u.includes('/file/status')) {
         progressCalls += 1;
         if (opts.headers.Authorization !== 'Bearer new-token') return new Response('', { status: 401 });
         return new Response(JSON.stringify({
           response: {
-            data: { contentProgressReport: [{ targetLocaleId: 'fr-FR', progress: { percentComplete: 100 } }] },
+            data: { totalStringCount: 10, items: [{ localeId: 'fr-FR', completedStringCount: 10, excludedStringCount: 0 }] },
           },
         }), { status: 200 });
       }
@@ -889,14 +1394,14 @@ describe('smartling connector - legacy origin rewriting', () => {
       const u = url.toString();
       calls.push({ url: u, method: opts.method, body: opts.body });
 
-      if (u.includes('/progress')) {
+      if (u.includes('/file/status')) {
         progressCalls += 1;
         if (progressCalls === 1) {
           return new Response('', { status: 429, headers: { 'Retry-After': '0.01' } });
         }
         return new Response(JSON.stringify({
           response: {
-            data: { contentProgressReport: [{ targetLocaleId: 'fr-FR', progress: { percentComplete: 100 } }] },
+            data: { totalStringCount: 10, items: [{ localeId: 'fr-FR', completedStringCount: 10, excludedStringCount: 0 }] },
           },
         }), { status: 200 });
       }
@@ -1235,13 +1740,14 @@ describe('smartling connector - legacy origin rewriting', () => {
     const service = {
       org, site, env: 'prod', origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' },
     };
-    const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated' } };
+    const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated', translated: 2 } };
     const sendMessage = () => {};
 
     const result = await cancelTranslation({ service, lang, sendMessage });
 
     expect(result.ok).to.equal(true);
     expect(lang.translation.status).to.equal('cancelled');
+    expect(lang.translation.translated).to.equal(0);
     const deleteCall = calls.find((c) => c.method === 'DELETE');
     expect(deleteCall.url).to.include(`/jobs-api/v3/projects/proj-1/jobs/job-1/locales/${lang.code}`);
   });
@@ -1327,7 +1833,7 @@ describe('smartling connector - legacy origin rewriting', () => {
         }
         if (u.includes('/processes/process-1')) {
           progressPolls += 1;
-          const processState = progressPolls < 2 ? 'PENDING' : 'COMPLETED';
+          const processState = progressPolls < 2 ? 'IN_PROGRESS' : 'COMPLETED';
           return new Response(JSON.stringify({
             response: { data: { processState } },
           }), { status: 200 });
@@ -1338,7 +1844,7 @@ describe('smartling connector - legacy origin rewriting', () => {
       const service = {
         org, site, env: 'prod', origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' },
       };
-      const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated' } };
+      const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated', translated: 2 } };
       const sendMessage = () => {};
 
       const promise = cancelTranslation({ service, lang, sendMessage });
@@ -1347,6 +1853,7 @@ describe('smartling connector - legacy origin rewriting', () => {
 
       expect(result.ok).to.equal(true);
       expect(lang.translation.status).to.equal('cancelled');
+      expect(lang.translation.translated).to.equal(0);
       expect(progressPolls).to.be.greaterThan(1);
     } finally {
       clock.restore();
@@ -1367,7 +1874,7 @@ describe('smartling connector - legacy origin rewriting', () => {
           }), { status: 202 });
         }
         if (u.includes('/processes/process-1')) {
-          return new Response(JSON.stringify({ response: { data: { processState: 'PENDING' } } }), { status: 200 });
+          return new Response(JSON.stringify({ response: { data: { processState: 'IN_PROGRESS' } } }), { status: 200 });
         }
         return new Response('{}', { status: 200 });
       };
@@ -1385,13 +1892,14 @@ describe('smartling connector - legacy origin rewriting', () => {
       expect(result.ok).to.equal(false);
       expect(lang.translation.status).to.equal('translated');
       expect(lang.translation.cancelPending).to.equal(true);
+      expect(lang.translation.cancelProcessUid).to.equal('process-1');
       expect(messages.some((m) => m.type === 'warning' && m.text.includes('did not finish in time'))).to.equal(true);
     } finally {
       clock.restore();
     }
   });
 
-  it('reports a 202 without a processUid as an unexpected response, not a timeout', async () => {
+  it('treats a 202 without a processUid as an error, not a pending cancel', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {
       if (url.toString().includes('/locales/fr-FR') && opts.method === 'DELETE') {
@@ -1409,8 +1917,9 @@ describe('smartling connector - legacy origin rewriting', () => {
     const result = await cancelTranslation({ service, lang, sendMessage: (m) => messages.push(m) });
 
     expect(result.ok).to.equal(false);
-    expect(lang.translation.cancelPending).to.equal(true);
-    expect(messages.some((m) => m.text.includes('no process id'))).to.equal(true);
+    expect(lang.translation.cancelPending).to.equal(undefined);
+    expect(lang.translation.cancelProcessUid).to.equal(undefined);
+    expect(messages.some((m) => m.type === 'error' && m.text.includes('no process id'))).to.equal(true);
     expect(messages.some((m) => m.text.includes('did not finish in time'))).to.equal(false);
   });
 
@@ -1986,6 +2495,23 @@ describe('smartling connector - legacy origin rewriting', () => {
       expect(result).to.deep.equal({
         error: 'Could not verify the Smartling workflow. The Smartling account could not be resolved.',
       });
+    });
+  });
+});
+
+describe('translationProgress', () => {
+  [
+    [10, 0, 1, 0],
+    [10, 5, 1, 55],
+    [10, 9, 0, 90],
+    [10, 0, 0, 0],
+    [10, 0, 10, 100],
+    [1000000, 999999, 0, 99],
+  ].forEach(([total, completed, excluded, expected]) => {
+    it(`total ${total}, completed ${completed}, excluded ${excluded} -> ${expected}%`, () => {
+      expect(translationProgress({
+        totalStringCount: total, completedStringCount: completed, excludedStringCount: excluded,
+      })).to.equal(expected);
     });
   });
 });
