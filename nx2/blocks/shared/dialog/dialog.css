@@ -50,9 +50,27 @@ dialog {
   box-shadow: 0 8px 32px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 45%));
 }
 
+:host([closable]) .panel {
+  position: relative;
+}
+
+/* Centered on the title row; stays inside the panel when the padding is small or zero. */
+.close {
+  --close-inset: max(var(--s2-spacing-100), calc(var(--nx-dialog-padding, var(--s2-spacing-500)) - var(--s2-spacing-75)));
+
+  position: absolute;
+  z-index: 1;
+  top: var(--close-inset);
+  right: var(--close-inset);
+}
+
 .heading {
   flex-shrink: 0;
   padding-bottom: var(--s2-spacing-200);
+}
+
+:host([closable]) .heading {
+  padding-right: var(--s2-spacing-600);
 }
 
 .title {
