@@ -11,6 +11,8 @@ import {
 } from '../../../nx/blocks/media-library/indexing/medialog.js';
 import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
 import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
+import { reconcileSourceAliases } from '../../../nx/blocks/media-library/indexing/worker/source-aliases.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
@@ -253,6 +255,36 @@ describe('medialog indexing', () => {
       });
       expect(result[0].originalPath).to.equal('/media/test1.png');
       expect(result[0].displayName).to.equal('test1.png');
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('lists a Helix 6 folder on the source bus before removing a source alias', async () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+      displayName: 'test.png',
+      doc: '',
+      type: 'image',
+    }];
+    const listUrl = `${AEM_API_ORIGIN}/adobe/sites/blog/source/media/`;
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
+      if (url === listUrl) {
+        return Response.json([{
+          name: 'test1.png', size: 10, 'content-type': 'image/png', 'last-modified': '2026-12-08T10:00:00.000Z',
+        }]);
+      }
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const changed = await reconcileSourceAliases({
+        index, org, repo, sourceOrigin: AEM_API_ORIGIN, imsToken: 'test',
+      });
+      expect(changed).to.equal(1);
+      expect(index[0].originalPath).to.equal('/media/test1.png');
+      expect(index[0].displayName).to.equal('test1.png');
     } finally {
       fetchStub.restore();
     }

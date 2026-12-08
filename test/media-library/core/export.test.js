@@ -1,7 +1,8 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { copyMediaToClipboard } from '../../../nx/blocks/media-library/core/export.js';
-import { DA_ADMIN, DA_CONTENT } from '../../../nx/utils/utils.js';
+import { DA_ADMIN, DA_CONTENT, HLX_ADMIN } from '../../../nx/utils/utils.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('media authoring URLs', () => {
   const namedUrl = 'https://main--site--org.aem.page/media/logo.svg';
@@ -56,6 +57,25 @@ describe('media authoring URLs', () => {
     sourceCalls.forEach(({ args }) => {
       expect(args[1]).to.include({ method: 'HEAD', cache: 'no-store' });
     });
+  });
+
+  it('checks a named image of a Helix 6 site on the source bus', async () => {
+    const hlx6Url = 'https://main--hlx6site--org.aem.page/media/logo.svg';
+    const busUrl = `${AEM_API_ORIGIN}/org/sites/hlx6site/source/media/logo.svg`;
+    fetchStub.withArgs(`${HLX_ADMIN}/ping/org/hlx6site`).callsFake(async () => new Response('', {
+      headers: { 'x-api-upgrade-available': 'true' },
+    }));
+    fetchStub.withArgs(busUrl).callsFake(async () => new Response(null, {
+      headers: { 'content-type': 'image/svg+xml' },
+    }));
+
+    const result = await copyMediaToClipboard({ url: hlx6Url, displayName: 'logo.svg' }, 'org', 'hlx6site');
+
+    expect(result.heading).to.equal('Copied');
+    const busCalls = fetchStub.getCalls().filter(({ args }) => args[0] === busUrl);
+    expect(busCalls.length).to.equal(1);
+    expect(busCalls[0].args[1].method).to.equal('HEAD');
+    expect(busCalls[0].args[1].cache).to.equal(undefined);
   });
 
   it('leaves hashed images, external images, and non-image links unchanged without source checks', async () => {

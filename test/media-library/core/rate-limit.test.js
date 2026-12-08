@@ -140,6 +140,27 @@ describe('createPacedFetch', () => {
     expect(starts).to.deep.equal([['/a', 0], ['/a', 60000], ['/b', 60500]]);
   });
 
+  it('fails a timed-out request at once and does not hold the other requests back', async () => {
+    const { now, delay, runAll, settle } = fakeTimers();
+    const starts = [];
+    let count = 0;
+    const fetchFn = async (url) => {
+      starts.push([url, now()]);
+      count += 1;
+      if (count === 1) throw new DOMException('signal timed out', 'TimeoutError');
+      return response(200);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    const all = Promise.all([pacedFetch('/a').then((r) => r.status, (e) => e.name), pacedFetch('/b')]);
+    await settle();
+    await runAll();
+    const [outcome] = await all;
+
+    expect(outcome).to.equal('TimeoutError');
+    expect(starts).to.deep.equal([['/a', 0], ['/b', 500]]);
+  });
+
   it('retries a 429 after x-retry-after seconds', async () => {
     const { calls, delay, now } = recordingDelay();
     const statuses = [429, 200];
