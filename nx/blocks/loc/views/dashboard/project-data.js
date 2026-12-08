@@ -120,7 +120,12 @@ const createProjectData = async ({
     if (cachedProject) return cachedProject;
 
     const result = await fetchProject(`${projectPath}.json`, { signal }).catch(noAnswer);
-    if (!result.ok) return { failedToLoad: `Error while loading project ${projectPath} - ${result.error?.message ?? result.status}` };
+    if (!result.ok) {
+      return {
+        createdOn: Number(projectPath.split('/').pop()),
+        failedToLoad: `Error while loading project ${projectPath} - ${result.error?.message ?? result.status}`,
+      };
+    }
 
     // Enrich and cache (returns enriched data)
     return cache.setCachedData(projectPath, result.data, listLastModified);
