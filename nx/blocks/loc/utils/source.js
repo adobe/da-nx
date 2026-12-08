@@ -113,7 +113,7 @@ const toForm = (name, value) => {
   return body;
 };
 
-async function run(path, task, { retry = true, signal, legacy } = {}) {
+async function run(path, task, { signal, legacy } = {}) {
   const { org, site } = fromPath(path);
   const hlx6 = await checkSite(org, site);
   if (hlx6 === undefined) return legacy();
@@ -123,9 +123,7 @@ async function run(path, task, { retry = true, signal, legacy } = {}) {
     maxInFlight: HLX6_MAX_IN_FLIGHT,
     minIntervalMs: HLX6_MIN_START_INTERVAL_MS,
   });
-  return withRetry(() => task(hlx6), {
-    limiter: limiters[key], signal, delays: retry ? HLX6_RETRY_DELAYS_MS : [],
-  });
+  return withRetry(() => task(hlx6), { limiter: limiters[key], signal });
 }
 
 export async function getSource(path, { noCache, signal } = {}) {
@@ -161,11 +159,14 @@ export async function listSource(path, { signal } = {}) {
   });
 }
 
-export function moveSource(path, destination) {
-  return run(path, () => source.move(path, { destination }), {
-    retry: false,
-    legacy: () => daAdmin('move', path, { method: 'POST', body: toForm('destination', destination) }),
-  });
+export async function moveSource(path, destination) {
+  const { org, site } = fromPath(path);
+  if (!(await checkSite(org, site))) {
+    return daAdmin('move', path, { method: 'POST', body: toForm('destination', destination) });
+  }
+  // Copy and delete apart, so a retried delete does not copy again.
+  const copied = await run(path, () => source.copy(path, { destination }));
+  return copied.ok ? run(path, () => source.delete(path)) : copied;
 }
 
 export function createVersion(path, label) {

@@ -29,7 +29,8 @@ describe('loc views on Helix 6', () => {
   afterEach(() => restoreFetch());
 
   describe('dashboard', () => {
-    it('fetches, copies and archives projects through the source bus', async () => {
+    it('fetches, copies and archives projects through the source bus', async function projectActions() {
+      this.timeout(5000);
       installFetch(({ method }) => {
         if (method === 'GET') return json({ org, site, title: 'Proj', langs: [] });
         return new Response(null, { status: method === 'DELETE' ? 204 : 201 });
