@@ -146,22 +146,18 @@ describe('loc source helpers', () => {
       expect(calls).to.have.length(1);
     });
 
-    it('keeps at most 4 requests in flight per site', async () => {
-      let active = 0;
-      let peak = 0;
-      installFetch(async () => {
-        active += 1;
-        peak = Math.max(peak, active);
-        await delay(40);
-        active -= 1;
+    it('starts at most two requests per second per site, as each also costs a preflight', async () => {
+      const starts = [];
+      installFetch(() => {
+        starts.push(performance.now());
         return new Response('<main></main>', { status: 200 });
       });
       const { org, site } = makeSite({ hlx6: true });
-      const paths = Array.from({ length: 8 }, (_, i) => `/${org}/${site}/en/page-${i}.html`);
+      const paths = Array.from({ length: 3 }, (_, i) => `/${org}/${site}/en/page-${i}.html`);
       const resps = await Promise.all(paths.map((path) => getSource(path)));
       expect(resps.every((resp) => resp.ok)).to.equal(true);
-      expect(calls).to.have.length(8);
-      expect(peak).to.be.at.most(4);
+      const gaps = starts.slice(1).map((start, i) => start - starts[i]);
+      expect(Math.min(...gaps)).to.be.at.least(490);
     });
   });
 

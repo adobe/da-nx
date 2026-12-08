@@ -1,10 +1,16 @@
 import { expect } from '@esm-bundle/chai';
 import { setImsDetails } from '../../../nx/utils/daFetch.js';
 import {
-  DA_RATE_LIMIT, DA_RETRY, daFetchWithRetry, saveSourceWithRetry, updateProject,
+  DA_RATE_LIMIT, DA_RETRY, daFetchWithRetry, updateProject,
 } from '../../../nx/blocks/loc/utils/utils.js';
 
 const ORIGINAL_RETRY = { ...DA_RETRY };
+
+function saveSource({ org, site, path, body }) {
+  const data = new FormData();
+  data.append('data', new Blob([body], { type: 'text/html' }));
+  return daFetchWithRetry(`https://admin.da.live/source/${org}/${site}${path}`, { method: 'POST', body: data });
+}
 
 function respond(status, headers = {}) {
   return new Response(status === 200 ? '{}' : '', { status, headers });
@@ -69,7 +75,7 @@ describe('DA retries', () => {
 
   it('retries a source save with the same body', async () => {
     installFetch((url, opts, n) => respond(n === 1 ? 503 : 200));
-    const resp = await saveSourceWithRetry({
+    const resp = await saveSource({
       org: 'o', site: 's', path: '/a.html', body: '<body></body>',
     });
     expect(resp.status).to.equal(200);
@@ -98,7 +104,7 @@ describe('DA retries', () => {
       Object.assign(DA_RATE_LIMIT, { ratePerSec: 20, burst: 1 });
       installFetch(() => respond(200));
       const times = [];
-      await Promise.all([1, 2, 3].map((n) => saveSourceWithRetry({
+      await Promise.all([1, 2, 3].map((n) => saveSource({
         org: 'o', site: 'rate', path: `/${n}.html`, body: '',
       }).then(() => times.push(performance.now()))));
       expect(times[2] - times[0]).to.be.at.least(90);
@@ -120,7 +126,7 @@ describe('DA retries', () => {
         return respond(n === 1 ? 429 : 200);
       });
       await daFetchWithRetry('https://admin.da.live/versionsource/o/cool/a.html', { method: 'POST' });
-      await saveSourceWithRetry({ org: 'o', site: 'cool', path: '/b.html', body: '' });
+      await saveSource({ org: 'o', site: 'cool', path: '/b.html', body: '' });
       expect(calls).to.have.length(3);
       expect(times[1] - times[0]).to.be.at.least(140);
     });

@@ -112,7 +112,7 @@ describe('loc source pacing', () => {
   describe('withRetry', () => {
     const delays = [5000, 20000, 60000];
 
-    it('retries a network error (how a CORS-less 429 surfaces) after the first delay', async () => {
+    it('pauses the site for 60 s after a network error (how a 429 on the preflight surfaces)', async () => {
       const clock = fakeClock();
       const limiter = createLimiter({ maxInFlight: 4, minIntervalMs: 0, ...clock });
       const starts = [];
@@ -123,23 +123,65 @@ describe('loc source pacing', () => {
       };
       const resp = await withRetry(task, { limiter, delays });
       expect(resp.status).to.equal(200);
-      expect(starts).to.deep.equal([0, 5000]);
+      expect(starts).to.deep.equal([0, 60000]);
     });
 
-    it('honours x-retry-after on a readable 429', async () => {
+    it('pauses the site for retry-after on a readable 429', async () => {
       const clock = fakeClock();
       const limiter = createLimiter({ maxInFlight: 4, minIntervalMs: 0, ...clock });
       const starts = [];
       const task = async () => {
         starts.push(clock.now());
-        if (starts.length === 1) {
-          return new Response('', { status: 429, headers: { 'retry-after': '0', 'x-retry-after': '30' } });
-        }
+        if (starts.length === 1) return new Response('', { status: 429, headers: { 'retry-after': '30' } });
         return new Response('ok', { status: 200 });
       };
       const resp = await withRetry(task, { limiter, delays });
       expect(resp.status).to.equal(200);
       expect(starts).to.deep.equal([0, 30000]);
+    });
+
+    it('pauses the site for 60 s on a 429 without a usable retry-after', async () => {
+      const clock = fakeClock();
+      const limiter = createLimiter({ maxInFlight: 4, minIntervalMs: 0, ...clock });
+      const starts = [];
+      const task = async () => {
+        starts.push(clock.now());
+        if (starts.length === 1) return new Response('', { status: 429, headers: { 'retry-after': '0' } });
+        return new Response('ok', { status: 200 });
+      };
+      await withRetry(task, { limiter, delays });
+      expect(starts).to.deep.equal([0, 60000]);
+    });
+
+    it('retries a 503 after the first delay', async () => {
+      const clock = fakeClock();
+      const limiter = createLimiter({ maxInFlight: 4, minIntervalMs: 0, ...clock });
+      const starts = [];
+      const task = async () => {
+        starts.push(clock.now());
+        return new Response('', { status: starts.length === 1 ? 503 : 200 });
+      };
+      await withRetry(task, { limiter, delays });
+      expect(starts).to.deep.equal([0, 5000]);
+    });
+
+    it('pauses the site after a 429 or a network error it does not retry', async () => {
+      const clock = fakeClock();
+      const limiter = createLimiter({ maxInFlight: 4, minIntervalMs: 0, ...clock });
+      const resp = await withRetry(async () => new Response('', { status: 429, headers: { 'retry-after': '60' } }), {
+        limiter, delays: [],
+      });
+      expect(resp.status).to.equal(429);
+      let error;
+      try {
+        await withRetry(async () => { throw new TypeError('Failed to fetch'); }, { limiter, delays: [] });
+      } catch (e) {
+        error = e;
+      }
+      expect(error.cause instanceof TypeError).to.equal(true);
+      let start;
+      await limiter(async () => { start = clock.now(); });
+      expect(start).to.equal(120000);
     });
 
     it('retries a 503 and a list result with status 429', async () => {
@@ -173,7 +215,10 @@ describe('loc source pacing', () => {
       } catch (e) {
         error = e;
       }
-      expect(error).to.be.instanceOf(TypeError);
+      expect(error.message).to.equal(
+        'No answer from the AEM API. The site may be rate limited, try again in a few minutes.',
+      );
+      expect(error.cause instanceof TypeError).to.equal(true);
       expect(count).to.equal(delays.length + 1);
 
       count = 0;
