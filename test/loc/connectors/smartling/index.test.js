@@ -1519,13 +1519,14 @@ describe('smartling connector - legacy origin rewriting', () => {
     const service = {
       org, site, env: 'prod', origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' },
     };
-    const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated' } };
+    const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated', translated: 2 } };
     const sendMessage = () => {};
 
     const result = await cancelTranslation({ service, lang, sendMessage });
 
     expect(result.ok).to.equal(true);
     expect(lang.translation.status).to.equal('cancelled');
+    expect(lang.translation.translated).to.equal(0);
     const deleteCall = calls.find((c) => c.method === 'DELETE');
     expect(deleteCall.url).to.include(`/jobs-api/v3/projects/proj-1/jobs/job-1/locales/${lang.code}`);
   });
@@ -1622,7 +1623,7 @@ describe('smartling connector - legacy origin rewriting', () => {
       const service = {
         org, site, env: 'prod', origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' },
       };
-      const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated' } };
+      const lang = { name: 'French', code: 'fr-FR', translation: { status: 'translated', translated: 2 } };
       const sendMessage = () => {};
 
       const promise = cancelTranslation({ service, lang, sendMessage });
@@ -1631,6 +1632,7 @@ describe('smartling connector - legacy origin rewriting', () => {
 
       expect(result.ok).to.equal(true);
       expect(lang.translation.status).to.equal('cancelled');
+      expect(lang.translation.translated).to.equal(0);
       expect(progressPolls).to.be.greaterThan(1);
     } finally {
       clock.restore();

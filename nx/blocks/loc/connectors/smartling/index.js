@@ -748,6 +748,7 @@ export async function cancelTranslation({ service, lang, sendMessage }) {
 
   delete lang.translation.cancelPending;
   delete lang.translation.cancelProcessUid;
+  lang.translation.translated = 0;
   lang.translation.status = 'cancelled';
   return { ok: true };
 }
