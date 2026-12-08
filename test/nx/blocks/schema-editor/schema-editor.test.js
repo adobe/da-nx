@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
-import { DA_ADMIN, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
+import sinon from 'sinon';
+import { AEM_API, DA_ADMIN, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
 import '../../../../nx/blocks/schema-editor/schema-editor.js';
 
 const SCHEMA = { title: 'FAQs', type: 'object', properties: {} };
@@ -9,19 +10,32 @@ let counter = 0;
 let origFetch;
 let el;
 
+const fakeFetch = ({ routes, pingFails, hlx6Sites = [] }) => async (url, opts = {}) => {
+  const href = url.toString();
+  if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+    if (pingFails) throw new TypeError('Failed to fetch');
+    const headers = hlx6Sites.some((path) => href.endsWith(path)) ? { 'x-api-upgrade-available': 'true' } : {};
+    return new Response('', { status: 200, headers });
+  }
+  const route = routes[`${opts.method || 'GET'} ${href}`];
+  if (!route) return new Response('', { status: 404 });
+  return route();
+};
+
 function installRoutes({ routes, pingFails }) {
   origFetch = window.fetch;
-  window.fetch = async (url, opts = {}) => {
-    const href = url.toString();
-    if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
-      if (pingFails) throw new TypeError('Failed to fetch');
-      return new Response('', { status: 200 });
-    }
-    const route = routes[`${opts.method || 'GET'} ${href}`];
-    if (!route) return new Response('', { status: 404 });
-    return route();
-  };
+  window.fetch = fakeFetch({ routes, pingFails });
 }
+
+const schemaResponse = () => new Response(schemaHtml(JSON.stringify(SCHEMA)), { status: 200 });
+const failOnce = (next) => {
+  let failed = false;
+  return () => {
+    if (failed) return next();
+    failed = true;
+    throw new TypeError('Failed to fetch');
+  };
+};
 
 async function waitFor(check) {
   for (let i = 0; i < 100; i += 1) {
@@ -82,6 +96,82 @@ describe('schema editor', () => {
 
     expect(el.codeEditor.querySelector('.cm-editor')).to.exist;
     expect(el._editor.state.doc.toString()).to.equal(JSON.stringify(SCHEMA, null, 2));
+  });
+
+  it('names the schemas it could not read, and leaves them out of the list', async () => {
+    await mount((path) => ({
+      [`GET ${DA_ADMIN}/list${path}`]: () => new Response(JSON.stringify([
+        { name: 'faqs', ext: 'html', path: `${path}/faqs.html` },
+        { name: 'slides', ext: 'html', path: `${path}/slides.html` },
+      ]), { status: 200 }),
+      [`GET ${DA_ADMIN}/source${path}/faqs.html`]: schemaResponse,
+      [`GET ${DA_ADMIN}/source${path}/slides.html`]: () => new Response('', { status: 500 }),
+    }));
+    await el.updateComplete;
+
+    const warnings = [...el.shadowRoot.querySelectorAll('.nx-alert.warning p')].map((p) => p.textContent.trim());
+    const options = [...el.shadowRoot.querySelectorAll('sl-select option')].map((option) => option.value);
+    expect(warnings).to.deep.equal(['Could not read the schema slides. Reload the page to try again.']);
+    expect(options).to.deep.equal(['faqs', 'nx-new-schema']);
+    expect(el._currentSchema).to.equal('faqs');
+  });
+
+  describe('on a Helix 6 site under the API rate limit', () => {
+    let clock;
+    afterEach(() => clock?.restore());
+
+    it('tells the author the site is busy while it waits to read the schemas again', async () => {
+      await mount((path) => ({ [`GET ${DA_ADMIN}/list${path}`]: () => new Response('[]', { status: 200 }) }));
+      const org = el._org;
+      const site = `${el._site}-busy`;
+      const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+      window.fetch = fakeFetch({
+        hlx6Sites: [`/${org}/${site}`],
+        routes: {
+          [`GET ${folder}/`]: failOnce(() => new Response(JSON.stringify([{ name: 'faqs.html', 'content-type': 'text/html' }]), { status: 200 })),
+          [`GET ${folder}/faqs.html`]: schemaResponse,
+        },
+      });
+      clock = sinon.useFakeTimers();
+
+      const loading = el.handleDetail({ detail: { org, site } });
+      await clock.tickAsync(1);
+      expect(el._alert.message).to.equal('The site is busy. Loading the schemas again in 60 s.');
+      await clock.tickAsync(60000);
+      await loading;
+
+      expect(el._alert.message).to.equal('Select a schema to edit.');
+      expect(Object.keys(el._schemas)).to.deep.equal(['faqs']);
+    });
+
+    it('keeps the site loaded last when an earlier load finishes after it', async () => {
+      await mount((path) => ({ [`GET ${DA_ADMIN}/list${path}`]: () => new Response('[]', { status: 200 }) }));
+      const org = el._org;
+      const slowSite = `${el._site}-slow`;
+      const fastSite = `${el._site}-fast`;
+      const folder = `${AEM_API}/${org}/sites/${slowSite}/source/.da/forms/schemas`;
+      const fastPath = `/${org}/${fastSite}/.da/forms/schemas`;
+      window.fetch = fakeFetch({
+        hlx6Sites: [`/${org}/${slowSite}`],
+        routes: {
+          [`GET ${folder}/`]: failOnce(() => new Response(JSON.stringify([{ name: 'slow.html', 'content-type': 'text/html' }]), { status: 200 })),
+          [`GET ${folder}/slow.html`]: schemaResponse,
+          [`GET ${DA_ADMIN}/list${fastPath}`]: () => new Response(JSON.stringify([{ name: 'fast', ext: 'html', path: `${fastPath}/fast.html` }]), { status: 200 }),
+          [`GET ${DA_ADMIN}/source${fastPath}/fast.html`]: schemaResponse,
+        },
+      });
+      clock = sinon.useFakeTimers();
+
+      const slow = el.handleDetail({ detail: { org, site: slowSite } });
+      await clock.tickAsync(1);
+      await el.handleDetail({ detail: { org, site: fastSite } });
+      await clock.tickAsync(60000);
+      await slow;
+
+      expect(el._site).to.equal(fastSite);
+      expect(Object.keys(el._schemas)).to.deep.equal(['fast']);
+      expect(el._alert.message).to.equal('Select a schema to edit.');
+    });
   });
 
   it('selects a new schema once it is saved', async () => {

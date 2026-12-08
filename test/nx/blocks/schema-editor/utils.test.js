@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import { AEM_API, DA_ADMIN, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
 import { loadSchemas, saveSchema, deleteSchema } from '../../../../nx/blocks/schema-editor/utils/utils.js';
 
@@ -39,6 +40,15 @@ const json = (body) => () => new Response(JSON.stringify(body), {
 const html = (body) => () => new Response(body, { status: 200 });
 const status = (code, headers) => () => new Response(null, { status: code, headers });
 const pings = () => calls.filter((c) => c.url.startsWith(`${HLX_ADMIN}/ping/`));
+const callsTo = (url) => calls.filter((c) => c.url === url).length;
+const failFetch = () => { throw new TypeError('Failed to fetch'); };
+const inTurn = (...responses) => {
+  let i = -1;
+  return () => {
+    i = Math.min(i + 1, responses.length - 1);
+    return responses[i]();
+  };
+};
 
 describe('schema editor utils', () => {
   afterEach(() => {
@@ -66,24 +76,141 @@ describe('schema editor utils', () => {
       expect(calls.filter((c) => c.url.startsWith(DA_ADMIN))).to.be.empty;
     });
 
-    it('keeps the schemas that loaded when one request fails at the network level', async () => {
-      const { org, site } = uniqueOrgSite();
-      const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
-      installRoutes({
-        hlx6: true,
-        routes: {
-          [`GET ${folder}/`]: json([
-            { name: 'faqs.html', 'content-type': 'text/html' },
-            { name: 'slides.html', 'content-type': 'text/html' },
-          ]),
-          [`GET ${folder}/faqs.html`]: html(schemaHtml(JSON.stringify(SCHEMA))),
-          [`GET ${folder}/slides.html`]: () => { throw new TypeError('Failed to fetch'); },
-        },
+    describe('under the API rate limit', () => {
+      let clock;
+      beforeEach(() => { clock = sinon.useFakeTimers(); });
+      afterEach(() => clock.restore());
+
+      it('starts at most 24 schema reads in the first 10 s, after its listing', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        const names = Array.from({ length: 30 }, (_, i) => `schema-${i}`);
+        installRoutes({
+          hlx6: true,
+          routes: {
+            [`GET ${folder}/`]: json(names.map((name) => ({ name: `${name}.html`, 'content-type': 'text/html' }))),
+            ...Object.fromEntries(names.map((name) => [`GET ${folder}/${name}.html`, html(schemaHtml(JSON.stringify(SCHEMA)))])),
+          },
+        });
+        const reads = () => calls.filter((c) => c.url.startsWith(`${folder}/schema-`)).length;
+
+        const loading = loadSchemas(org, site);
+        await clock.tickAsync(9999);
+        expect(reads()).to.equal(24);
+        await clock.tickAsync(1);
+        const schemas = await loading;
+
+        expect(reads()).to.equal(30);
+        expect(Object.keys(schemas).length).to.equal(30);
       });
 
-      const schemas = await loadSchemas(org, site);
+      it('waits for retry-after when a read gets a 429, then reads the schema', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        installRoutes({
+          hlx6: true,
+          routes: {
+            [`GET ${folder}/`]: json([{ name: 'faqs.html', 'content-type': 'text/html' }]),
+            [`GET ${folder}/faqs.html`]: inTurn(status(429, { 'retry-after': '30' }), html(schemaHtml(JSON.stringify(SCHEMA)))),
+          },
+        });
+        const waits = [];
 
-      expect(Object.keys(schemas)).to.deep.equal(['faqs']);
+        const loading = loadSchemas(org, site, { onWait: (seconds) => waits.push(seconds) });
+        await clock.tickAsync(29999);
+        expect(callsTo(`${folder}/faqs.html`)).to.equal(1);
+        await clock.tickAsync(1);
+        const schemas = await loading;
+
+        expect(schemas).to.deep.equal({ faqs: { status: 'loaded', schema: SCHEMA } });
+        expect(callsTo(`${folder}/faqs.html`)).to.equal(2);
+        expect(waits).to.deep.equal([30]);
+      });
+
+      it('waits 60 s when a read fails at the network level, then reads the schema', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        installRoutes({
+          hlx6: true,
+          routes: {
+            [`GET ${folder}/`]: json([{ name: 'faqs.html', 'content-type': 'text/html' }]),
+            [`GET ${folder}/faqs.html`]: inTurn(failFetch, html(schemaHtml(JSON.stringify(SCHEMA)))),
+          },
+        });
+        const waits = [];
+
+        const loading = loadSchemas(org, site, { onWait: (seconds) => waits.push(seconds) });
+        await clock.tickAsync(59999);
+        expect(callsTo(`${folder}/faqs.html`)).to.equal(1);
+        await clock.tickAsync(1);
+        const schemas = await loading;
+
+        expect(schemas).to.deep.equal({ faqs: { status: 'loaded', schema: SCHEMA } });
+        expect(waits).to.deep.equal([60]);
+      });
+
+      it('lists a schema it still cannot read after two waits as unread, next to the ones it read', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        installRoutes({
+          hlx6: true,
+          routes: {
+            [`GET ${folder}/`]: json([
+              { name: 'faqs.html', 'content-type': 'text/html' },
+              { name: 'slides.html', 'content-type': 'text/html' },
+            ]),
+            [`GET ${folder}/faqs.html`]: html(schemaHtml(JSON.stringify(SCHEMA))),
+            [`GET ${folder}/slides.html`]: failFetch,
+          },
+        });
+
+        const loading = loadSchemas(org, site);
+        await clock.tickAsync(120000);
+        const schemas = await loading;
+
+        expect(schemas).to.deep.equal({
+          faqs: { status: 'loaded', schema: SCHEMA },
+          slides: { status: 'load-failed' },
+        });
+        expect(callsTo(`${folder}/slides.html`)).to.equal(3);
+      });
+
+      it('waits and lists the schemas again when the listing gets a 429', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        installRoutes({
+          hlx6: true,
+          routes: {
+            [`GET ${folder}/`]: inTurn(status(429, { 'retry-after': '60' }), json([{ name: 'faqs.html', 'content-type': 'text/html' }])),
+            [`GET ${folder}/faqs.html`]: html(schemaHtml(JSON.stringify(SCHEMA))),
+          },
+        });
+
+        const loading = loadSchemas(org, site);
+        await clock.tickAsync(60000);
+        const schemas = await loading;
+
+        expect(schemas).to.deep.equal({ faqs: { status: 'loaded', schema: SCHEMA } });
+        expect(callsTo(`${folder}/`)).to.equal(2);
+      });
+
+      it('fails to load when the site listing still fails at the network level after two waits', async () => {
+        const { org, site } = uniqueOrgSite();
+        const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
+        installRoutes({
+          hlx6: true,
+          routes: { [`GET ${folder}/`]: failFetch },
+        });
+
+        let error;
+        const loading = loadSchemas(org, site).catch((e) => { error = e; });
+        await clock.tickAsync(120000);
+        await loading;
+
+        expect(error).to.be.instanceOf(Error);
+        expect(callsTo(`${folder}/`)).to.equal(3);
+        expect(calls.filter((c) => c.url.startsWith(DA_ADMIN))).to.be.empty;
+      });
     });
 
     it('saves a schema as a raw HTML body to the source bus', async () => {
@@ -130,7 +257,7 @@ describe('schema editor utils', () => {
       expect(calls.find((c) => c.method === 'DELETE').url).to.equal(url);
     });
 
-    it('drops a schema whose body cannot be read', async () => {
+    it('lists a schema whose body cannot be read as unread, without waiting', async () => {
       const { org, site } = uniqueOrgSite();
       const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
       const brokenBody = new ReadableStream({ start(controller) { controller.error(new Error('reset')); } });
@@ -148,7 +275,8 @@ describe('schema editor utils', () => {
 
       const schemas = await loadSchemas(org, site);
 
-      expect(Object.keys(schemas)).to.deep.equal(['faqs']);
+      expect(schemas.slides).to.deep.equal({ status: 'load-failed' });
+      expect(callsTo(`${folder}/slides.html`)).to.equal(1);
     });
 
     it('shows no schemas, and no org schemas, when the site has no schema folder', async () => {
@@ -174,21 +302,6 @@ describe('schema editor utils', () => {
       installRoutes({
         hlx6: true,
         routes: { [`GET ${folder}/`]: status(403) },
-      });
-
-      let error;
-      await loadSchemas(org, site).catch((e) => { error = e; });
-
-      expect(error).to.be.instanceOf(Error);
-      expect(calls.filter((c) => c.url.startsWith(DA_ADMIN))).to.be.empty;
-    });
-
-    it('fails to load when the site listing fails at the network level', async () => {
-      const { org, site } = uniqueOrgSite();
-      const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
-      installRoutes({
-        hlx6: true,
-        routes: { [`GET ${folder}/`]: () => { throw new TypeError('Failed to fetch'); } },
       });
 
       let error;
@@ -305,6 +418,53 @@ describe('schema editor utils', () => {
       const schemas = await loadSchemas(org, site);
 
       expect(schemas).to.deep.equal({ broken: { status: 'invalid-json', raw: '{ "title": ' } });
+    });
+
+    it('reads all schemas at once, as before', async () => {
+      const clock = sinon.useFakeTimers();
+      try {
+        const { org, site } = uniqueOrgSite();
+        const path = `/${org}/${site}/.da/forms/schemas`;
+        const names = Array.from({ length: 30 }, (_, i) => `schema-${i}`);
+        installRoutes({
+          hlx6: false,
+          routes: {
+            [`GET ${DA_ADMIN}/list${path}`]: json(names.map((name) => ({ name, ext: 'html', path: `${path}/${name}.html` }))),
+            ...Object.fromEntries(names.map((name) => [`GET ${DA_ADMIN}/source${path}/${name}.html`, html(schemaHtml(JSON.stringify(SCHEMA)))])),
+          },
+        });
+
+        const schemas = await loadSchemas(org, site);
+
+        expect(Object.keys(schemas).length).to.equal(30);
+        expect(clock.now).to.equal(0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('lists a schema that fails at the network level as unread, without waiting', async () => {
+      const { org, site } = uniqueOrgSite();
+      const path = `/${org}/${site}/.da/forms/schemas`;
+      installRoutes({
+        hlx6: false,
+        routes: {
+          [`GET ${DA_ADMIN}/list${path}`]: json([
+            { name: 'faqs', ext: 'html', path: `${path}/faqs.html` },
+            { name: 'slides', ext: 'html', path: `${path}/slides.html` },
+          ]),
+          [`GET ${DA_ADMIN}/source${path}/faqs.html`]: html(schemaHtml(JSON.stringify(SCHEMA))),
+          [`GET ${DA_ADMIN}/source${path}/slides.html`]: failFetch,
+        },
+      });
+
+      const schemas = await loadSchemas(org, site);
+
+      expect(schemas).to.deep.equal({
+        faqs: { status: 'loaded', schema: SCHEMA },
+        slides: { status: 'load-failed' },
+      });
+      expect(callsTo(`${DA_ADMIN}/source${path}/slides.html`)).to.equal(1);
     });
 
     it('falls back to the org schemas when the site listing fails', async () => {
