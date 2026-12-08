@@ -1,5 +1,10 @@
-import { Domains } from './constants.js';
-import { etcFetch, getLivePreviewUrl } from './urls.js';
+import { Domains, DA_ETC_ORIGIN } from './constants.js';
+import {
+  etcFetch, getLivePreviewUrl, isDeliveryStandaloneUrl, convertToAemPage, resolveMediaUrl,
+} from './urls.js';
+import { isImage } from './media.js';
+import { ErrorCodes, logMediaLibraryError } from './errors.js';
+import { getMessage } from './messages.js';
 import {
   getCanonicalMediaTimestamp as _getCanonicalMediaTimestamp,
   sortMediaData as _sortMediaData,
@@ -79,7 +84,8 @@ export function deduplicateMediaByHash(mediaData) {
 function shouldDebugLog() {
   const params = new URLSearchParams(window.location.search);
   const debugValue = params.get('debug');
-  return debugValue?.split(',').includes('perf') || localStorage.getItem('debug:perf') === '1';
+  return debugValue?.split(',').some((value) => value === 'auth' || value === 'perf')
+    || localStorage.getItem('debug:perf') === '1';
 }
 
 export function debugLog(message, data) {
@@ -89,69 +95,43 @@ export function debugLog(message, data) {
   }
 }
 
-function saveSiteAuthCache(cacheKey, result) {
+export async function checkSiteImageAccess(href) {
+  const options = { method: 'HEAD', credentials: 'omit', cache: 'no-store' };
+  let response;
   try {
-    localStorage.setItem(cacheKey, JSON.stringify(result));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function parseCachedAuth(raw) {
-  if (!raw) return undefined;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-export async function checkSiteAuthRequired(org, repo) {
-  const cacheKey = `${org}-${repo}-auth-status`;
-
-  let raw = null;
-  try {
-    raw = localStorage.getItem(cacheKey);
-  } catch {
-    raw = null;
-  }
-
-  const cached = parseCachedAuth(raw);
-  if (cached !== undefined) {
-    debugLog('Using cached auth check result', { org, repo });
-    return cached;
-  }
-
-  const indexUrl = `https://main--${repo}--${org}${Domains.AEM_PAGE}/index.md`;
-
-  debugLog('Checking site auth requirement', { org, repo, indexUrl });
-
-  try {
-    const response = await etcFetch(indexUrl, 'cors', { method: 'HEAD' });
-    const requiresAuth = response.status === 401
-      || response.status === 403;
-    const result = { requiresAuth, status: response.status };
-
-    debugLog('Site auth check result', result);
-    saveSiteAuthCache(cacheKey, result);
-    return result;
+    response = await fetch(href, options);
   } catch (error) {
-    debugLog('Site auth check error', error);
-    const result = { requiresAuth: false, status: 0 };
-    saveSiteAuthCache(cacheKey, result);
-    return result;
+    debugLog('Direct anonymous image check failed; trying proxy', { message: error.message });
+    try {
+      response = await etcFetch(href, 'cors', options);
+      if (response.url && !response.url.startsWith(`${DA_ETC_ORIGIN}/cors?`)) {
+        throw new Error('Proxy redirected away from the image endpoint');
+      }
+    } catch (proxyError) {
+      debugLog('Anonymous image check failed', { message: proxyError.message });
+      logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, { status: 0 });
+      return { error: getMessage('NOTIFY_VERIFY_AUTH'), status: 0 };
+    }
   }
+  const { status } = response;
+  debugLog('Anonymous image check response', { status });
+  if (status === 401 || status === 403) return { requiresAuth: true, status };
+  if (status === 404 || status === 410) return { missing: true, status };
+  if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
+    return { requiresAuth: false, status };
+  }
+  logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, { status });
+  return { error: getMessage('NOTIFY_VERIFY_AUTH'), status };
 }
 
-export async function livePreviewLogin(owner, repo) {
+async function requestPreviewLogin(owner, repo) {
   try {
     const { initIms } = await import('./ims-adapter.js');
     const imsDetails = await initIms();
     const { accessToken } = imsDetails || {};
     const url = `${getLivePreviewUrl(owner, repo)}/gimme_cookie`;
 
-    debugLog('Setting preview.da.live cookie', { owner, repo, url });
+    debugLog('Requesting preview login', { owner, repo, tokenAvailable: !!accessToken?.token });
 
     const response = await fetch(url, {
       credentials: 'include',
@@ -160,15 +140,66 @@ export async function livePreviewLogin(owner, repo) {
 
     if (!response.ok) {
       debugLog('Preview.da.live login failed', { status: response.status });
-      return false;
+      if (response.status === 401 || response.status === 403) {
+        return { authFailed: true, status: response.status };
+      }
+      logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, {
+        org: owner, repo, status: response.status,
+      });
+      return { error: getMessage('NOTIFY_VERIFY_AUTH'), status: response.status };
     }
 
-    debugLog('Preview.da.live cookie set successfully');
-    return true;
+    debugLog('Preview login request succeeded; cookie acceptance has not been verified', { status: response.status });
+    return { ok: true, status: response.status };
   } catch (error) {
     debugLog('Preview.da.live login failed', error);
-    return false;
+    logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, { org: owner, repo, status: 0 });
+    return { error: getMessage('NOTIFY_VERIFY_AUTH'), status: 0 };
   }
+}
+
+export async function livePreviewLogin(owner, repo) {
+  const result = await requestPreviewLogin(owner, repo);
+  return !!result.ok;
+}
+
+export function getSitePreviewImageUrl(media, org, repo) {
+  if (!isImage(media?.url)
+    || !isDeliveryStandaloneUrl(convertToAemPage(media.url), org, repo)) return null;
+  const url = new URL(resolveMediaUrl(media.url, org, repo));
+  const siteHost = `main--${repo}--${org}`;
+  if (![`${siteHost}${Domains.AEM_PAGE}`, `${siteHost}${Domains.AEM_LIVE}`].includes(url.hostname)) return null;
+  url.hostname = `${siteHost}${Domains.AEM_PAGE}`;
+  return url.href;
+}
+
+export async function checkPreviewImage(href) {
+  try {
+    const response = await fetch(href, { credentials: 'include', cache: 'no-store' });
+    debugLog('Preview image access check', { status: response.status });
+    if (response.status === 401 || response.status === 403) {
+      return { authFailed: true, status: response.status };
+    }
+    if ((response.ok && !response.headers.get('content-type')?.includes('text/html'))
+      || response.status === 404 || response.status === 410) {
+      return { ok: response.ok, status: response.status };
+    }
+    logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, { status: response.status });
+    return { error: getMessage('NOTIFY_VERIFY_AUTH'), status: response.status };
+  } catch (error) {
+    debugLog('Preview image access check failed', { message: error.message });
+    logMediaLibraryError(ErrorCodes.AUTH_CHECK_FAILED, { status: 0 });
+    return { error: getMessage('NOTIFY_VERIFY_AUTH'), status: 0 };
+  }
+}
+
+export async function verifyPreviewImage(href, org, repo) {
+  const siteResult = await checkSiteImageAccess(href);
+  if (!siteResult.requiresAuth) return siteResult;
+  const loginResult = await requestPreviewLogin(org, repo);
+  if (!loginResult.ok) return loginResult;
+  const result = await checkPreviewImage(href.replace(Domains.AEM_PAGE, Domains.PREVIEW_DA_LIVE));
+  return { requiresAuth: true, ...result };
 }
 
 export function getMediaLibraryHostMode() {

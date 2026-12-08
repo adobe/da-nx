@@ -325,6 +325,7 @@ class NxLocTranslate extends LitElement {
    */
   async handleGetStatus() {
     if (this.supportsManagedStatus) return this.handleManagedStatus();
+    if (this._getStatusBusy) return undefined;
     this._getStatusBusy = true;
     try {
       const conf = await this.getBaseTranslationConf(false);
@@ -479,6 +480,12 @@ class NxLocTranslate extends LitElement {
     return this._translateLangs.filter((lang) => this.canCancelLang(lang)).length;
   }
 
+  // A cancel the connector is still finishing needs status checks to resolve.
+  get canGetStatus() {
+    return this.incompleteLangs > 0
+      || this._translateLangs.some((lang) => lang.translation?.cancelPending);
+  }
+
   get canCancel() {
     return !!(this._service?.connector?.cancelTranslation) && this.incompleteLangs;
   }
@@ -519,7 +526,7 @@ class NxLocTranslate extends LitElement {
                 ${this._cancelAllBusy ? this.renderSpinner() : nothing} Cancel project
               </sl-button>
             ` : nothing}
-            ${this.incompleteLangs ? html`
+            ${this.canGetStatus ? html`
               <sl-button @click=${this.handleGetStatus} class="accent" ?disabled=${this._getStatusBusy || this.isBusy}>
                 ${this._getStatusBusy ? this.renderSpinner() : nothing} Get status
               </sl-button>

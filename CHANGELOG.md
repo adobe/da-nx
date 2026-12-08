@@ -1,3 +1,44 @@
+# [1.73.0](https://github.com/adobe/da-nx/compare/v1.72.1...v1.73.0) (2026-12-08)
+
+
+### Features
+
+* **loc:** add per-job Smartling project, auto-authorize, and workflow selection ([#766](https://github.com/adobe/da-nx/issues/766)) ([85248b7](https://github.com/adobe/da-nx/commit/85248b79b765a72844da80de77044fb4b7dd04a1)), closes [adobe/da-nx#765](https://github.com/adobe/da-nx/issues/765) [adobe/da-nx#764](https://github.com/adobe/da-nx/issues/764) [adobe/da-nx#763](https://github.com/adobe/da-nx/issues/763)
+
+## [1.72.1](https://github.com/adobe/da-nx/compare/v1.72.0...v1.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **media-library:** correct references, preview access, and source names ([#1104](https://github.com/adobe/da-nx/issues/1104)) ([d586a6c](https://github.com/adobe/da-nx/commit/d586a6ce78981f8f32005d9349a1d56cabc2e4b2))
+
+# [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
+
+
+### Features
+
+* support per-pill content slots ([#1090](https://github.com/adobe/da-nx/issues/1090)) ([ecacce2](https://github.com/adobe/da-nx/commit/ecacce26a6cf4bf54d5fd9e51d627d99a4c66711))
+
+# [1.71.0](https://github.com/adobe/da-nx/compare/v1.70.0...v1.71.0) (2026-12-08)
+
+
+### Features
+
+* **marketplace:** show github readme on extension details page ([#1086](https://github.com/adobe/da-nx/issues/1086)) ([f162a28](https://github.com/adobe/da-nx/commit/f162a288d1ad7520ab1cc14c4b9829526f38a513))
+
+# [1.70.0](https://github.com/adobe/da-nx/compare/v1.69.1...v1.70.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dialog:** keep focus rings visible inside the dialog body ([de7e6e7](https://github.com/adobe/da-nx/commit/de7e6e76ff1b81b97cb421785f772867003f3bc1)), closes [adobe/da-live#1779](https://github.com/adobe/da-live/issues/1779)
+* **dialog:** limit body gutter to the panel padding ([a79c5eb](https://github.com/adobe/da-nx/commit/a79c5ebc1914f4064622998d9a6a2e8b4f49f884))
+
+
+### Features
+
+* **utils:** add a shared editor.path matcher ([#1099](https://github.com/adobe/da-nx/issues/1099)) ([fa41548](https://github.com/adobe/da-nx/commit/fa41548de11883b3fb674ad1df3bbb03c3190434))
+
 ## [1.69.1](https://github.com/adobe/da-nx/compare/v1.69.0...v1.69.1) (2026-12-02)
 
 
