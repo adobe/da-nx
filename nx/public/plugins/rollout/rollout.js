@@ -3,6 +3,7 @@ import { LitElement, html, nothing } from '../../deps/lit/dist/index.js';
 import getStyle from '../../utils/styles.js';
 import getSvg from '../../utils/svg.js';
 import { createRolloutResolver } from '../../../blocks/loc/utils/placeholders.js';
+import { setImsDetails } from '../../../../nx2/utils/api.js';
 import getPrefixDetails, { createRolloutCopy, loadSource, rolloutPrefix } from './index.js';
 
 const ICONS = [
@@ -189,6 +190,7 @@ customElements.define('da-rollout', DaRollout);
 
 (async function init() {
   const { context, token, actions } = await DA_SDK;
+  setImsDetails(token);
 
   const daRollout = document.createElement('da-rollout');
   daRollout.copy = createRolloutCopy(actions.daFetch);

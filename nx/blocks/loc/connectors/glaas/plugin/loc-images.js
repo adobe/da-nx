@@ -1,5 +1,6 @@
 import { html, LitElement } from 'da-lit';
 import DA_SDK from '../../../../../utils/sdk.js';
+import { setImsDetails } from '../../../../../../nx2/utils/api.js';
 import getStyle from '../../../../../utils/styles.js';
 import {
   fetchPageHtml, buildImageRows, buildVideoRows, ensureThumbnailLogins,
@@ -185,6 +186,7 @@ customElements.define('nx-glaas-loc-images', NxGlaasLocImages);
 
 (async function init() {
   const { context, token, actions } = await DA_SDK;
+  setImsDetails(token);
 
   const panel = document.createElement('nx-glaas-loc-images');
   panel.org = context.org;

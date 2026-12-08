@@ -35,6 +35,7 @@ export { AEM_API };
 //
 // Low-level:
 //   daFetch    authenticated fetch (used by everything above)
+//   setImsDetails  token a DA SDK plugin passes in for daFetch
 //   isHlx6     Helix 6 upgrade-status probe (cached)
 //   fromPath   `/org/site/file/path` -> { org, site, path }
 //
@@ -627,8 +628,14 @@ export const asText = (promise) => unwrap(promise, 'text');
 // Low-level fetch + upgrade probe
 // ============================================================================
 
+// A DA SDK plugin's page has no IMS setup of its own, so the plugin passes in the editor's token.
+let pluginIms;
+export function setImsDetails(token) {
+  pluginIms = token ? { accessToken: { token } } : undefined;
+}
+
 export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false }) => {
-  const { accessToken } = await loadIms();
+  const { accessToken } = pluginIms ?? await loadIms();
   if (!accessToken) {
     handleSignIn();
     return {};

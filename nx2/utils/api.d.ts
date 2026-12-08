@@ -48,6 +48,9 @@ export function daFetch(args: {
   redirect?: boolean;
 }): Promise<ApiResponse>;
 
+/** Token a DA SDK plugin got from the editor; `daFetch` uses it instead of signing in. A falsy token clears it. */
+export function setImsDetails(token?: string): void;
+
 export function isHlx6(org: string, site: string): Promise<boolean>;
 
 export function signout(): void;

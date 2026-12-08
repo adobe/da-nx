@@ -13,7 +13,7 @@ The module ships its low-level primitive (`daFetch`), an upgrade detector (`isHl
 ```js
 import {
   // Low-level
-  daFetch, isHlx6, signout, fromPath,
+  daFetch, setImsDetails, isHlx6, signout, fromPath,
   // Namespaces
   source, versions, config, org, status, aem, snapshot, jobs,
   // Response helpers
@@ -84,7 +84,7 @@ For a plain boolean ok-check, destructure the method's return directly without a
 
 Auth is handled inside `daFetch`:
 
-1. `await loadIms()` — pulls the IMS access token. If none, `handleSignIn()` fires and the call returns `{}`.
+1. `await loadIms()` — pulls the IMS access token. If none, `handleSignIn()` fires and the call returns `{}`. A DA SDK plugin's page has no IMS setup of its own, so the plugin calls `setImsDetails(token)` with the token the SDK gives it, and `daFetch` uses that instead.
 2. If the URL's origin is in `ALLOWED_TOKEN` (DA, HLX_ADMIN, AEM_API, plus collab/content/preview/etc.), an `Authorization: Bearer …` header is attached.
 3. For `HLX_ADMIN` and `AEM_API` specifically, an additional `x-content-source-authorization` header carries the same token.
 4. `401`/`403` responses with `redirect: true` redirect the page to `/not-found`.
