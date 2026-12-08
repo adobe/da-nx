@@ -376,6 +376,21 @@ describe('Public localization core', () => {
     expect(saved).not.to.include('rejectedhashes');
   });
 
+  it('overwrites with supplied HTML unchanged and saves a destination version', async () => {
+    const sourceContent = '<body><header><p>Header</p></header><main><div><p>Translation</p></div></main><footer><p>Footer</p></footer></body>';
+    const fetch = sinon.stub().resolves(new Response('{}'));
+    const result = await loc.overwriteCopy({
+      fetch, daOrigin: ORIGIN, urlTarget: DESTINATION, sourceContent, msg: 'Translate',
+    });
+
+    expect(result).to.deep.equal({ ok: true, status: 200 });
+    expect(fetch.args.map(([href, opts]) => [href, opts?.method])).to.deep.equal([
+      [`${ORIGIN}/source${DESTINATION}`, 'POST'],
+      [`${ORIGIN}/versionsource${DESTINATION}`, 'POST'],
+    ]);
+    expect(await fetch.firstCall.args[1].body.get('data').text()).to.equal(sourceContent);
+  });
+
   it('passes translated content, connector image normalization, and review labels', async () => {
     const fetch = sinon.stub().callsFake(async (href, opts) => {
       if (href.endsWith('/.da/translate.json')) return new Response(JSON.stringify({ config: { data: [] } }));

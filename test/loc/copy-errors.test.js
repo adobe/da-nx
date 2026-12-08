@@ -11,6 +11,7 @@ function setup({
   destination = () => new Response(html('Regional')),
   source = () => new Response(html('Upstream')),
   save = () => new Response('{}'),
+  config = { config: { data: [] } },
 } = {}) {
   const fetch = sinon.stub().callsFake(async (href, opts) => {
     if (opts?.method === 'POST') return href.includes('/versionsource') ? new Response('{}') : save();
@@ -18,7 +19,7 @@ function setup({
     if (href === `${ORIGIN}/source${SOURCE}`) return source();
     throw new Error(`Unexpected fetch ${href}`);
   });
-  const loadConfig = sinon.stub().resolves({ config: { data: [] } });
+  const loadConfig = sinon.stub().resolves(config);
   const copy = createCopy({ fetch, loadConfig, daOrigin: ORIGIN });
   const writes = () => fetch.args
     .filter(([href, opts]) => opts?.method === 'POST' && !href.includes('/versionsource'))
@@ -242,14 +243,16 @@ describe('engine reports', () => {
   ['mergeCopy', 'overwriteCopy'].forEach((method) => {
     it(`${method} names the source page and language of a translation it can't keep`, async () => {
       lossOn('source');
-      const { copy, writes } = setup();
+      const recordBaseline = method === 'overwriteCopy';
+      const config = { config: { data: [{ key: 'rollout.conflict.behavior', value: 'smart-overwrite' }] } };
+      const { copy, writes } = setup({ config });
       const url = {
         destination: DESTINATION,
         sourceContent: html('Übersetzt'),
         sourcePage: SOURCE,
         langName: 'German',
       };
-      const result = await copy[method](url, 'Translate', { recordBaseline: false });
+      const result = await copy[method](url, 'Translate', { recordBaseline });
       expect(writes()).to.deep.equal([]);
       expect(result.code).to.equal('canonicalize-loss');
       expect(result.error).to.equal(`The German translation of ${SOURCE} has content that the editor cannot keep. Open ${SOURCE} in the editor, save it, then send it for translation again.`);

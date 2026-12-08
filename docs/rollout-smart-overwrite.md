@@ -90,7 +90,8 @@ only logged to the console, as the site may not have opted in.
 
 Plain merge and overwrite rollouts on sites that haven't opted in, and every other caller (translations, sync,
 snapshots, the public `mergeCopy` and `overwriteCopy`), remove the page's `rolloutbase` and `rolloutorder` rows: the
-page no longer matches them. Snapshot copies are the exception (below).
+page no longer matches them. Snapshot copies are an exception (below). An overwrite of supplied `sourceContent`
+without a baseline also keeps the supplied HTML unchanged.
 
 Snapshots, translations and sync do not record baselines, and neither do rollouts or sync points into snapshot
 paths (`/.snapshots/…`). A snapshot keeps the page's baseline: creating a snapshot copies the live page's
@@ -307,8 +308,7 @@ Merge and overwrite rollouts, and the legacy project rollout view, report none o
 
 ## Editor form
 
-Every copy (smart-overwrite, merge and overwrite) first converts upstream and the
-destination to the form the editor saves (`doc2aem(aem2doc(html))` from `@adobe/da-parser`), compares them in that
+Except when saving supplied `sourceContent` unchanged, a page copy first converts the content it reads to the form the editor saves (`doc2aem(aem2doc(html))` from `@adobe/da-parser`), compares them in that
 form and saves the result in it. So a page nobody edited never shows false local changes, and:
 - Section wrapper attributes (e.g. `<div id="…">`), empty paragraphs, header and `<head>` content are dropped, as an
   editor save would drop them.

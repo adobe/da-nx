@@ -99,13 +99,14 @@ describe('copySourceLangs errors', () => {
     expect(errors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/b.html: Save failed (400)']);
   });
 
-  it('names the source page when its content cannot be kept', async () => {
+  it('names the source page when a merge cannot keep its content', async () => {
     globalThis.fetch = makeFetchStub();
     sinon.stub(engine, 'applyCopy').rejects(Object.assign(new Error('loss'), { code: 'canonicalize-loss', side: 'source' }));
     const langs = [{ code: 'fr', location: '/fr' }];
     const langsWithUrls = [{ urls: [{ suppliedPath: '/a', daDestPath: '/a.html', content: '<p>hello</p>' }] }];
+    const options = { ...OPTIONS, 'copy.conflict.behavior': 'merge' };
 
-    const { errors } = await copySourceLangs('org', 'site', 'title', OPTIONS, langs, [], langsWithUrls);
+    const { errors } = await copySourceLangs('org', 'site', 'title', options, langs, [], langsWithUrls);
 
     expect(errors).to.have.length(1);
     expect(errors[0].error).to.equal('/org/site/fr/a.html: Copying would lose content that the editor cannot keep. Open /org/site/a.html in the editor, save it, then copy again.');

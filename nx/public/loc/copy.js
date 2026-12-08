@@ -172,10 +172,9 @@ export function createCopy({
   };
 
   const shouldRecord = async (url, recordBaseline, { configErrorOptsOut = false } = {}) => {
+    if (!recordBaseline || !isHtmlPath(url.destination)) return false;
     const { isSnapshotPath } = await loadEngine();
-    if (!recordBaseline || !isHtmlPath(url.destination) || isSnapshotPath(url.destination)) {
-      return false;
-    }
+    if (isSnapshotPath(url.destination)) return false;
     try {
       return !!isSmartOverwriteEnabled((await getConfig(url.destination)).config);
     } catch (error) {
@@ -329,6 +328,7 @@ export function createCopy({
       const recordBaseline = await shouldRecord(url, options?.recordBaseline, {
         configErrorOptsOut: true,
       });
+      if (!recordBaseline && url.sourceContent) return await rawCopy(url, title);
       const result = await applyCopy(url, {
         behavior: 'overwrite', recordBaseline, labels: options,
       });
