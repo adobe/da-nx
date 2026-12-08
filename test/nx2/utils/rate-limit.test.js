@@ -1,5 +1,7 @@
 import { expect } from '@esm-bundle/chai';
-import { createLimiter, withRetry, getSiteLimiter } from '../../../nx2/utils/rate-limit.js';
+import {
+  createLimiter, withRetry, getSiteLimiter, sleep,
+} from '../../../nx2/utils/rate-limit.js';
 import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 
 function fakeClock() {
@@ -156,6 +158,28 @@ describe('createLimiter', () => {
     await busy;
     await limit(async () => {});
     expect(ran).to.equal(false);
+  });
+});
+
+describe('sleep', () => {
+  it('resolves after the wait', async () => {
+    const start = Date.now();
+    await sleep(30);
+    expect(Date.now() - start).to.be.at.least(25);
+  });
+
+  it('settles at once when the signal aborts', async () => {
+    const controller = new AbortController();
+    const start = Date.now();
+    setTimeout(() => controller.abort(), 20);
+    let error;
+    try {
+      await sleep(5000, controller.signal);
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('AbortError');
+    expect(Date.now() - start).to.be.below(1000);
   });
 });
 
