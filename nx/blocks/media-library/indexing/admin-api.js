@@ -8,7 +8,9 @@ import {
   ExternalMedia,
   DA_ETC_ORIGIN,
 } from '../core/constants.js';
-import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import {
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+} from '../core/errors.js';
 import { isPerfEnabled } from '../core/params.js';
 import { getMessage } from '../core/messages.js';
 
@@ -18,11 +20,6 @@ const AEM_SITE_AUTH_DENIED = new Set([401, 403]);
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 const aemPageMarkdownLimiter = createRateLimiter(AEM_PAGE_MARKDOWN_RATE);
-
-export function rateLimitedError(path) {
-  logMediaLibraryError(ErrorCodes.RATE_LIMITED, { path });
-  return new MediaLibraryError(ErrorCodes.RATE_LIMITED, getMessage('SITE_BUSY'), { path });
-}
 
 async function fetchWithAuthRaw(url, opts = {}) {
   return daFetch(url, opts);
@@ -239,20 +236,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
               onProgressiveChunk(data, i, chunkCount);
               return { success: true, chunk: i, data, count: data.length };
             })
-            .catch((error) => ({
-              success: false, chunk: i, error: error.message, code: error.code, count: 0,
-            })),
+            .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
         );
       }
 
       const remainingResults = await Promise.all(remainingPromises);
       const failures = remainingResults.filter((r) => !r.success);
 
-      if (failures.some((f) => f.code === ErrorCodes.RATE_LIMITED)) {
-        throw rateLimitedError(basePath);
-      }
+      const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+      if (busy) throw busy.error;
       if (failures.length > 0) {
-        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
         throw new Error(`Failed to load ${failures.length}/${chunkCount - 1} chunks (${failedChunks})`);
       }
 
@@ -270,20 +264,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
     chunkPromises.push(
       loadMultiSheet(chunkPath, sheetName)
         .then((data) => ({ success: true, chunk: i, data, count: data.length }))
-        .catch((error) => ({
-          success: false, chunk: i, error: error.message, code: error.code, count: 0,
-        })),
+        .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
     );
   }
 
   const results = await Promise.all(chunkPromises);
   const failures = results.filter((r) => !r.success);
 
-  if (failures.some((f) => f.code === ErrorCodes.RATE_LIMITED)) {
-    throw rateLimitedError(basePath);
-  }
+  const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+  if (busy) throw busy.error;
   if (failures.length > 0) {
-    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
     throw new Error(`Failed to load ${failures.length}/${chunkCount} chunks (${failedChunks})`);
   }
 
@@ -894,7 +885,8 @@ export async function listFolder(path, org, repo) {
   const normalizedPath = contentPath.replace(/^\//, '') || '';
   const listPath = normalizedPath ? `/${normalizedPath}` : '';
 
-  const { items } = await listSource(`/${org}/${repo}${listPath}`);
+  const { items, status } = await listSource(`/${org}/${repo}${listPath}`);
+  if (status === 429) throw rateLimitedError(path);
   return items;
 }
 
@@ -1024,7 +1016,9 @@ export async function loadIndexMeta(path) {
       const data = await resp.json();
       return data.data?.[0] || data;
     }
+    if (resp.status === 429) throw rateLimitedError(path);
   } catch (error) {
+    if (error instanceof MediaLibraryError) throw error;
     // eslint-disable-next-line no-console
     console.error(`[MediaIndexer] Failed to load meta from ${path}:`, error.message);
     return null;

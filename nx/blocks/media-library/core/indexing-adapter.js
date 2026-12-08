@@ -11,6 +11,7 @@ import { clearProcessDataCache } from '../ui/filters.js';
 import { getDedupeKey } from './urls.js';
 import { getCanonicalMediaTimestamp } from './utils.js';
 import { IndexingEventType, IndexingErrorCode } from '../indexing/events.js';
+import { ErrorCodes } from './errors.js';
 
 // Progressive display configuration
 const PROGRESSIVE_DISPLAY_CAP = 3000;
@@ -205,7 +206,7 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
 
       if (event.isPersistent) {
         updates.persistentError = { message: event.message };
-      } else {
+      } else if (event.code !== ErrorCodes.RATE_LIMITED) {
         updates.persistentError = null;
       }
 

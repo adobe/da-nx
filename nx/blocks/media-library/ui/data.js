@@ -14,9 +14,10 @@ import { fetchSource } from '../core/source.js';
 import {
   loadIndexChunks,
   loadSheetMeta,
-  rateLimitedError,
 } from '../indexing/admin-api.js';
-import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import {
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+} from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
 import { getIndexStatus } from '../indexing/index-status.js';
 import { getCanonicalMediaTimestamp } from '../core/utils.js';

@@ -580,6 +580,7 @@ class NxMediaLibrary extends LitElement {
       validationError: null,
       validationSuggestion: null,
       persistentError: null,
+      siteBusy: false,
     });
 
     try {
@@ -661,7 +662,7 @@ class NxMediaLibrary extends LitElement {
   async loadMediaData() {
     let accumulatedData = [];
     try {
-      updateAppState({ isLoadingData: true, siteBusy: false });
+      updateAppState({ isLoadingData: true });
 
       // Progressive chunk loading callback
       let chunk0Rendered = false;
@@ -709,9 +710,9 @@ class NxMediaLibrary extends LitElement {
         const partial = accumulatedData.length > 0;
         updateAppState({
           siteBusy: !partial,
+          persistentError: partial ? { message: getMessage('SITE_BUSY_PARTIAL') } : null,
           sitePathValid: true,
           indexMissing: false,
-          ...(partial ? { persistentError: { message: getMessage('SITE_BUSY_PARTIAL') } } : {}),
         });
         await this.setMediaData(accumulatedData);
       } else if (error instanceof MediaLibraryError) {
