@@ -2,8 +2,9 @@ import { expect } from '@esm-bundle/chai';
 import {
   getSource, saveSource, listSource, moveSource, createVersion, sourceFetch, createCopyConfigLoader,
 } from '../../../nx/blocks/loc/utils/source.js';
+import { getSiteLimiter } from '../../../nx2/utils/rate-limit.js';
 import {
-  AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch,
+  AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch, waitFor,
 } from './mock-fetch.js';
 
 const loadCopyConfig = createCopyConfigLoader();
@@ -167,7 +168,26 @@ describe('loc source helpers', () => {
       expect(calls).to.have.length(1);
     });
 
-    it('starts at most two requests per second per site, as each also costs a preflight', async () => {
+    it('pauses the limiter it shares with the rest of the page on a 429', async function sharesLimiter() {
+      this.timeout(5000);
+      let first = true;
+      installFetch(() => {
+        if (first) {
+          first = false;
+          return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+        }
+        return new Response('<main></main>', { status: 200 });
+      });
+      const { org, site } = makeSite({ hlx6: true });
+      const read = getSource(`/${org}/${site}/en/page.html`);
+      await waitFor(() => calls.length === 1);
+      await delay(20);
+      const pausedFor = (await getSiteLimiter({ org, site })).pausedFor();
+      expect((await read).ok).to.equal(true);
+      expect(pausedFor).to.be.above(0);
+    });
+
+    it('starts at most 2.5 requests per second per site, as each also costs a preflight', async () => {
       const starts = [];
       installFetch(() => {
         starts.push(performance.now());
@@ -178,7 +198,7 @@ describe('loc source helpers', () => {
       const resps = await Promise.all(paths.map((path) => getSource(path)));
       expect(resps.every((resp) => resp.ok)).to.equal(true);
       const gaps = starts.slice(1).map((start, i) => start - starts[i]);
-      expect(Math.min(...gaps)).to.be.at.least(490);
+      expect(Math.min(...gaps)).to.be.at.least(390);
     });
   });
 

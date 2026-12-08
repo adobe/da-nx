@@ -272,7 +272,7 @@ describe('loc views on Helix 6', () => {
         expect(result.errors.map(({ error }) => error)).to.deep.equal([
           `Error fetching content from /${org}/${site}/en/page.html - No answer from the AEM API. The site may be rate limited, try again in a few minutes.`,
         ]);
-        expect(calls.filter(({ url }) => url.endsWith('/en/page.html'))).to.have.length(4);
+        expect(calls.filter(({ url }) => url.endsWith('/en/page.html'))).to.have.length(3);
       } finally {
         window.setTimeout = realSetTimeout;
         Date.now = realNow;
