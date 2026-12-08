@@ -120,8 +120,7 @@ const createProjectData = async ({
     if (cachedProject) return cachedProject;
 
     const result = await fetchProject(`${projectPath}.json`, { signal }).catch(noAnswer);
-    if (result.error) return { failedToLoad: `Error while loading project ${projectPath} - ${result.error.message}` };
-    if (!result.ok) return { failedToLoad: `Error while loading project ${projectPath} - ${result.status}` };
+    if (!result.ok) return { failedToLoad: `Error while loading project ${projectPath} - ${result.error?.message ?? result.status}` };
 
     // Enrich and cache (returns enriched data)
     return cache.setCachedData(projectPath, result.data, listLastModified);
@@ -290,7 +289,8 @@ const createProjectData = async ({
     await checkForListChange(signal, newFilters.showArchivedProjects);
     if (hasAnyFilters) {
       const allDetails = await fetchAllProjectDetails(signal);
-      filteredProjectList = allDetails.filter(projectMatchesFilters);
+      filteredProjectList = allDetails
+        .filter((project) => project.failedToLoad || projectMatchesFilters(project));
     }
   };
 

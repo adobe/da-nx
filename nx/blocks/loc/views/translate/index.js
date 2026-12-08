@@ -360,16 +360,16 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     baseUrls,
     true,
   );
+  const { sendMessage, saveState } = conf.actions;
   const unread = urls.filter((url) => url.error);
   if (unread.length) {
     const reasons = unread.map((url) => url.error).join(', ');
-    conf.actions.sendMessage({ text: `Unable to submit ${lang.name}: ${reasons}`, type: 'error' });
+    sendMessage({ text: `Unable to submit ${lang.name}: ${reasons}`, type: 'error' });
     return;
   }
   lang.translation.status = 'not started';
   delete lang.waitingFor;
 
-  const { sendMessage, saveState } = conf.actions;
   let failed = false;
 
   // Connectors persist the options they are given; keep the project's own source language.
