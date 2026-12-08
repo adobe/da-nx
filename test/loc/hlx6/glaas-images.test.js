@@ -3,6 +3,7 @@ import {
   prepareMultimodalPageForSave,
   saveTranslatedImageToDaSource,
 } from '../../../nx/blocks/loc/connectors/glaas/multimodalApi.js';
+import { removeDnt } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 import { validateConfig } from '../../../nx/blocks/loc/utils/validate-config.js';
 import {
   AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch,
@@ -28,6 +29,8 @@ const respondAsGlaasAndMediaBus = ({ org, site, translatedHtml = '' }) => ({ url
   }
   return new Response('', { status: 404 });
 };
+
+const MEDIA_PAGE = '<body><main><picture><source srcset="./media_1a2b3c.png"><img src="./media_1a2b3c.png"></picture></main></body>';
 
 const sheets = (keyPath) => ({
   languages: {
@@ -84,6 +87,13 @@ describe('loc GLaaS images', () => {
         .to.deep.equal([]);
     });
 
+    it('keeps the media bus refs of a translated page', async () => {
+      const { org, site } = makeSite({ hlx6: true });
+      installFetch();
+      const html = await removeDnt(MEDIA_PAGE, org, site);
+      expect(html).to.include('<source srcset="./media_1a2b3c.png"><img src="./media_1a2b3c.png">');
+    });
+
     it('reads a key sheet given as an admin.da.live url from the source bus', async () => {
       const { org, site } = makeSite({ hlx6: true });
       installFetch(() => json({ data: [] }));
@@ -94,6 +104,14 @@ describe('loc GLaaS images', () => {
   });
 
   describe('on a legacy DA site', () => {
+    it('turns the media refs of a translated page back into aem.live urls', async () => {
+      const { org, site } = makeSite();
+      installFetch();
+      const media = `https://main--${site}--${org}.aem.live/media_1a2b3c.png`;
+      const html = await removeDnt(MEDIA_PAGE, org, site);
+      expect(html).to.include(`<source srcset="${media}"><img src="${media}">`);
+    });
+
     it('reads the key sheet from admin.da.live', async () => {
       const { org, site } = makeSite();
       installFetch(() => json({ data: [] }));
