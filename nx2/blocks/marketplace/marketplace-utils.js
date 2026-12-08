@@ -1,17 +1,14 @@
 import { getFirstSheet } from '../../utils/utils.js';
+import { getReadmeSource, toUrl } from './marketplace-readme.js';
 
 export const MARKETPLACE_PATH = '/marketplace.json';
 
+const SAFE_PROTOCOLS = ['http:', 'https:'];
+
 function toSafeHref({ value, origin }) {
   const trimmed = (value ?? '').trim();
-  if (!trimmed) return undefined;
-  try {
-    const url = new URL(trimmed, origin);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
-  } catch {
-    // fall through to undefined
-  }
-  return undefined;
+  const url = trimmed ? toUrl(trimmed, origin) : undefined;
+  return SAFE_PROTOCOLS.includes(url?.protocol) ? url.href : undefined;
 }
 
 export function normalizeItem({ row, origin }) {
@@ -23,9 +20,12 @@ export function normalizeItem({ row, origin }) {
   const description = (row.Description ?? '').trim();
   const category = (row.Category ?? '').trim();
   const iconHref = toSafeHref({ value: row.Logo, origin });
+  const imageHref = toSafeHref({ value: row.Image, origin });
+  const status = (row.Status ?? '').trim();
+  const date = (row.Date ?? '').trim();
 
   return {
-    title, description, docHref, tryHref, category, iconHref,
+    title, description, docHref, tryHref, category, iconHref, imageHref, status, date,
   };
 }
 
@@ -56,10 +56,29 @@ export function getVisibleItems({ items, filter, query }) {
   return searchItems({ items: filterByCategory({ items, filter }), query });
 }
 
+// GitHub READMEs render on a details page below the list page:
+// `/marketplace` -> `/marketplace/details#<docHref>`.
+export function getDetailsHref({ docHref, listPath = '' }) {
+  if (!getReadmeSource(docHref)) return undefined;
+  return `${listPath.replace(/\/$/, '')}/details#${docHref}`;
+}
+
+function getDetailsAction({ docHref, listPath }) {
+  if (!docHref) return undefined;
+  const detailsHref = getDetailsHref({ docHref, listPath });
+  return {
+    id: 'details', label: 'View details', href: detailsHref ?? docHref, external: !detailsHref,
+  };
+}
+
 // List rows: View details last (rightmost). Grid cards: View details first.
-export function getActions({ docHref, tryHref, view = 'list' }) {
-  const details = docHref && { id: 'details', label: 'View details', href: docHref };
-  const tryOut = tryHref && { id: 'try', label: 'Try out', href: tryHref };
+export function getActions({
+  docHref, tryHref, view = 'list', listPath,
+}) {
+  const details = getDetailsAction({ docHref, listPath });
+  const tryOut = tryHref && {
+    id: 'try', label: 'Try out', href: tryHref, external: true,
+  };
   const ordered = view === 'grid' ? [details, tryOut] : [tryOut, details];
   return ordered.filter(Boolean);
 }

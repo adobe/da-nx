@@ -27,10 +27,14 @@ import {
   removeOrOrphanMedia,
   processPageMediaUpdates,
   processStandaloneUploads,
+  mergeSourceAliases,
 } from '../medialog.js';
+import { reconcileSourceAliases } from './source-aliases.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from '../../core/files.js';
 import {
   isPage,
   getDedupeKey,
+  normalizeOriginalPath,
 } from '../parse.js';
 import {
   normalizePath,
@@ -196,7 +200,13 @@ export async function buildIncrementalIndex(
   existingIndex.forEach((entry) => {
     if (entry.url) {
       const key = getDedupeKey(entry.url);
-      existingIndexMap.set(key, entry);
+      const previous = existingIndexMap.get(key);
+      const merged = {
+        ...entry,
+        originalPath: mergeOriginalPaths(previous?.originalPath, entry.originalPath),
+      };
+      merged.displayName = getOriginalDisplayName(merged);
+      existingIndexMap.set(key, merged);
     }
   });
 
@@ -274,18 +284,22 @@ export async function buildIncrementalIndex(
   const startsWithPrefix = (p) => p && p.startsWith(pathPrefix);
   const isUnderPath = (path) => !pathPrefix || path === contentPath || startsWithPrefix(path);
 
-  let validEntries = auditlogDeduped.filter((e) => e && e.path && e.route === 'preview');
+  let validEntries = auditlogDeduped.filter((e) => e && e.path && e.route === 'preview'
+    && (e.status == null || (e.status >= 200 && e.status < 300)));
   if (pathPrefix) {
     validEntries = validEntries.filter((e) => isUnderPath(e.path));
   }
   let medialogScoped = medialogEntries;
   if (pathPrefix) {
     medialogScoped = medialogEntries.filter(
-      (m) => m.resourcePath && isUnderPath(normalizePath(m.resourcePath)),
+      (m) => (m.resourcePath
+        ? isUnderPath(normalizePath(m.resourcePath))
+        : isUnderPath(normalizeOriginalPath(m.originalFilename))),
     );
   }
 
-  const pagesFiltered = validEntries.filter((e) => isPage(e.path));
+  const pagesFiltered = validEntries.filter((e) => isPage(e.path))
+    .sort((a, b) => a.timestamp - b.timestamp);
   const pagesByPath = new Map();
   const deletedPages = new Set();
   pagesFiltered.forEach((e) => {
@@ -322,7 +336,13 @@ export async function buildIncrementalIndex(
   perf.medialog.resourcePathCount = medialogResourcePathCount;
   perf.medialog.standalone = medialogStandaloneCount;
 
-  if (pages.length === 0 && medialogScoped.length === 0) {
+  onProgress({ stage: 'processing', message: 'Verifying source filename aliases...' });
+  const sourceListings = new Map();
+  const aliasesChanged = await reconcileSourceAliases({
+    index: existingIndex, org, repo, daOrigin, imsToken, listings: sourceListings,
+  });
+
+  if (validEntries.length === 0 && medialogScoped.length === 0 && !aliasesChanged) {
     perf.indexEntries = existingIndex.length;
     perf.totalDurationMs = Date.now() - t0;
     perf.collectedAt = new Date().toISOString();
@@ -385,7 +405,7 @@ export async function buildIncrementalIndex(
   deletedPages.forEach((doc) => {
     const toRemove = updatedIndex.filter((e) => e.doc === doc);
     toRemove.forEach((entry) => {
-      removed += removeOrOrphanMedia(updatedIndex, entry, doc, cleanedMedialog);
+      removed += removeOrOrphanMedia(updatedIndex, entry, doc);
     });
   });
 
@@ -400,6 +420,10 @@ export async function buildIncrementalIndex(
     org,
     repo,
   );
+  mergeSourceAliases({ index: updatedIndex, medialogEntries, org, repo });
+  await reconcileSourceAliases({
+    index: updatedIndex, org, repo, daOrigin, imsToken, listings: sourceListings,
+  });
   added += standaloneAdded;
 
   const processedPages = new Set(pagesByPath.keys());
@@ -460,7 +484,7 @@ export async function buildIncrementalIndex(
       linkedPages.forEach((page) => imageToPages.get(normalized).add(page));
     });
 
-    const parsedPages = new Set(pages.map((p) => normalizePath(p.path)));
+    const parsedPages = linkedResults.usageMap.successfulPages;
 
     let orphanedCount = 0;
     let truthedCount = 0;
