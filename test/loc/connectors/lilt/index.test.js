@@ -448,6 +448,45 @@ describe('lilt connector', () => {
       expect(messages.some((m) => m?.text?.includes('Memory is not ready.'))).to.equal(true);
     });
 
+    it('marks a resent language as a failed submission when Lilt rejects it permanently', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/translate/file') && opts.method === 'POST') {
+          return new Response(JSON.stringify({ message: 'Unsupported source/target language pair' }), { status: 400 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const service = baseService();
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'not started' } }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const messages = [];
+      const actions = { sendMessage: (m) => messages.push(m), saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: { service }, langs, urls, actions,
+      });
+
+      expect(langs[0].translation).to.deep.equal({ status: 'error', sent: 0, submissionFailed: true });
+      const error = messages.find((m) => m?.type === 'error');
+      expect(error.text).to.equal('Lilt translation request failed for French: Unsupported source/target language pair Resubmit French in a new project.');
+    });
+
+    it('keeps a resent language resendable when the translate request fails with a network error', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/translate/file') && opts.method === 'POST') throw new TypeError('Failed to fetch');
+        return defaultHandler(u, opts);
+      });
+      const service = baseService();
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'not started' } }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: { service }, langs, urls, actions,
+      });
+
+      expect(langs[0].translation).to.deep.equal({ status: 'not started' });
+    });
+
     it('marks only the failed language as a failed submission when another language started', async () => {
       installFetch((u, opts) => {
         if (u.includes('/v2/memories')) {
@@ -683,6 +722,46 @@ describe('lilt connector', () => {
       expect(langs[0].translation).to.equal(undefined);
       expect(options.service.jobIds).to.equal(undefined);
       expect(messages.some((m) => m?.text?.includes('Invalid due date.'))).to.equal(true);
+    });
+
+    it('marks a resent language as a failed submission when Lilt rejects the job', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/jobs') && opts.method === 'POST') {
+          return new Response(JSON.stringify({ message: 'Invalid due date.' }), { status: 400 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const service = baseService({ translationMode: 'verified' });
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'not started' } }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const messages = [];
+      const actions = { sendMessage: (m) => messages.push(m), saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: { service }, langs, urls, actions,
+      });
+
+      expect(langs[0].translation).to.deep.equal({ status: 'error', sent: 0, submissionFailed: true });
+      expect(messages.some((m) => m?.text === 'Lilt job creation failed: Invalid due date. Resubmit French in a new project.')).to.equal(true);
+    });
+
+    it('keeps a resent language resendable when job creation fails with a server error', async () => {
+      installFetch((u, opts) => {
+        if (u.includes('/v2/jobs') && opts.method === 'POST') {
+          return new Response(JSON.stringify({ message: 'Conflict' }), { status: 409 });
+        }
+        return defaultHandler(u, opts);
+      });
+      const service = baseService({ translationMode: 'verified' });
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'not started' } }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: { service }, langs, urls, actions,
+      });
+
+      expect(langs[0].translation).to.deep.equal({ status: 'not started' });
     });
   });
 

@@ -216,8 +216,8 @@ async function uploadAllFiles(service, urls, sendMessage) {
  * @param {Array} params.ids - The ids to send.
  * @param {Function} params.buildUrl - Builds the request url from a comma-joined id list.
  * @param {string} [params.method] - The HTTP method; defaults to GET.
- * @returns {Promise<{infos: Object[], error: ?string}>} The merged responses, and the
- *  error detail if any request failed.
+ * @returns {Promise<{infos: Object[], error: ?string, status: ?number}>} The merged
+ *  responses, plus the error detail and HTTP status (if any) of the failed request.
  */
 async function requestInIdChunks({
   service, ids, buildUrl, method,
@@ -229,14 +229,34 @@ async function requestInIdChunks({
     // eslint-disable-next-line no-await-in-loop
     const resp = await fetchWithRetry(buildUrl(group.join(',')), opts, retryConfig(service, opts))
       .catch((e) => e);
-    if (resp instanceof Error) return { infos, error: resp.message || 'network error' };
+    if (resp instanceof Error) return { infos, error: resp.message || 'network error', status: null };
     // eslint-disable-next-line no-await-in-loop
     const json = await resp.json().catch(() => null);
-    if (!resp.ok) return { infos, error: extractErrorMessage(json) };
-    if (!Array.isArray(json)) return { infos, error: 'unexpected response' };
+    if (!resp.ok) return { infos, error: extractErrorMessage(json), status: resp.status };
+    if (!Array.isArray(json)) return { infos, error: 'unexpected response', status: resp.status };
     infos.push(...json);
   }
-  return { infos, error: null };
+  return { infos, error: null, status: null };
+}
+
+/**
+ * Whether a failed request would fail the same way if resent: a 4xx other than
+ * auth, timeout, conflict or rate-limit responses.
+ * @param {?number} status - The failed response's HTTP status.
+ * @returns {boolean} True if resending the same request is pointless.
+ */
+function isPermanentFailure(status) {
+  return status >= 400 && status < 500 && ![401, 403, 408, 409, 429].includes(status);
+}
+
+/**
+ * Marks languages as failed submissions so they aren't sent again.
+ * @param {Object[]} langs - The languages, mutated in place (`.translation`).
+ */
+function markSubmissionFailed(langs) {
+  langs.forEach((lang) => {
+    lang.translation = { ...lang.translation, sent: 0, status: 'error', submissionFailed: true };
+  });
 }
 
 /**
@@ -325,9 +345,11 @@ function getJobIdsByLang(service) {
  * Starts AI Translation for every requested language: kicks off one `/v2/translate/file`
  * call per language covering every uploaded file. Persists the resulting per-language,
  * per-url translation ids so {@link getStatusAll} and {@link saveItems} can poll/download
- * them later. If every language fails, langs keep no `.translation` so the project stays
- * resendable. If only some fail, the failed ones are marked `error` with
- * `submissionFailed`, since the view can't resend part of a project.
+ * them later. If every language fails, langs keep their `.translation` unchanged so the
+ * project stays resendable, unless a language was already sent once (a dependent
+ * language, which has a `.translation`) and Lilt rejected it in a way a resend can't
+ * fix. If only some fail, the failed ones are marked `error` with `submissionFailed`,
+ * since the view can't resend part of a project.
  * @param {Object} conf
  * @param {Object} conf.service - The flattened per-environment service config.
  * @param {Object} conf.options - The full options sheet; `options.service` is mutated so
@@ -350,10 +372,11 @@ async function sendAiTranslation({
   const translationIdsByLang = {};
   const errors = [];
   const failedLangs = [];
+  const permanentLangs = [];
 
   await Promise.all(langs.map(async (lang) => {
     const memoryId = memoryIdsByLang[lang.code];
-    const { infos, error } = await requestInIdChunks({
+    const { infos, error, status } = await requestInIdChunks({
       service,
       ids: fileIds,
       method: 'POST',
@@ -362,6 +385,7 @@ async function sendAiTranslation({
     if (error) errors.push(`Lilt translation request failed for ${lang.name}: ${error}`);
     if (error && !infos.length) {
       failedLangs.push(lang);
+      if (lang.translation && isPermanentFailure(status)) permanentLangs.push(lang);
       return;
     }
 
@@ -389,11 +413,10 @@ async function sendAiTranslation({
   }));
 
   const anyStarted = Object.keys(translationIdsByLang).length > 0;
-  if (anyStarted && failedLangs.length) {
-    failedLangs.forEach((lang) => {
-      lang.translation = { ...lang.translation, sent: 0, status: 'error', submissionFailed: true };
-    });
-    const names = failedLangs.map((lang) => lang.name).join(', ');
+  const terminalLangs = anyStarted ? failedLangs : permanentLangs;
+  if (terminalLangs.length) {
+    markSubmissionFailed(terminalLangs);
+    const names = terminalLangs.map((lang) => lang.name).join(', ');
     errors[0] = `${errors[0]} Resubmit ${names} in a new project.`;
   }
 
@@ -490,7 +513,9 @@ async function saveAiItems({
 /**
  * Starts Verified Translation: creates one Lilt job covering every language, then
  * persists the job id for {@link getStatusAll}/{@link saveItems}. On job-creation failure,
- * langs keep no `.translation` so the project stays resendable.
+ * langs keep their `.translation` unchanged so the project stays resendable, unless a
+ * language was already sent once (a dependent language) and Lilt rejected the job in a
+ * way a resend can't fix; those are marked `error` with `submissionFailed`.
  * @param {Object} conf
  * @param {string} conf.title - The project title, used as the Lilt job name.
  * @param {Object} conf.service - The flattened per-environment service config.
@@ -534,8 +559,14 @@ async function sendVerifiedTranslation({
   const resp = await fetchWithRetry(reqUrl, opts, retryConfig(service, opts));
   const job = await resp.json().catch(() => null);
   if (!resp.ok || !job?.id) {
-    // Leave `.translation` untouched so the project stays retryable.
-    sendMessage({ text: `Lilt job creation failed: ${extractErrorMessage(job)}`, type: 'error' });
+    // Leave a first send's `.translation` untouched so the project stays resendable.
+    const sentBefore = langs.filter((lang) => lang.translation);
+    const permanent = !resp.ok && isPermanentFailure(resp.status) && sentBefore.length;
+    if (permanent) markSubmissionFailed(sentBefore);
+    const resubmit = permanent
+      ? ` Resubmit ${sentBefore.map((lang) => lang.name).join(', ')} in a new project.`
+      : '';
+    sendMessage({ text: `Lilt job creation failed: ${extractErrorMessage(job)}${resubmit}`, type: 'error' });
     return true;
   }
 
