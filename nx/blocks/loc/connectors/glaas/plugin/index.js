@@ -3,7 +3,7 @@ import { getLivePreviewUrl } from '../../../../../utils/utils.js';
 import { checkSite, getSource, saveSource } from '../../../utils/source.js';
 import {
   isEligibleMultimodalImageUrl, parseSelections, writeSelections, mergeSelections, toHref,
-  parseAemPageHost, aemPageToPreviewDaLiveUrl,
+  parseAemPageHost, aemPageToPreviewDaLiveUrl, toGlaasImageName,
 } from '../imageSelections.js';
 import { collectMultimodalVideoUrls } from '../videoAssets.js';
 import { parseVideoSelections, writeVideoSelections } from '../videoSelections.js';
@@ -65,7 +65,7 @@ async function savePageHtml({ org, site, path, token, html }) {
 function followsImageNamingGuidelines(href) {
   try {
     const filename = decodeURIComponent(new URL(href).pathname.split('/').pop());
-    return /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
+    return /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(toGlaasImageName(filename));
   } catch {
     return false;
   }

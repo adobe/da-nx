@@ -11,7 +11,7 @@ import {
 } from './api.js';
 import {
   isEligibleMultimodalImageUrl, toHref, parseAemPageHost, aemPageToPreviewDaLiveUrl,
-  ensureLivePreviewLogin,
+  ensureLivePreviewLogin, toGlaasImageName,
 } from './imageSelections.js';
 import { LOC_SRC_ATTR } from './dnt.js';
 import { checkSite } from '../../utils/source.js';
@@ -241,6 +241,8 @@ export function siteRelativePathFromImageUrl(imageUrl) {
   }
 }
 
+const glaasImageName = (imageUrl) => toGlaasImageName(siteRelativePathFromImageUrl(imageUrl));
+
 // Deliberately path-based, not content-addressed: an image shared across pages saves a
 // separate copy per page today (dedup is left to a future job over /translated-images).
 export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
@@ -250,8 +252,10 @@ export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
 }
 
 // Inverse of buildTranslatedImageSourcePath: strips a leading /translated-images/{locale} segment.
+// A translated image is saved under its GLaaS name, so both sides compare by that name.
 function canonicalImageKey(src) {
-  return siteRelativePathFromImageUrl(src).replace(/^\/translated-images\/[^/]+/, '');
+  const path = siteRelativePathFromImageUrl(src).replace(/^\/translated-images\/[^/]+/, '');
+  return toGlaasImageName(path);
 }
 
 function isTranslatedImagePath(src) {
@@ -858,7 +862,7 @@ export function buildMultimodalPageAssetEntry({ htmlAssetName, imageUrls }) {
   const htmlGlaasName = ensureLeadingSlash(htmlAssetName);
   const images = imageUrls.map((contentDaLiveUrl) => ({
     contentDaLiveUrl,
-    glaasName: ensureLeadingSlash(siteRelativePathFromImageUrl(contentDaLiveUrl)),
+    glaasName: ensureLeadingSlash(glaasImageName(contentDaLiveUrl)),
   }));
   return { htmlGlaasName, images };
 }
@@ -913,7 +917,7 @@ function corsProxyFetch(url) {
 }
 
 export async function fetchMultimodalImage({ imageIndex, imageUrl, logRequest }) {
-  const imageAssetName = siteRelativePathFromImageUrl(imageUrl);
+  const imageAssetName = glaasImageName(imageUrl);
   // Only content.da.live needs the DA Admin source proxy for auth.
   const imageSourceUrl = isAbsoluteContentDaLiveUrl(imageUrl)
     ? contentDaLiveToDaSourceUrl(imageUrl)
