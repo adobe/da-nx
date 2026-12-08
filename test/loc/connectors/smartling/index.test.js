@@ -543,6 +543,109 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.translated).to.equal(1);
   });
 
+  describe('per-site file uris', () => {
+    const prefixedUri = encodeURIComponent(`/${org}/${site}/page`);
+
+    it('scopes batch and upload file uris by org/site and persists the prefix', async () => {
+      const options = { service: { origin: 'https://api.smartling.com', projectId: 'proj-1' } };
+      const langs = [{ name: 'French', code: 'fr-FR' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const saved = [];
+      const actions = { sendMessage: () => {}, saveState: async (s) => saved.push(s) };
+
+      await sendAllLanguages({
+        org, site, title: 'title', options, langs, urls, actions,
+      });
+
+      const batchCall = calls.find((c) => c.url.endsWith('/batches') && c.method === 'POST');
+      expect(JSON.parse(batchCall.body).fileUris).to.deep.equal([`/${org}/${site}/page`]);
+      const uploadCall = calls.find((c) => c.url.endsWith('/batch-1/file'));
+      expect(uploadCall.body.get('fileUri')).to.equal(`/${org}/${site}/page`);
+      expect(options.service.fileUriPrefix).to.deep.equal({ value: `/${org}/${site}` });
+      expect(saved.at(-1).options.service.fileUriPrefix.value).to.equal(`/${org}/${site}`);
+    });
+
+    it('uses the persisted prefix for getStatusAll file status', async () => {
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        jobUid: { value: 'job-1' },
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+      const urls = [{ daBasePath: '/page' }];
+
+      await getStatusAll({
+        org, site, service, langs, urls, actions: { saveState: async () => {} },
+      });
+
+      expect(calls[0].url).to.include(`fileUri=${prefixedUri}`);
+    });
+
+    it('reports the DA path, not the prefixed uri, when a status check fails', async () => {
+      origFetch = window.fetch;
+      window.fetch = async () => new Response('', { status: 404 });
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        jobUid: { value: 'job-1' },
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const langs = [{ code: 'fr-FR', translation: { translated: 0 } }];
+      const messages = [];
+
+      await getStatusAll({
+        org,
+        site,
+        service,
+        langs,
+        urls: [{ daBasePath: '/page' }],
+        actions: { saveState: async () => {}, sendMessage: (m) => messages.push(m) },
+      });
+
+      const errorText = messages.find((m) => m.type === 'error').text;
+      expect(errorText).to.include('/page');
+      expect(errorText).to.not.include(`/${org}/${site}/page`);
+    });
+
+    it('uses the persisted prefix for saveItems downloads', async () => {
+      const service = {
+        origin: 'https://api.smartling.com',
+        projectId: 'proj-1',
+        fileUriPrefix: { value: `/${org}/${site}` },
+      };
+      const urls = [{ daBasePath: '/page', ext: 'html' }];
+
+      await saveItems({
+        org,
+        site,
+        service,
+        lang: { code: 'fr-FR' },
+        urls,
+        saveFn: async (url) => { url.status = 'success'; },
+      });
+
+      const call = calls.find((c) => c.url.includes('/locales/fr-FR/file'));
+      expect(call.url).to.include(`fileUri=${prefixedUri}`);
+    });
+
+    it('falls back to the bare daBasePath for saveItems on projects sent without a prefix', async () => {
+      const service = { origin: 'https://api.smartling.com', projectId: 'proj-1' };
+
+      await saveItems({
+        org,
+        site,
+        service,
+        lang: { code: 'fr-FR' },
+        urls: [{ daBasePath: '/page', ext: 'html' }],
+        saveFn: async (url) => { url.status = 'success'; },
+      });
+
+      const call = calls.find((c) => c.url.includes('/locales/fr-FR/file'));
+      expect(call.url).to.include('fileUri=%2Fpage');
+    });
+  });
+
   describe('pending cancellations', () => {
     const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
     let jobCalls;

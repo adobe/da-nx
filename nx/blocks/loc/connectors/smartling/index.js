@@ -301,6 +301,18 @@ function extractErrorMessage(json) {
 }
 
 /**
+ * Builds a url's Smartling `fileUri`. Projects sent before files were
+ * scoped per site have no `fileUriPrefix` and keep the bare `daBasePath`.
+ * @param {Object} params
+ * @param {string} [params.fileUriPrefix] - The project's prefix, e.g. '/org/site'.
+ * @param {Object} params.url - The url (`daBasePath`).
+ * @returns {string} The file's `fileUri`.
+ */
+function toFileUri({ fileUriPrefix = '', url }) {
+  return `${fileUriPrefix}${url.daBasePath}`;
+}
+
+/**
  * Uploads every url to a Smartling batch, reporting each rejected file.
  * @param {Object} params
  * @param {string} params.org - The DA org.
@@ -311,6 +323,7 @@ function extractErrorMessage(json) {
  * @param {string} params.batchUid - The target batch.
  * @param {Object[]} params.langs - Target languages to authorize each file for.
  * @param {Object[]} params.urls - The urls to upload.
+ * @param {string} params.fileUriPrefix - Prepended to each `daBasePath`.
  * @param {Function} params.sendMessage - Surfaces status/error messages.
  * @returns {Promise<string[]>} Each file's response `code` (`'ACCEPTED'` on success).
  */
@@ -323,6 +336,7 @@ async function uploadFiles({
   batchUid,
   langs,
   urls,
+  fileUriPrefix,
   sendMessage,
 }) {
   const uploadUrl = `${endpoint}/job-batches-api/v2/projects/${projectId}/batches/${batchUid}/file`;
@@ -334,7 +348,7 @@ async function uploadFiles({
     const file = new Blob([url.content], { type: 'text/html' });
 
     body.append('file', file);
-    body.append('fileUri', url.daBasePath);
+    body.append('fileUri', toFileUri({ fileUriPrefix, url }));
     body.append('fileType', 'html');
     langs.forEach((lang) => {
       body.append('localeIdsToAuthorize[]', lang.code);
@@ -400,6 +414,7 @@ async function createJob({
  * @param {string} params.jobUid - The job to attach the batch to.
  * @param {Object[]} params.langs - Target languages, assigned to `workflowUid`.
  * @param {Object[]} params.urls - The urls to upload to this batch.
+ * @param {string} params.fileUriPrefix - Prepended to each `daBasePath`.
  * @param {boolean} params.autoAuthorize - Authorize the job once the batch completes.
  * @param {string} [params.workflowUid] - Workflow to authorize into when
  *  `autoAuthorize` is set; defaults to each locale's default workflow.
@@ -407,7 +422,8 @@ async function createJob({
  * @returns {Promise<string|null>} The batch id, or null on failure.
  */
 async function createBatch({
-  org, site, env, endpoint, projectId, jobUid, langs, urls, autoAuthorize, workflowUid, sendMessage,
+  org, site, env, endpoint, projectId, jobUid, langs, urls, fileUriPrefix,
+  autoAuthorize, workflowUid, sendMessage,
 }) {
   const localeWorkflows = autoAuthorize && workflowUid
     ? langs.map((lang) => ({ targetLocaleId: lang.code, workflowUid }))
@@ -416,7 +432,7 @@ async function createBatch({
   const body = JSON.stringify({
     authorize: autoAuthorize,
     translationJobUid: jobUid,
-    fileUris: urls.map((url) => url.daBasePath),
+    fileUris: urls.map((url) => toFileUri({ fileUriPrefix, url })),
     ...(localeWorkflows ? { localeWorkflows } : {}),
   });
 
@@ -442,12 +458,12 @@ async function createBatch({
  * @param {string} origin - The Smartling API origin.
  * @param {string} projectId - The Smartling project id.
  * @param {Object} lang - The target language (`code`).
- * @param {Object} url - The url to download (`daBasePath`).
+ * @param {string} fileUri - The file to download.
  * @returns {Promise<string|null>} The translated content, or null on failure.
  */
-async function downloadFile(opts, origin, projectId, lang, url) {
+async function downloadFile(opts, origin, projectId, lang, fileUri) {
   const reqUrl = new URL(`${origin}/files-api/v2/projects/${projectId}/locales/${lang.code}/file`);
-  reqUrl.searchParams.append('fileUri', url.daBasePath);
+  reqUrl.searchParams.append('fileUri', fileUri);
 
   const resp = await fetchWithRetry(reqUrl, opts, { onUnauthorized: onUnauthorized(opts) });
   if (!resp.ok) return null;
@@ -476,7 +492,9 @@ export async function saveItems({
   saveFn,
   sendMessage,
 }) {
-  const { origin, projectId, env } = service;
+  const {
+    origin, projectId, env, fileUriPrefix,
+  } = service;
   const endpoint = resolveOrigin(origin, org, site);
 
   const downloadCallback = async (url) => {
@@ -491,7 +509,8 @@ export async function saveItems({
       },
     };
 
-    const text = await downloadFile(opts, endpoint, projectId, lang, url);
+    const fileUri = toFileUri({ fileUriPrefix: fileUriPrefix?.value, url });
+    const text = await downloadFile(opts, endpoint, projectId, lang, fileUri);
 
     if (text === null) {
       sendMessage({ text: `Download failed for ${url.daBasePath}.`, type: 'error' });
@@ -551,6 +570,9 @@ export async function sendAllLanguages({
 
   // Persist to the state for future reference
   options.service.jobUid = { value: jobUid };
+  // Scopes files per site so sites sharing a Smartling project don't overwrite each other.
+  const fileUriPrefix = `/${org}/${site}`;
+  options.service.fileUriPrefix = { value: fileUriPrefix };
 
   sendMessage({ text: `Creating a batch in Smartling for: ${title}.` });
   const batchUid = await createBatch({
@@ -562,6 +584,7 @@ export async function sendAllLanguages({
     jobUid,
     langs,
     urls,
+    fileUriPrefix,
     autoAuthorize: autoAuthorize === 'yes',
     workflowUid,
     sendMessage,
@@ -587,6 +610,7 @@ export async function sendAllLanguages({
     batchUid,
     langs,
     urls,
+    fileUriPrefix,
     sendMessage,
   });
   const accepted = results.filter((result) => result === 'ACCEPTED').length;
@@ -785,21 +809,22 @@ export function translationProgress({
  * @param {string} params.env - The environment key (e.g. 'prod').
  * @param {string} params.endpoint - The Smartling API origin.
  * @param {string} params.projectId - The Smartling project id.
- * @param {string} params.fileUri - The file's DA base path.
+ * @param {string} params.fileUri - The file's Smartling URI.
+ * @param {string} params.path - The file's DA base path, for error messages.
  * @returns {Promise<{totalStringCount: number, items: Object[]}|{error: string, status: number}>}
  *  The file's total string count (0 for a file with nothing to translate)
  *  and per-locale `{ localeId, authorizedStringCount, completedStringCount,
  *  excludedStringCount }` items, or an error object on failure.
  */
 async function fetchFileStatus({
-  org, site, env, endpoint, projectId, fileUri,
+  org, site, env, endpoint, projectId, fileUri, path,
 }) {
   const url = new URL(`${endpoint}/files-api/v2/projects/${projectId}/file/status`);
   url.searchParams.set('fileUri', fileUri);
   const opts = { headers: { Authorization: `Bearer ${getToken(org, site, env)}` } };
 
   const resp = await fetchWithRetry(url, opts, { onUnauthorized: onUnauthorized(opts) });
-  if (!resp.ok) return { error: `Could not get status for ${fileUri}`, status: resp.status };
+  if (!resp.ok) return { error: `Could not get status for ${path}`, status: resp.status };
   const { response } = await resp.json();
   const { totalStringCount = 0, items = [] } = response?.data || {};
   return { totalStringCount, items };
@@ -906,8 +931,8 @@ async function resolvePendingCancels({
  * @param {string} params.org - The DA org.
  * @param {string} params.site - The DA site.
  * @param {Object} params.service - The service configuration; reads
- *  `jobUid.value` (set by `sendAllLanguages`) only to confirm something
- *  was sent.
+ *  `jobUid.value` (set by `sendAllLanguages`) to confirm something was
+ *  sent, and `fileUriPrefix.value` to build each file's URI.
  * @param {Object[]} params.langs - Target languages; mutated in place with
  *  `translation.status` ('translated' only once every file is at 100% for
  *  that locale, otherwise the lowest per-file progress, e.g. '62%
@@ -933,7 +958,7 @@ export async function getStatusAll({
 }) {
   const { saveState, sendMessage } = actions;
   const {
-    origin, projectId, jobUid, env,
+    origin, projectId, jobUid, env, fileUriPrefix,
   } = service;
   const endpoint = resolveOrigin(origin, org, site);
 
@@ -964,7 +989,13 @@ export async function getStatusAll({
   const fileStatuses = [];
   const queue = new Queue(async (url) => {
     fileStatuses.push(await fetchFileStatus({
-      org, site, env, endpoint, projectId, fileUri: url.daBasePath,
+      org,
+      site,
+      env,
+      endpoint,
+      projectId,
+      fileUri: toFileUri({ fileUriPrefix: fileUriPrefix?.value, url }),
+      path: url.daBasePath,
     }));
   }, MAX_CONCURRENT_STATUS);
   await Promise.all(urls.map((url) => queue.push(url)));
