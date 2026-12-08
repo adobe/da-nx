@@ -102,13 +102,16 @@ class NxPopover extends LitElement {
 
     this.style.visibility = 'hidden';
     this.style.maxHeight = '';
+    // Measure from the left edge: a `left` kept from the last open limits the width
+    // to the space on its right, which wraps content that is now wider.
+    this.style.left = '0';
 
     // For scoped popovers, position:fixed is relative to the containing block.
     // Measure it by sizing to 100%/100% — the browser resolves percentages
     // against the containing block, so getBoundingClientRect() gives its rect.
     let cb = null;
     if (this.scoped) {
-      Object.assign(this.style, { top: '0', left: '0', width: '100%', height: '100%' });
+      Object.assign(this.style, { top: '0', width: '100%', height: '100%' });
       cb = this.getBoundingClientRect();
       this.style.width = '';
       this.style.height = '';
