@@ -94,6 +94,7 @@ const MEDIA_LIBRARY_STATE_KEYS = [
   'validationSuggestion',
   'indexLockedByOther',
   'indexMissing',
+  'siteBusy',
   'persistentError',
   'notification',
   'usageIndex',
@@ -579,6 +580,7 @@ class NxMediaLibrary extends LitElement {
       validationError: null,
       validationSuggestion: null,
       persistentError: null,
+      siteBusy: false,
     });
 
     try {
@@ -658,11 +660,11 @@ class NxMediaLibrary extends LitElement {
   }
 
   async loadMediaData() {
+    let accumulatedData = [];
     try {
       updateAppState({ isLoadingData: true });
 
       // Progressive chunk loading callback
-      let accumulatedData = [];
       let chunk0Rendered = false;
 
       const onProgressiveChunk = (chunkData, chunkIndex, totalChunks) => {
@@ -704,7 +706,16 @@ class NxMediaLibrary extends LitElement {
       });
 
       const { MediaLibraryError, ErrorCodes } = await import('./core/errors.js');
-      if (error instanceof MediaLibraryError) {
+      if (error.code === ErrorCodes.RATE_LIMITED) {
+        const partial = accumulatedData.length > 0;
+        updateAppState({
+          siteBusy: !partial,
+          sitePathValid: true,
+          indexMissing: false,
+          ...(partial ? { persistentError: { message: getMessage('SITE_BUSY_PARTIAL') } } : {}),
+        });
+        await this.setMediaData(accumulatedData);
+      } else if (error instanceof MediaLibraryError) {
         const persistentCodes = [
           ErrorCodes.INDEX_PARSE_ERROR,
           ErrorCodes.DA_READ_DENIED,
@@ -979,6 +990,14 @@ class NxMediaLibrary extends LitElement {
   }
 
   renderEmptyState() {
+    if (this._appState.siteBusy) {
+      return html`
+        <div class="empty-state">
+          <h3>${getMessage('SITE_BUSY')}</h3>
+          <p>${getMessage('SITE_BUSY_HINT')}</p>
+        </div>
+      `;
+    }
     if (this._appState.indexMissing) {
       if (isMediaLibraryPluginMode()) {
         const appHref = getMediaLibraryAppHref(this.sitePath);

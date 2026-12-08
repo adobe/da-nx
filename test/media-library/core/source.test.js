@@ -5,11 +5,15 @@ import { setImsDetails } from '../../../nx/blocks/media-library/core/ims-adapter
 import {
   isHlx6, getSourceOrigin, saveSource, listSource,
 } from '../../../nx/blocks/media-library/core/source.js';
-import { listFolder, checkIndex, loadSheet } from '../../../nx/blocks/media-library/indexing/admin-api.js';
+import {
+  listFolder, checkIndex, loadSheet, loadIndexMeta,
+} from '../../../nx/blocks/media-library/indexing/admin-api.js';
 import {
   checkIndexLock, createIndexLock, removeIndexLock,
 } from '../../../nx/blocks/media-library/indexing/locks.js';
-import { loadMediaSheet } from '../../../nx/blocks/media-library/ui/data.js';
+import {
+  loadMediaSheet, hasMediaSheetChanged, loadMediaIfUpdated,
+} from '../../../nx/blocks/media-library/ui/data.js';
 import { validateSitePath } from '../../../nx/blocks/media-library/core/paths.js';
 
 const AEM = 'https://api.aem.live';
@@ -42,11 +46,11 @@ function stubFetch(routes) {
   return calls;
 }
 
-const withRetryWaits = async (run) => {
-  const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+const withRetryWaits = async (run, ms = 2000) => {
+  const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
   try {
     const result = run();
-    await clock.tickAsync(2000);
+    await clock.tickAsync(ms);
     return await result;
   } finally {
     clock.restore();
@@ -418,13 +422,144 @@ describe('media library source access', () => {
         return json({ data: [] });
       }]]);
 
-      await Promise.all(Array.from({ length: 6 }, (_, i) => loadSheet(`/${org}/site/p${i}.json`)));
+      await withRetryWaits(
+        () => Promise.all(Array.from({ length: 6 }, (_, i) => loadSheet(`/${org}/site/p${i}.json`))),
+        5000,
+      );
 
       const sourceCalls = calls.filter((c) => c.url.startsWith(`${AEM}/`));
       expect(sourceCalls).to.have.length(6);
       expect(sourceCalls[0].opts.headers.Authorization).to.equal('Bearer test-token');
       expect(sourceCalls[0].opts.headers['x-content-source-authorization']).to.be.undefined;
       expect(maxActive).to.be.at.most(4);
+    });
+  });
+
+  describe('a busy Helix 6 site', () => {
+    const busy = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+
+    it('reports a site that stays rate limited as busy', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/`, busy]]);
+
+      const result = await withRetryWaits(() => validateSitePath(`/${org}/site`), 4 * 60000);
+
+      expect(result.valid).to.equal(false);
+      expect(result.error).to.include('busy');
+    });
+
+    it('reports a site whose requests keep failing as busy', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/`, () => { throw new TypeError('Failed to fetch'); }]]);
+
+      const result = await withRetryWaits(() => validateSitePath(`/${org}/site`), 4 * 60000);
+
+      expect(result.valid).to.equal(false);
+      expect(result.error).to.include('busy');
+    });
+
+    it('reports a lock read that stays rate limited as a busy site, not as no lock', async () => {
+      const org = uniqueOrg('hlx6');
+      const lockUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-lock.json`;
+      stubFetch([[lockUrl, busy]]);
+
+      const error = await withRetryWaits(
+        () => checkIndexLock(`/${org}/site`).catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports an index meta read that stays rate limited as a busy site, not as no meta', async () => {
+      const org = uniqueOrg('hlx6');
+      const metaUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-meta.json`;
+      stubFetch([[metaUrl, busy]]);
+
+      const error = await withRetryWaits(
+        () => loadIndexMeta(`/${org}/site/.da/media-insights/index-meta.json`).catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports a folder listing that stays rate limited as a busy site, not as empty', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/.da/media-insights/`, busy]]);
+
+      const error = await withRetryWaits(
+        () => listFolder(`/${org}/site/.da/media-insights`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports a busy site, not a changed index, when the change check stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/.da/media-insights/index-meta.json`, busy]]);
+
+      const error = await withRetryWaits(
+        () => hasMediaSheetChanged(`/${org}/site`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('keeps an index change for the next check when loading the changed index stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+      stubFetch([
+        [`${folder}/index-meta.json`, () => json({ data: [{ chunked: true, chunkCount: 1 }] })],
+        [`${folder}/`, () => json([
+          helix6ListItem('index-000.json', '2026-10-09T10:00:00.000Z'),
+          helix6ListItem('index-meta.json', '2026-10-09T10:00:05.000Z'),
+        ])],
+        [`${folder}/index-000.json`, busy],
+      ]);
+
+      const error = await withRetryWaits(
+        () => loadMediaIfUpdated(`/${org}/site`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(localStorage.getItem(`-${org}-site-media-lastupdated`)).to.equal(null);
+    });
+
+    it('reports a busy site, not a missing index, when the meta read stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+      const calls = stubFetch([[`${folder}/index-meta.json`, busy]]);
+
+      const error = await withRetryWaits(
+        () => loadMediaSheet(`/${org}/site`).catch((e) => e),
+        8 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(calls.some((c) => c.url === `${folder}/index.json`)).to.equal(false);
+    });
+
+    it('reports a busy site, not a fallback to index.json, when a chunk stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+      const url = `https://main--site--${org}.aem.page/media_1.png`;
+      const calls = stubFetch([
+        [`${folder}/index-meta.json`, () => json({ data: [{ chunked: true, chunkCount: 2 }] })],
+        [`${folder}/index-000.json`, () => json({ media: { data: [{ url, doc: '/index' }] } })],
+        [`${folder}/index-001.json`, busy],
+      ]);
+
+      const error = await withRetryWaits(
+        () => loadMediaSheet(`/${org}/site`, () => {}).catch((e) => e),
+        8 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(calls.some((c) => c.url === `${folder}/index.json`)).to.equal(false);
     });
   });
 });

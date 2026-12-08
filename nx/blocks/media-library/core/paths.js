@@ -221,6 +221,14 @@ export async function validateSitePath(sitePath) {
         };
       }
 
+      if (listing.status === 429) {
+        return {
+          valid: false,
+          error: getMessage('SITE_BUSY'),
+          suggestion: getMessage('SITE_BUSY_HINT'),
+        };
+      }
+
       if (listing.status >= 500) {
         return { valid: false, error: getMessage('VALIDATION_SERVER_ERROR') };
       }
@@ -259,6 +267,14 @@ export async function validateSitePath(sitePath) {
           valid: false,
           error: getMessage('VALIDATION_PATH_403'),
           suggestion: getMessage('VALIDATION_PATH_403_SUGGESTION'),
+        };
+      }
+
+      if (listing.status === 429) {
+        return {
+          valid: false,
+          error: getMessage('SITE_BUSY'),
+          suggestion: getMessage('SITE_BUSY_HINT'),
         };
       }
 

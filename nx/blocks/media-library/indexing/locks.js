@@ -9,7 +9,9 @@ import {
   fetchSource, saveSource, deleteSource, getSourceOrigin,
 } from '../core/source.js';
 import { createSheet } from './admin-api.js';
-import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import {
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+} from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
 import { IndexFiles, IndexConfig, AEM_API_ORIGIN } from '../core/constants.js';
 
@@ -40,7 +42,9 @@ export async function checkIndexLock(sitePath) {
         mode: lockData.mode || '',
       };
     }
+    if (resp.status === 429) throw rateLimitedError(path);
   } catch (e) {
+    if (e instanceof MediaLibraryError) throw e;
     return {
       exists: false,
       locked: false,
@@ -93,6 +97,7 @@ export async function createIndexLock(sitePath) {
   }];
   const json = await createSheet(lockData);
   const resp = await saveSource({ path, json, retry: false });
+  if (resp.status === 429) throw rateLimitedError(path);
   if (!resp.ok) {
     logMediaLibraryError(ErrorCodes.LOCK_CREATE_FAILED, { status: resp.status, path });
     const isDenied = resp.status === 401
@@ -115,6 +120,7 @@ export async function refreshIndexLock(sitePath, lockData = {}) {
     mode: lockData.mode || '',
   }]);
   const resp = await saveSource({ path, json, retry: false });
+  if (resp.status === 429) throw rateLimitedError(path);
   if (!resp.ok) {
     logMediaLibraryError(ErrorCodes.LOCK_CREATE_FAILED, { status: resp.status, path });
     const isDenied = resp.status === 401

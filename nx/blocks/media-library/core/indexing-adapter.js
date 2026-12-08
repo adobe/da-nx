@@ -11,6 +11,7 @@ import { clearProcessDataCache } from '../ui/filters.js';
 import { getDedupeKey } from './urls.js';
 import { getCanonicalMediaTimestamp } from './utils.js';
 import { IndexingEventType, IndexingErrorCode } from '../indexing/events.js';
+import { ErrorCodes } from './errors.js';
 
 // Progressive display configuration
 const PROGRESSIVE_DISPLAY_CAP = 3000;
@@ -166,6 +167,7 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
           progressiveCountCapped: false,
           persistentError: null,
           indexMissing: false,
+          siteBusy: false,
         });
 
         if (onMediaDataUpdated) {
@@ -186,6 +188,7 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
           progressiveTotalCount: null,
           progressiveCountCapped: false,
           persistentError: null,
+          siteBusy: false,
         });
       }
 
@@ -205,6 +208,8 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
 
       if (event.isPersistent) {
         updates.persistentError = { message: event.message };
+      } else if (event.code === ErrorCodes.RATE_LIMITED) {
+        updates.siteBusy = !stateHasMediaData();
       } else {
         updates.persistentError = null;
       }
@@ -245,6 +250,7 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
         indexLockedByOther: false,
         isBackgroundRefreshInProgress: false,
         persistentError: null,
+        siteBusy: false,
       });
 
       if (onMediaDataUpdated && event.hasData) {

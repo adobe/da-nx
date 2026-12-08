@@ -174,7 +174,9 @@ async function runWorkerBuild(
         resolve(data);
       } else if (type === 'error') {
         clearTimeout(watchdogTimer);
-        const err = new Error(error.message || 'Worker error');
+        const err = error.code === ErrorCodes.RATE_LIMITED
+          ? new MediaLibraryError(error.code, error.message)
+          : new Error(error.message || 'Worker error');
         err.code = error.code;
         err.status = error.status;
         reject(err);

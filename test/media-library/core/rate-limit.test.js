@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { createPacedFetch } from '../../../nx/blocks/media-library/core/rate-limit.js';
+import { createPacedFetch, createSitePacedFetch } from '../../../nx/blocks/media-library/core/rate-limit.js';
 
 function recordingDelay() {
   const calls = [];
@@ -59,20 +59,20 @@ describe('createPacedFetch', () => {
     expect(maxActive).to.equal(4);
   });
 
-  it('spaces request starts by 1000 / rate ms', async () => {
+  it('spaces request starts by two counted requests, a preflight and the request', async () => {
     const { calls, delay, now } = recordingDelay();
     const fetchFn = async () => response(200);
-    const pacedFetch = createPacedFetch({ fetchFn, rate: 8, delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, countedRate: 4, delay, now });
 
     await Promise.all([pacedFetch('/a'), pacedFetch('/b'), pacedFetch('/c')]);
 
-    expect(calls.filter((ms) => ms === 125).length).to.be.at.least(2);
+    expect(calls.filter((ms) => ms === 500).length).to.be.at.least(2);
   });
 
   it('starts a request without a timer when the last start is older than the interval', async () => {
     const { calls, delay, now, clock } = recordingDelay();
     const fetchFn = async () => response(200);
-    const pacedFetch = createPacedFetch({ fetchFn, rate: 8, delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
 
     await pacedFetch('/a');
     clock.t += 1000;
@@ -90,7 +90,7 @@ describe('createPacedFetch', () => {
       starts.push([url, now()]);
       return response(200);
     };
-    const pacedFetch = createPacedFetch({ fetchFn, rate: 8, delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
 
     const all = Promise.all(['/a', '/b', '/c', '/d'].map((url) => pacedFetch(url)));
     await settle();
@@ -98,7 +98,7 @@ describe('createPacedFetch', () => {
     await runAll();
     await all;
 
-    expect(starts).to.deep.equal([['/a', 0], ['/b', 1000], ['/c', 1125], ['/d', 1250]]);
+    expect(starts).to.deep.equal([['/a', 0], ['/b', 1000], ['/c', 1500], ['/d', 2000]]);
   });
 
   it('holds queued requests back until x-retry-after has passed', async () => {
@@ -110,14 +110,34 @@ describe('createPacedFetch', () => {
       count += 1;
       return count === 1 ? response(429, { 'x-retry-after': '3' }) : response(200);
     };
-    const pacedFetch = createPacedFetch({ fetchFn, rate: 8, delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
 
     const all = Promise.all([pacedFetch('/a'), pacedFetch('/b')]);
     await settle();
     await runAll();
     await all;
 
-    expect(starts).to.deep.equal([['/a', 0], ['/a', 3000], ['/b', 3125]]);
+    expect(starts).to.deep.equal([['/a', 0], ['/a', 3000], ['/b', 3500]]);
+  });
+
+  it('holds every request back for 60 s after a network error', async () => {
+    const { now, delay, runAll, settle } = fakeTimers();
+    const starts = [];
+    let count = 0;
+    const fetchFn = async (url) => {
+      starts.push([url, now()]);
+      count += 1;
+      if (count === 1) throw new TypeError('Failed to fetch');
+      return response(200);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    const all = Promise.all([pacedFetch('/a'), pacedFetch('/b')]);
+    await settle();
+    await runAll();
+    await all;
+
+    expect(starts).to.deep.equal([['/a', 0], ['/a', 60000], ['/b', 60500]]);
   });
 
   it('retries a 429 after x-retry-after seconds', async () => {
@@ -138,7 +158,24 @@ describe('createPacedFetch', () => {
     expect(calls).to.include(3000);
   });
 
-  it('retries a network error, which is how a 429 without CORS headers shows up', async () => {
+  it('retries a 429 without retry-after after 60 s', async () => {
+    const { calls, delay, now } = recordingDelay();
+    const statuses = [429, 200];
+    let count = 0;
+    const fetchFn = async () => {
+      const status = statuses[count];
+      count += 1;
+      return response(status);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    const resp = await pacedFetch('/a');
+
+    expect(resp.status).to.equal(200);
+    expect(calls).to.deep.equal([60000]);
+  });
+
+  it('retries a network error after 60 s, since a 429 on the preflight shows up that way', async () => {
     const { calls, delay, now } = recordingDelay();
     let count = 0;
     const fetchFn = async () => {
@@ -146,13 +183,50 @@ describe('createPacedFetch', () => {
       if (count === 1) throw new TypeError('Failed to fetch');
       return response(200);
     };
-    const pacedFetch = createPacedFetch({ fetchFn, retryDelaysMs: [1000, 2000], delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
 
     const resp = await pacedFetch('/a');
 
     expect(resp.status).to.equal(200);
     expect(count).to.equal(2);
-    expect(calls).to.include(1000);
+    expect(calls).to.deep.equal([60000]);
+  });
+
+  it('gives up on network errors after three retries, 60 s apart', async () => {
+    const { calls, delay, now } = recordingDelay();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      throw new TypeError('Failed to fetch');
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    const error = await pacedFetch('/a').catch((e) => e);
+
+    expect(error).to.be.instanceOf(TypeError);
+    expect(count).to.equal(4);
+    expect(calls).to.deep.equal([60000, 60000, 60000]);
+  });
+
+  it('gives up on every queued request within 3 minutes while the site stays down', async () => {
+    const { now, delay, runAll, settle } = fakeTimers();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      throw new TypeError('Failed to fetch');
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+    const settledAt = [];
+
+    const all = Promise.all(Array.from({ length: 10 }, (_, i) => pacedFetch(`/r/${i}`)
+      .catch(() => settledAt.push(now()))));
+    await settle();
+    await runAll();
+    await all;
+
+    expect(settledAt).to.have.length(10);
+    expect(Math.max(...settledAt)).to.equal(180000);
+    expect(count).to.equal(4);
   });
 
   it('retries a 503 with backoff', async () => {
@@ -173,14 +247,14 @@ describe('createPacedFetch', () => {
     expect(calls).to.include.members([1000, 2000]);
   });
 
-  it('returns the last 429 once the retries are used up', async () => {
+  it('returns the last 429 once maxWaitMs has passed', async () => {
     const { delay, now } = recordingDelay();
     let count = 0;
     const fetchFn = async () => {
       count += 1;
       return response(429);
     };
-    const pacedFetch = createPacedFetch({ fetchFn, retryDelaysMs: [10, 20], delay, now });
+    const pacedFetch = createPacedFetch({ fetchFn, maxWaitMs: 120000, delay, now });
 
     const resp = await pacedFetch('/a');
 
@@ -219,6 +293,24 @@ describe('createPacedFetch', () => {
     expect(error instanceof TypeError).to.equal(true);
     expect(resp.status).to.equal(503);
     expect(count).to.equal(2);
+  });
+
+  it('holds the next request back for 60 s after a write fails with a network error', async () => {
+    const { calls, delay, now } = recordingDelay();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      if (count === 1) throw new TypeError('Failed to fetch');
+      return response(200);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    await pacedFetch('/a', { method: 'POST' }, { retry: false }).catch(() => {});
+    const resp = await pacedFetch('/b');
+
+    expect(resp.status).to.equal(200);
+    expect(count).to.equal(2);
+    expect(calls).to.deep.equal([60000]);
   });
 
   it('still retries a 429 when asked not to retry, since the server did not run it', async () => {
@@ -266,5 +358,46 @@ describe('createPacedFetch', () => {
     await pacedFetch('https://api.aem.live/o/sites/s/source/a.json', opts);
 
     expect(seen).to.deep.equal([{ url: 'https://api.aem.live/o/sites/s/source/a.json', opts }]);
+  });
+});
+
+describe('createSitePacedFetch', () => {
+  it('holds back only the requests of the site that got a 429', async () => {
+    const { now, delay, runAll, settle } = fakeTimers();
+    const starts = [];
+    let count = 0;
+    const fetchFn = async (url) => {
+      starts.push([new URL(url).pathname, now()]);
+      count += 1;
+      return count === 1 ? response(429, { 'x-retry-after': '3' }) : response(200);
+    };
+    const siteFetch = createSitePacedFetch({ fetchFn, delay, now });
+
+    const all = Promise.all([
+      siteFetch('https://api.aem.live/o/sites/one/source/a.json'),
+      siteFetch('https://api.aem.live/o/sites/two/source/b.json'),
+    ]);
+    await settle();
+    await runAll();
+    await all;
+
+    expect(starts).to.deep.equal([
+      ['/o/sites/one/source/a.json', 0],
+      ['/o/sites/two/source/b.json', 0],
+      ['/o/sites/one/source/a.json', 3000],
+    ]);
+  });
+
+  it('paces the requests of one site together', async () => {
+    const { calls, delay, now } = recordingDelay();
+    const fetchFn = async () => response(200);
+    const siteFetch = createSitePacedFetch({ fetchFn, delay, now });
+
+    await Promise.all([
+      siteFetch('https://api.aem.live/o/sites/one/source/a.json'),
+      siteFetch('https://api.aem.live/o/sites/one/source/b.json'),
+    ]);
+
+    expect(calls).to.deep.equal([500]);
   });
 });

@@ -15,7 +15,9 @@ import {
   loadIndexChunks,
   loadSheetMeta,
 } from '../indexing/admin-api.js';
-import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import {
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+} from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
 import { getIndexStatus } from '../indexing/index-status.js';
 import { getCanonicalMediaTimestamp } from '../core/utils.js';
@@ -77,6 +79,7 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
           data: mappedData,
         };
       } catch (chunkError) {
+        if (chunkError.code === ErrorCodes.RATE_LIMITED) throw chunkError;
         // eslint-disable-next-line no-console
         console.warn(`[MediaIndexer:loadMediaSheet] Chunk load failed: ${chunkError.message}, falling back to single index.json`);
       }
@@ -98,6 +101,8 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
         })),
       };
     }
+
+    if (resp.status === 429) throw rateLimitedError(path);
 
     if (resp.status === 401
       || resp.status === 403) {
@@ -131,6 +136,8 @@ export async function loadMediaSheet(sitePath, onProgressiveChunk) {
   }
 }
 
+const getLastUpdatedKey = (sitePath) => `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
+
 export async function hasMediaSheetChanged(sitePath, org, repo) {
   try {
     const status = await getIndexStatus(sitePath, org, repo);
@@ -139,18 +146,14 @@ export async function hasMediaSheetChanged(sitePath, org, repo) {
       return { hasChanged: true, fileTimestamp: null };
     }
 
-    const key = `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
-    const stored = localStorage.getItem(key);
+    const stored = localStorage.getItem(getLastUpdatedKey(sitePath));
     const lastKnown = stored ? parseInt(stored, 10) : null;
 
     const hasChanged = !lastKnown || status.indexLastModified > lastKnown;
 
-    if (status.indexLastModified) {
-      localStorage.setItem(key, status.indexLastModified.toString());
-    }
-
     return { hasChanged, fileTimestamp: status.indexLastModified };
   } catch (error) {
+    if (error?.code === ErrorCodes.RATE_LIMITED) throw error;
     // eslint-disable-next-line no-console
     console.error(`[MediaIndexer] Error checking ${IndexFiles.MEDIA_INDEX} modification:`, error);
     return { hasChanged: true, fileTimestamp: null };
@@ -159,10 +162,13 @@ export async function hasMediaSheetChanged(sitePath, org, repo) {
 
 // Loads media sheet if index changed; returns { hasChanged, mediaData, indexMissing }.
 export async function loadMediaIfUpdated(sitePath, org, repo) {
-  const { hasChanged } = await hasMediaSheetChanged(sitePath, org, repo);
+  const { hasChanged, fileTimestamp } = await hasMediaSheetChanged(sitePath, org, repo);
 
   if (hasChanged) {
     const { data, indexMissing } = await loadMediaSheet(sitePath);
+    if (fileTimestamp) {
+      localStorage.setItem(getLastUpdatedKey(sitePath), fileTimestamp.toString());
+    }
     return {
       hasChanged: true,
       mediaData: data,

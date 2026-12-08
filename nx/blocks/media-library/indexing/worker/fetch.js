@@ -7,9 +7,10 @@
 
 import { AEM_API_ORIGIN } from '../../core/constants.js';
 import { getSourceUrl, toSaveOptions } from '../../core/source-api.js';
-import { createPacedFetch } from '../../core/rate-limit.js';
+import { createSitePacedFetch } from '../../core/rate-limit.js';
+import { MediaLibraryError, ErrorCodes, rateLimitedError } from '../../core/errors.js';
 
-const aemApiFetch = createPacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
+const aemApiFetch = createSitePacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
 
 // Counter for generating unique request IDs for token refresh messages
 let tokenRefreshRequestId = 0;
@@ -107,7 +108,8 @@ export async function workerDaFetch(url, imsToken, opts = {}) {
   try {
     resp = await (isAemApi ? aemApiFetch(url, opts) : fetch(url, opts));
   } catch (err) {
-    resp = new Response(null, { status: 500, statusText: err.message });
+    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    resp = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 
   // Note: In worker context, we can't trigger sign-in on 401
@@ -259,7 +261,9 @@ export async function loadSheetMeta(path, sourceOrigin, imsToken) {
       }
       return metaData;
     }
-  } catch {
+    if (resp.status === 429) throw rateLimitedError(path);
+  } catch (error) {
+    if (error instanceof MediaLibraryError) throw error;
     return null;
   }
   return null;
@@ -835,6 +839,7 @@ export async function saveIndexChunks(
         failed.push({ chunkNum: i + idx, status: r.status });
       }
     });
+    if (failed.some((f) => f.status === 429)) throw rateLimitedError(basePath);
     if (failed.length > 0) {
       const chunkNums = failed.map((f) => `${f.chunkNum} (${f.status})`).join(', ');
       throw new Error(`Failed to save ${failed.length} chunk(s): ${chunkNums}`);
@@ -859,9 +864,11 @@ export async function saveIndexChunks(
  * @returns {Promise<Response>}
  */
 export async function saveIndexMeta(meta, path, sourceOrigin, imsToken) {
-  return saveSourceJson({
+  const resp = await saveSourceJson({
     path, sourceOrigin, imsToken, method: 'POST', json: createSheet([meta]),
   });
+  if (resp.status === 429) throw rateLimitedError(path);
+  return resp;
 }
 
 /**
@@ -901,6 +908,8 @@ export async function loadMultiSheet(path, sheetName, sourceOrigin, imsToken, op
     if (resp.status === 404 && allowMissing) {
       return [];
     }
+
+    if (resp.status === 429) throw rateLimitedError(path);
 
     throw new Error(`Failed to load sheet from ${path}: HTTP ${resp.status}`);
   } catch (error) {
@@ -945,15 +954,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, sourceOri
               onProgressiveChunk(data, i, chunkCount);
               return { success: true, chunk: i, data, count: data.length };
             })
-            .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+            .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
         );
       }
 
       const remainingResults = await Promise.all(remainingPromises);
       const failures = remainingResults.filter((r) => !r.success);
 
+      const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+      if (busy) throw busy.error;
       if (failures.length > 0) {
-        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
         throw new Error(`Failed to load ${failures.length}/${chunkCount - 1} chunks (${failedChunks})`);
       }
 
@@ -971,15 +982,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, sourceOri
     chunkPromises.push(
       loadMultiSheet(chunkPath, sheetName, sourceOrigin, imsToken)
         .then((data) => ({ success: true, chunk: i, data, count: data.length }))
-        .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+        .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
     );
   }
 
   const results = await Promise.all(chunkPromises);
   const failures = results.filter((r) => !r.success);
 
+  const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+  if (busy) throw busy.error;
   if (failures.length > 0) {
-    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
     throw new Error(`Failed to load ${failures.length}/${chunkCount} chunks (${failedChunks})`);
   }
 
