@@ -15,6 +15,7 @@ import {
   loadMediaSheet, hasMediaSheetChanged, loadMediaIfUpdated,
 } from '../../../nx/blocks/media-library/ui/data.js';
 import { validateSitePath } from '../../../nx/blocks/media-library/core/paths.js';
+import buildMediaIndex from '../../../nx/blocks/media-library/indexing/build.js';
 
 const AEM = 'https://api.aem.live';
 
@@ -482,6 +483,25 @@ describe('media library source access', () => {
       );
 
       expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('takes no index lock when the index meta read stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+      const lockUrl = `${folder}/index-lock.json`;
+      const calls = stubFetch([
+        [lockUrl, (href, opts) => new Response('', { status: opts.method === 'POST' ? 201 : 404 })],
+        [`${folder}/index-meta.json`, busy],
+      ]);
+
+      const error = await withRetryWaits(
+        () => buildMediaIndex(`/${org}/site`, org, 'site', 'main').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(calls.filter((c) => c.url === lockUrl).map((c) => c.opts.method || 'GET'))
+        .to.deep.equal(['GET']);
     });
 
     it('reports a folder listing that stays rate limited as a busy site, not as empty', async () => {
