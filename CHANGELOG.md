@@ -1,3 +1,87 @@
+# [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
+
+
+### Features
+
+* support per-pill content slots ([#1090](https://github.com/adobe/da-nx/issues/1090)) ([ecacce2](https://github.com/adobe/da-nx/commit/ecacce26a6cf4bf54d5fd9e51d627d99a4c66711))
+
+# [1.71.0](https://github.com/adobe/da-nx/compare/v1.70.0...v1.71.0) (2026-12-08)
+
+
+### Features
+
+* **marketplace:** show github readme on extension details page ([#1086](https://github.com/adobe/da-nx/issues/1086)) ([f162a28](https://github.com/adobe/da-nx/commit/f162a288d1ad7520ab1cc14c4b9829526f38a513))
+
+# [1.70.0](https://github.com/adobe/da-nx/compare/v1.69.1...v1.70.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dialog:** keep focus rings visible inside the dialog body ([de7e6e7](https://github.com/adobe/da-nx/commit/de7e6e76ff1b81b97cb421785f772867003f3bc1)), closes [adobe/da-live#1779](https://github.com/adobe/da-live/issues/1779)
+* **dialog:** limit body gutter to the panel padding ([a79c5eb](https://github.com/adobe/da-nx/commit/a79c5ebc1914f4064622998d9a6a2e8b4f49f884))
+
+
+### Features
+
+* **utils:** add a shared editor.path matcher ([#1099](https://github.com/adobe/da-nx/issues/1099)) ([fa41548](https://github.com/adobe/da-nx/commit/fa41548de11883b3fb674ad1df3bbb03c3190434))
+
+## [1.69.1](https://github.com/adobe/da-nx/compare/v1.69.0...v1.69.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump @adobe/da-sc-sdk to 0.8.0 ([#1094](https://github.com/adobe/da-nx/issues/1094)) ([1764c91](https://github.com/adobe/da-nx/commit/1764c91982e5771675c803095ad4b81c802f56b7))
+
+# [1.69.0](https://github.com/adobe/da-nx/compare/v1.68.16...v1.69.0) (2026-12-02)
+
+
+### Features
+
+* **loc:** add Translated connector ([#877](https://github.com/adobe/da-nx/issues/877)) ([8b1807f](https://github.com/adobe/da-nx/commit/8b1807fddbaaa10e5ab9e998ef87df444a92ee64))
+
+## [1.68.16](https://github.com/adobe/da-nx/compare/v1.68.15...v1.68.16) (2026-12-02)
+
+
+### Bug Fixes
+
+* **quick-edit:** read compat functions from daQuickEditCompat instead of reloading ([2518262](https://github.com/adobe/da-nx/commit/251826231efa58d179ed052ce4572c0794813eab))
+* **quick-edit:** request compat snippet for sites without exported decorators ([daa1e66](https://github.com/adobe/da-nx/commit/daa1e66eeb27bc713909977c634d9ad79407ab71))
+
+## [1.68.15](https://github.com/adobe/da-nx/compare/v1.68.14...v1.68.15) (2026-12-01)
+
+
+### Bug Fixes
+
+* use access check for coworker ([#1064](https://github.com/adobe/da-nx/issues/1064)) ([aca5601](https://github.com/adobe/da-nx/commit/aca56013b0bf11e59aa0ee01b400f46321d2b021))
+
+## [1.68.14](https://github.com/adobe/da-nx/compare/v1.68.13...v1.68.14) (2026-11-30)
+
+
+### Bug Fixes
+
+* **config:** load DA org config for hlx6 sites ([#1065](https://github.com/adobe/da-nx/issues/1065)) ([e576ec9](https://github.com/adobe/da-nx/commit/e576ec96c75053344f1338eef85ff06c53007d85))
+
+## [1.68.13](https://github.com/adobe/da-nx/compare/v1.68.12...v1.68.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* responsive card container ([#1081](https://github.com/adobe/da-nx/issues/1081)) ([2764467](https://github.com/adobe/da-nx/commit/27644670bf5c26bd10738ad9f360d1173c7e8f02))
+
+## [1.68.12](https://github.com/adobe/da-nx/compare/v1.68.11...v1.68.12) (2026-11-30)
+
+
+### Bug Fixes
+
+* name the evaluated page in preflight suggestion prompts ([#1040](https://github.com/adobe/da-nx/issues/1040)) ([d4e4c8f](https://github.com/adobe/da-nx/commit/d4e4c8fe371d2a2ef9f1b5b406f5b83ad949d98b))
+
+## [1.68.11](https://github.com/adobe/da-nx/compare/v1.68.10...v1.68.11) (2026-11-30)
+
+
+### Bug Fixes
+
+* **quick-edit:** support lib-franklin.js projects ([fd913ef](https://github.com/adobe/da-nx/commit/fd913efd9ef2858c65e7f211fb60c7b5d738b7c9))
+
 ## [1.68.10](https://github.com/adobe/da-nx/compare/v1.68.9...v1.68.10) (2026-11-27)
 
 
