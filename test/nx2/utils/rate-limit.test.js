@@ -199,6 +199,19 @@ describe('withRetry', () => {
     expect(pauses).to.deep.equal([60000]);
   });
 
+  it('pauses 60 s on a 429 whose headers it can\'t read', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const starts = [];
+    const responses = [{ status: 429, headers: { 'retry-after': '5' } }, new Response('ok')];
+    const resp = await withRetry(async () => {
+      starts.push(clock.t);
+      return responses.shift();
+    }, { limit });
+    expect(resp.status).to.equal(200);
+    expect(starts).to.deep.equal([0, 60000]);
+  });
+
   it('reports a pause the call has to wait for, also when another call started it', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
