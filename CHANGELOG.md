@@ -1,3 +1,10 @@
+## [1.72.1](https://github.com/adobe/da-nx/compare/v1.72.0...v1.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **media-library:** correct references, preview access, and source names ([#1104](https://github.com/adobe/da-nx/issues/1104)) ([d586a6c](https://github.com/adobe/da-nx/commit/d586a6ce78981f8f32005d9349a1d56cabc2e4b2))
+
 # [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
 
 
