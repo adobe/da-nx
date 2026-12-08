@@ -11,7 +11,9 @@ import {
 import {
   checkIndexLock, createIndexLock, removeIndexLock,
 } from '../../../nx/blocks/media-library/indexing/locks.js';
-import { loadMediaSheet, hasMediaSheetChanged } from '../../../nx/blocks/media-library/ui/data.js';
+import {
+  loadMediaSheet, hasMediaSheetChanged, loadMediaIfUpdated,
+} from '../../../nx/blocks/media-library/ui/data.js';
 import { validateSitePath } from '../../../nx/blocks/media-library/core/paths.js';
 
 const AEM = 'https://api.aem.live';
@@ -504,6 +506,27 @@ describe('media library source access', () => {
       );
 
       expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('keeps an index change for the next check when loading the changed index stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+      stubFetch([
+        [`${folder}/index-meta.json`, () => json({ data: [{ chunked: true, chunkCount: 1 }] })],
+        [`${folder}/`, () => json([
+          helix6ListItem('index-000.json', '2026-10-09T10:00:00.000Z'),
+          helix6ListItem('index-meta.json', '2026-10-09T10:00:05.000Z'),
+        ])],
+        [`${folder}/index-000.json`, busy],
+      ]);
+
+      const error = await withRetryWaits(
+        () => loadMediaIfUpdated(`/${org}/site`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(localStorage.getItem(`-${org}-site-media-lastupdated`)).to.equal(null);
     });
 
     it('reports a busy site, not a missing index, when the meta read stays rate limited', async () => {

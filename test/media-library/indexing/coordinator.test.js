@@ -2,7 +2,13 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { HLX_ADMIN } from '../../../nx/utils/utils.js';
 import { setImsDetails } from '../../../nx/blocks/media-library/core/ims-adapter.js';
-import { initService, disposeService } from '../../../nx/blocks/media-library/indexing/coordinator.js';
+import {
+  initService,
+  disposeService,
+  startCheckingIndexChanges,
+  pauseCheckingIndexChanges,
+  resumeCheckingIndexChanges,
+} from '../../../nx/blocks/media-library/indexing/coordinator.js';
 import {
   createBuildStartedEvent,
   createBuildProgressEvent,
@@ -380,6 +386,28 @@ describe('coordinator polling on a busy Helix 6 site', () => {
 
     const lockReads = calls.filter((c) => c.url === lockUrl && c.at >= recoveredAt);
     expect(lockReads.length).to.be.at.most(3);
+  });
+
+  it('runs one index check at a time across a pause and resume', async () => {
+    const org = uniqueOrg();
+    const sitePath = `/${org}/site`;
+    const metaUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-meta.json`;
+    let siteBusy = true;
+    const meta = () => json({ data: [{ lastFetchTime: 1 }] });
+    const calls = stubFetch([[metaUrl, () => (siteBusy ? busy() : meta())]]);
+    await initService(sitePath, { onEvent: () => {}, mode: 'plugin' });
+    startCheckingIndexChanges(sitePath, org, 'site');
+
+    await clock.tickAsync(61_000);
+    pauseCheckingIndexChanges();
+    resumeCheckingIndexChanges(sitePath, org, 'site');
+    await clock.tickAsync(89_000);
+    siteBusy = false;
+    const recoveredAt = Date.now();
+    await clock.tickAsync(40_000);
+
+    const metaReads = calls.filter((c) => c.url === metaUrl && c.at >= recoveredAt);
+    expect(metaReads.length).to.be.at.most(3);
   });
 
   it('shows no error when the index check finds the site busy', async () => {
