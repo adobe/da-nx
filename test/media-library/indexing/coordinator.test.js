@@ -1,4 +1,8 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
+import { HLX_ADMIN } from '../../../nx/utils/utils.js';
+import { setImsDetails } from '../../../nx/blocks/media-library/core/ims-adapter.js';
+import { initService, disposeService } from '../../../nx/blocks/media-library/indexing/coordinator.js';
 import {
   createBuildStartedEvent,
   createBuildProgressEvent,
@@ -304,5 +308,95 @@ describe('coordinator event factories', () => {
 
       expect(event).to.have.all.keys('type', 'data', 'hasData');
     });
+  });
+});
+
+describe('coordinator polling on a busy Helix 6 site', () => {
+  const AEM = 'https://api.aem.live';
+  let counter = 0;
+  let originalFetch;
+  let clock;
+
+  const uniqueOrg = () => {
+    counter += 1;
+    return `hlx6poll${counter}${Date.now()}`;
+  };
+
+  const json = (body) => new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+
+  const busy = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+
+  const foreignLock = () => json({
+    data: [{ locked: true, lastUpdated: Date.now(), ownerId: 'another-browser' }],
+  });
+
+  function stubFetch(routes) {
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      const href = String(url);
+      calls.push({ url: href, at: Date.now() });
+      const route = routes.find(([match]) => href === match);
+      if (route) return route[1]();
+      if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response('', { status: 404 });
+    };
+    return calls;
+  }
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    setImsDetails('test-token');
+    clock = sinon.useFakeTimers({
+      now: Date.now(),
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+  });
+
+  afterEach(() => {
+    disposeService();
+    clock.restore();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('sends one lock read at a time once the site is no longer busy', async () => {
+    const org = uniqueOrg();
+    const lockUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-lock.json`;
+    let siteBusy = false;
+    const calls = stubFetch([[lockUrl, () => (siteBusy ? busy() : foreignLock())]]);
+    const init = initService(`/${org}/site`, { onEvent: () => {}, mode: 'app' });
+    await clock.tickAsync(1000);
+    await init;
+
+    siteBusy = true;
+    await clock.tickAsync(59_000);
+    siteBusy = false;
+    const recoveredAt = Date.now();
+    await clock.tickAsync(12_000);
+
+    const lockReads = calls.filter((c) => c.url === lockUrl && c.at >= recoveredAt);
+    expect(lockReads.length).to.be.at.most(3);
+  });
+
+  it('shows no error when the index check finds the site busy', async () => {
+    const org = uniqueOrg();
+    const folder = `${AEM}/${org}/sites/site/source/.da/media-insights`;
+    const events = [];
+    stubFetch([
+      [`${folder}/index-lock.json`, foreignLock],
+      [`${folder}/index-meta.json`, busy],
+    ]);
+    const init = initService(`/${org}/site`, { onEvent: (e) => events.push(e), mode: 'app' });
+    await clock.tickAsync(1000);
+    await init;
+
+    await clock.tickAsync(7 * 60_000);
+
+    const errors = events.filter((e) => e.type === IndexingEventType.BUILD_ERROR);
+    expect(errors.length).to.equal(0);
   });
 });

@@ -11,7 +11,7 @@ import {
 import {
   checkIndexLock, createIndexLock, removeIndexLock,
 } from '../../../nx/blocks/media-library/indexing/locks.js';
-import { loadMediaSheet } from '../../../nx/blocks/media-library/ui/data.js';
+import { loadMediaSheet, hasMediaSheetChanged } from '../../../nx/blocks/media-library/ui/data.js';
 import { validateSitePath } from '../../../nx/blocks/media-library/core/paths.js';
 
 const AEM = 'https://api.aem.live';
@@ -488,6 +488,18 @@ describe('media library source access', () => {
 
       const error = await withRetryWaits(
         () => listFolder(`/${org}/site/.da/media-insights`, org, 'site').catch((e) => e),
+        4 * 60000,
+      );
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports a busy site, not a changed index, when the change check stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${AEM}/${org}/sites/site/source/.da/media-insights/index-meta.json`, busy]]);
+
+      const error = await withRetryWaits(
+        () => hasMediaSheetChanged(`/${org}/site`, org, 'site').catch((e) => e),
         4 * 60000,
       );
 
