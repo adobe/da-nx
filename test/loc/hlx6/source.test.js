@@ -58,6 +58,25 @@ describe('loc source helpers', () => {
       expect(calls[1].url).to.equal(`${AEM_API}/${org}/sites/${site}/source/.da/translation/active/1.json`);
     });
 
+    it('retries each step of a move after a 429, so a retried delete does not copy again', async function retriesMove() {
+      this.timeout(5000);
+      const seen = new Set();
+      installFetch(({ method }) => {
+        if (!seen.has(method)) {
+          seen.add(method);
+          return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+        }
+        return new Response(null, { status: method === 'DELETE' ? 204 : 201 });
+      });
+      const { org, site } = makeSite({ hlx6: true });
+      const resp = await moveSource(
+        `/${org}/${site}/.da/translation/active/1.json`,
+        `/${org}/${site}/.da/translation/archive/1.json`,
+      );
+      expect(resp.ok).to.equal(true);
+      expect(calls.map(({ method }) => method)).to.deep.equal(['PUT', 'PUT', 'DELETE', 'DELETE']);
+    });
+
     it('creates a version with the label as comment', async () => {
       installFetch(() => new Response('', { status: 201 }));
       const { org, site } = makeSite({ hlx6: true });

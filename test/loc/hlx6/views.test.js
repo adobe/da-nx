@@ -59,6 +59,31 @@ describe('loc views on Helix 6', () => {
       expect(calls[1].url).to.equal(`${base}/.da/translation/active/1.json`);
     });
 
+    it('reports a project copy the source bus refused', async () => {
+      installFetch(({ method }) => (method === 'GET'
+        ? json({ org, site, title: 'Proj', langs: [] })
+        : new Response('', { status: 403 })));
+      let error;
+      try {
+        await copyProject({ path: `/${org}/${site}/.da/translation/active/1` }, 'me@example.com');
+      } catch (e) {
+        error = e;
+      }
+      expect(error.message).to.equal('Error saving project: 403');
+    });
+
+    it('reports a project archive the source bus refused', async () => {
+      installFetch(() => new Response('', { status: 403 }));
+      let error;
+      try {
+        await archiveProject({ path: `/${org}/${site}/.da/translation/active/1` });
+      } catch (e) {
+        error = e;
+      }
+      expect(error.message).to.equal('Error archiving project: 403');
+      expect(calls.map(({ method }) => method)).to.deep.equal(['PUT']);
+    });
+
     it('treats a missing project folder as an empty list', async () => {
       installFetch(() => new Response('', { status: 404 }));
       const errors = [];
