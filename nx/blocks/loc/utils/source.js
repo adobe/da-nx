@@ -16,17 +16,17 @@ const isRetryable = (result) => result?.status === 429 || result?.status === 503
 export async function withRetry(task, {
   limit, signal, wait = sleep, attempt = 0,
 }) {
-  let result;
+  const last = attempt >= HLX6_RETRY_DELAYS_MS.length;
   try {
-    result = await withPacedRetry(task, {
+    const result = await withPacedRetry(task, {
       limit, cost: HLX6_COST, signal, retries: 0,
     });
+    if (last || !isRetryable(result)) return result;
+    if (result.status === 503) await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
-    if (attempt >= HLX6_RETRY_DELAYS_MS.length) throw new Error(GIVE_UP_MESSAGE, { cause: e });
+    if (last) throw new Error(GIVE_UP_MESSAGE, { cause: e });
   }
-  if ((result && !isRetryable(result)) || attempt >= HLX6_RETRY_DELAYS_MS.length) return result;
-  if (result?.status === 503) await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
   return withRetry(task, {
     limit, signal, wait, attempt: attempt + 1,
   });
@@ -55,7 +55,6 @@ async function run(path, task, { signal, legacy } = {}) {
   const { org, site } = fromPath(path);
   const hlx6 = await checkSite(org, site);
   if (hlx6 === undefined) return legacy();
-  if (!hlx6) return task(hlx6);
   const limit = await getSiteLimiter({ org, site });
   if (!limit) return task(hlx6);
   return withRetry(() => task(hlx6), { limit, signal });

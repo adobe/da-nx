@@ -106,12 +106,12 @@ describe('loc source pacing', () => {
         { ok: false, items: [], status: 429 },
         { ok: true, items: [{ name: 'a' }], status: 200 },
       ];
-      let count = 0;
+      const starts = [];
       const result = await withRetry(async () => {
-        count += 1;
+        starts.push(clock.now());
         return results.shift();
       }, { limit, wait: clock.wait });
-      expect(count).to.equal(3);
+      expect(starts).to.deep.equal([0, 5000, 65000]);
       expect(result.ok).to.equal(true);
     });
 

@@ -180,11 +180,9 @@ describe('loc source helpers', () => {
       });
       const { org, site } = makeSite({ hlx6: true });
       const read = getSource(`/${org}/${site}/en/page.html`);
-      await waitFor(() => calls.length === 1);
-      await delay(20);
-      const pausedFor = (await getSiteLimiter({ org, site })).pausedFor();
+      const limit = await getSiteLimiter({ org, site });
+      await waitFor(() => limit.pausedFor() > 0);
       expect((await read).ok).to.equal(true);
-      expect(pausedFor).to.be.above(0);
     });
 
     it('holds the next start for a second when x-ratelimit-rate shows the site is busy', async function holdsWhenBusy() {
