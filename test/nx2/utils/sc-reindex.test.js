@@ -65,13 +65,13 @@ describe('notifyScReindex', () => {
     await notifyScReindex({
       org,
       site,
-      paths: ['/forms/a.html', '/forms/a', '/forms/legacy/b', '/custom/c', '/blog/d'],
+      paths: ['/forms/a.html', '/forms/a', '/forms/b.json', '/forms/legacy/b', '/custom/c', '/blog/d'],
     });
     expect(calls).to.have.length(1);
     expect(calls[0].url).to.equal(`${SERVICE}/${org}/${site}/reindex`);
     expect(calls[0].method).to.equal('POST');
     expect(calls[0].keepalive).to.equal(true);
-    expect(JSON.parse(calls[0].body)).to.deep.equal({ tiers: ['live'], paths: ['/forms/a', '/custom/c'] });
+    expect(JSON.parse(calls[0].body)).to.deep.equal({ tiers: ['live'], paths: ['/forms/a', '/forms/b.json', '/custom/c'] });
   });
 
   it('sends nothing when no editor.path maps to the structured content editor', async () => {
