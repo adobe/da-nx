@@ -300,6 +300,27 @@ describe('createPacedFetch', () => {
     expect(calls).to.deep.equal([]);
   });
 
+  it('gives up waiting for a free slot once the wait the caller allows has passed', async () => {
+    const { now, delay, runUntil, settle } = fakeTimers();
+    let releaseSlow;
+    const fetchFn = async (url) => {
+      if (url === '/slow') await new Promise((resolve) => { releaseSlow = resolve; });
+      return response(200);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, maxConcurrent: 1, delay, now });
+
+    const slow = pacedFetch('/slow');
+    await settle();
+    const quick = pacedFetch('/quick', {}, { maxWaitMs: 200 }).then((r) => r.status, (e) => e.name);
+    await settle();
+    await runUntil(200);
+    const outcome = await Promise.race([quick, settle().then(() => 'still waiting')]);
+    releaseSlow();
+    await slow;
+
+    expect(outcome).to.equal('TypeError');
+  });
+
   it('rethrows a network error once the retries are used up', async () => {
     const { delay, now } = recordingDelay();
     const fetchFn = async () => { throw new TypeError('Failed to fetch'); };
