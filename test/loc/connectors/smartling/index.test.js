@@ -1017,6 +1017,47 @@ describe('smartling connector - legacy origin rewriting', () => {
     expect(langs[0].translation.status).to.equal('complete');
   });
 
+  it('does not overwrite a lang that started cancelling while status requests were in flight', async () => {
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'created' } }];
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      langs[0].translation.status = 'cancelling';
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('cancelling');
+    expect(langs[0].translation.translated).to.equal(0);
+  });
+
+  it('skips a lang that is already cancelling', async () => {
+    const langs = [{ code: 'fr-FR', translation: { translated: 0, status: 'cancelling' } }];
+    origFetch = window.fetch;
+    window.fetch = async (url, opts = {}) => {
+      calls.push({ url: url.toString(), method: opts.method, body: opts.body });
+      return fileStatusResponse(10, [localeCounts('fr-FR', 10)]);
+    };
+
+    const service = { origin: 'https://api.smartling.com', projectId: 'proj-1', jobUid: { value: 'job-1' } };
+    const urls = [{ daBasePath: '/page' }];
+    const actions = { saveState: async () => {} };
+
+    await getStatusAll({
+      org, site, service, langs, urls, actions,
+    });
+
+    expect(langs[0].translation.status).to.equal('cancelling');
+    expect(calls).to.have.length(0);
+  });
+
   it('does not revert a lang already saved to DA back to "translated"', async () => {
     origFetch = window.fetch;
     window.fetch = async (url, opts = {}) => {

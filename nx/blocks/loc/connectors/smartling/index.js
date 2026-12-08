@@ -950,6 +950,7 @@ export async function getStatusAll({
   });
   // A partial submission stays failed: progress only covers its accepted files.
   const isActive = (l) => !TERMINAL_STATUSES.includes(l.translation.status)
+    && l.translation.status !== 'cancelling'
     && !l.translation.cancelPending
     && !l.translation.submissionFailed;
   const activeLangs = langs.filter(isActive);
