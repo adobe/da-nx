@@ -164,8 +164,8 @@ export async function moveSource(path, destination) {
   if (!(await checkSite(org, site))) {
     return daAdmin('move', path, { method: 'POST', body: toForm('destination', destination) });
   }
-  // Copy and delete apart, so a retried delete does not copy again.
-  const copied = await run(path, () => source.copy(path, { destination }));
+  // Not source.move: each step retries on its own, and overwrite lets a repeated copy through.
+  const copied = await run(path, () => source.copy(path, { destination, collision: 'overwrite' }));
   return copied.ok ? run(path, () => source.delete(path)) : copied;
 }
 

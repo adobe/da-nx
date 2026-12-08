@@ -512,7 +512,8 @@ async function fetchProject({ path, updates, updateDocTitle = true }) {
     opts.body = body;
   }
 
-  const resp = await retryFetch(`${DA_ADMIN}/source${path}.json`, opts);
+  const resp = await retryFetch(`${DA_ADMIN}/source${path}.json`, opts).catch((error) => ({ error }));
+  if (resp.error) return { message: { text: resp.error.message } };
   if (!resp.ok) {
     if (resp.status === 401 || resp.status === 403) {
       const [org, site] = path.substring(1).split('/');

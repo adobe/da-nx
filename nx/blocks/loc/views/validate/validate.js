@@ -108,7 +108,13 @@ class NxLocValidate extends LitElement {
     const isSheet = pathname.endsWith('.json');
     const extPath = isSheet ? pathname : `${pathname}.html`;
     const snapshotUrlFragment = createSnapshotPrefix(this._snapshot);
-    const resp = await getSource(`/${this._org}/${this._site}${snapshotUrlFragment}${extPath}`);
+    const resp = await getSource(`/${this._org}/${this._site}${snapshotUrlFragment}${extPath}`)
+      .catch((error) => ({ error }));
+    if (resp.error) {
+      url.status = `error - ${resp.error.message}`;
+      this.requestUpdate();
+      return;
+    }
     const text = await resp.text();
     const ok = resp.status === 200;
     url.status = ok ? 'ready' : 'error - not found';

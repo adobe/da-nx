@@ -39,9 +39,10 @@ function getRespStatusText(status) {
 
 async function fetchLangSources(lang, urls) {
   const fetchUrl = async (url) => {
-    const resp = await getSource(url.source);
+    const resp = await getSource(url.source).catch((error) => ({ error }));
     if (!resp.ok) {
-      url.error = `Error fetching content from ${url.source} - ${getRespStatusText(resp.status)}`;
+      const reason = resp.error?.message ?? getRespStatusText(resp.status);
+      url.error = `Error fetching content from ${url.source} - ${reason}`;
       return url;
     }
 

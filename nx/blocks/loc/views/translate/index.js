@@ -57,9 +57,10 @@ export async function getUrls(
 
     // Fetch the content and add DNT
     const fetchUrl = async (url) => {
-      const resp = await getSource(`/${org}/${site}${url.daDestPath}`, { noCache: true });
+      const resp = await getSource(`/${org}/${site}${url.daDestPath}`, { noCache: true })
+        .catch((error) => ({ error }));
       if (!resp.ok) {
-        url.error = `Error fetching content from ${url.daDestPath} - ${resp.status}`;
+        url.error = `Error fetching content from ${url.daDestPath} - ${resp.error?.message ?? resp.status}`;
         return;
       }
 
