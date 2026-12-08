@@ -196,6 +196,17 @@ describe('GLaaS multimodal save', () => {
       expect(doc.querySelector('source').getAttribute('srcset')).to.equal(fresh);
     });
 
+    it('keeps the translation of a media bus image saved under its GLaaS name', async () => {
+      const translatedMedia = 'https://content.da.live/adobecom/da-dc/translated-images/de/media-1a2b3c.png';
+      const html = '<img src="https://main--da-dc--adobecom.aem.live/media_1a2b3c.png">';
+      sinon.stub(daSource, 'get').resolves(new Response(`<main><img src="${translatedMedia}"></main>`));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('img').src).to.equal(translatedMedia);
+    });
+
     it('matches AEM and content.da.live images by their canonical path', async () => {
       const html = '<img src="https://main--da-dc--adobecom.aem.live/shared/hero%20one.png">';
       sinon.stub(daSource, 'get').resolves(new Response(`<img src="${translated}">`));
@@ -315,6 +326,16 @@ describe('GLaaS multimodal save', () => {
 
       expect(original.querySelector('img').src)
         .to.equal('https://content.da.live/adobecom/da-dc/translated-images/ja/media_bbb222.png');
+    });
+
+    it('pairs a media bus image with its translation saved under its GLaaS name', () => {
+      const translated = 'https://content.da.live/adobecom/da-dc/translated-images/ja/media-1a2b3c.png';
+      const original = docWithMain('<img src="https://main--da-dc--adobecom.aem.live/media_1a2b3c.png">');
+      const modified = docWithMain(`<img src="${translated}">`);
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').src).to.equal(translated);
     });
 
     it('leaves a genuinely new translation untouched (same deterministic path both sides)', () => {
@@ -604,6 +625,14 @@ describe('GLaaS multimodal save', () => {
       expect(result.error).to.equal(undefined);
       expect(result.imageBlob.size).to.equal(blob.size);
       expect(result.imageBlob.type).to.equal(blob.type);
+    });
+
+    it('names a media bus image media-<hash> for GLaaS', async () => {
+      sinon.stub(window, 'fetch').resolves(new Response(new Blob(['x'], { type: 'image/png' })));
+      const result = await fetchMultimodalImage({
+        imageIndex: 1, imageUrl: 'https://main--cc--adobecom.aem.live/media_1a2b3c.png',
+      });
+      expect(result.imageAssetName).to.equal('/media-1a2b3c.png');
     });
 
     it('routes an arbitrary external host through the CORS proxy too', async () => {

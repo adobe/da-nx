@@ -129,6 +129,12 @@ describe('GLaaS loc-images plugin (companion util)', () => {
       });
     });
 
+    it('lets a Helix 6 media bus image through the GLaaS naming rule', () => {
+      const html = pageWithImages('<img src="./media_1a2b3c.png#width=10&height=5">');
+      const [row] = buildImageRows(html, { org: ORG, site: SITE });
+      expect(row.eligible).to.equal(true);
+    });
+
     it('dedupes the same image appearing more than once on the page', () => {
       const src = 'https://content.da.live/org/site/media_abc.png';
       const html = `<body><main>

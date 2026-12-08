@@ -266,6 +266,14 @@ describe('GLaaS multimodal pageAssets', () => {
     expect(entry.images[0].glaasName).to.equal('/rectangle 810724.png');
   });
 
+  it('names a media bus image media-<hash> for GLaaS', () => {
+    const entry = buildMultimodalPageAssetEntry({
+      htmlAssetName: '/drafts/demo/page.html',
+      imageUrls: ['https://main--site--org.aem.page/media_1a2b3c.png#width=10&height=5'],
+    });
+    expect(entry.images[0].glaasName).to.equal('/media-1a2b3c.png');
+  });
+
   it('only collects images explicitly marked for translation (opt-in default)', () => {
     const markedSrc = 'https://content.da.live/adobecom/foo/same-site.png';
     const unmarkedSrc = 'https://content.da.live/adobecom/foo/unmarked.png';
