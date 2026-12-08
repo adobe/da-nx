@@ -66,7 +66,7 @@ class NxPopover extends LitElement {
   }
 
   updated(changed) {
-    if (!changed.has('open')) return;
+    if (!this.isConnected || !changed.has('open')) return;
     if (this.open) {
       this._addListeners();
       this._position();
@@ -100,11 +100,15 @@ class NxPopover extends LitElement {
     const gap = parseFloat(getComputedStyle(this).getPropertyValue('--popover-gap')) ?? 0;
     const buffer = 10;
 
-    this.style.visibility = 'hidden';
+    // Hiding a focused dialog to measure it would blur its content during repositioning.
+    if (!this.matches(':focus-within')) {
+      this.style.visibility = 'hidden';
+      // Measure from the left edge: a `left` kept from the last open limits the width
+      // to the space on its right, which wraps content that is now wider. Only while
+      // hidden, so a visible popover does not jump to the left edge for a frame.
+      this.style.left = '0';
+    }
     this.style.maxHeight = '';
-    // Measure from the left edge: a `left` kept from the last open limits the width
-    // to the space on its right, which wraps content that is now wider.
-    this.style.left = '0';
 
     // For scoped popovers, position:fixed is relative to the containing block.
     // Measure it by sizing to 100%/100% — the browser resolves percentages
@@ -131,6 +135,7 @@ class NxPopover extends LitElement {
       }
 
       if (placement === 'below-end' || left + pop.width > (cb?.right ?? window.innerWidth)) left = rect.right - pop.width;
+      left = Math.max(cb?.left ?? 0, left);
 
       this.style.left = `${left - (cb?.left ?? 0)}px`;
 
