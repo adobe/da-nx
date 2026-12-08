@@ -2,6 +2,7 @@ import {
   DA_METADATA_SELECTOR, LOC_IMAGES_KEY, findMetadataRow, parseSelections,
 } from './imageSelections.js';
 import { LOC_VIDEOS_KEY } from './videoSelections.js';
+import { checkSite } from '../../utils/source.js';
 
 // Data attribute stashing a marked <img>'s original absolute src before it gets relativized
 // below - collectMultimodalImageUrls/rewriteContentDaLiveImageUrls (multimodalApi.js) read
@@ -300,7 +301,9 @@ function resetHrefs(doc, org, repo) {
   });
 }
 
-function resetImages(doc, org, repo) {
+// keepMediaRefs: Helix 6 pages store media bus images as ./media_ refs, so only an image DNT
+// stashed (LOC_SRC_ATTR) goes back to its original src there.
+function resetImages(doc, org, repo, { keepMediaRefs = false } = {}) {
   const imgs = doc.querySelectorAll('[src^="./media_"], [srcset^="./media_"]');
   imgs.forEach((img) => {
     if (img.src) {
@@ -308,10 +311,12 @@ function resetImages(doc, org, repo) {
       // prefer the stashed original over guessing .aem.live, which would be wrong for an
       // image that was actually on .aem.page (not yet published under that host/ref).
       const originalSrc = img.getAttribute(LOC_SRC_ATTR);
-      img.src = originalSrc || img.getAttribute('src').replace('./', `https://main--${repo}--${org}.aem.live/`);
+      if (originalSrc || !keepMediaRefs) {
+        img.src = originalSrc || img.getAttribute('src').replace('./', `https://main--${repo}--${org}.aem.live/`);
+      }
       if (originalSrc) img.removeAttribute(LOC_SRC_ATTR);
     }
-    if (img.srcset) img.srcset = img.getAttribute('srcset').replace('./', `https://main--${repo}--${org}.aem.live/`);
+    if (img.srcset && !keepMediaRefs) img.srcset = img.getAttribute('srcset').replace('./', `https://main--${repo}--${org}.aem.live/`);
   });
 }
 
@@ -330,7 +335,7 @@ export async function removeDnt(html, org, repo, { fileType = 'html', stripLocSe
   resetAltText(document);
   resetIcons(document);
   resetHrefs(document, org, repo);
-  resetImages(document, org, repo);
+  resetImages(document, org, repo, { keepMediaRefs: await checkSite(org, repo) });
   removeDntAttributes(document);
   if (stripLocSelections) removeLocSelectionsMetadata(document);
   if (fileType === 'json') {
