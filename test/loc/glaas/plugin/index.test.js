@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { DA_ORIGIN } from '../../../../nx/public/utils/constants.js';
 import { getLivePreviewUrl } from '../../../../nx/utils/utils.js';
+import { checkSite } from '../../../../nx/blocks/loc/utils/source.js';
 import {
   fetchPageHtml,
   buildImageRows,
@@ -24,6 +25,14 @@ function pageWithImages(mainHtml, rows = []) {
 }
 
 describe('GLaaS loc-images plugin (companion util)', () => {
+  // The plugin checks once per site whether it is on Helix 6; answer it before the tests
+  // count their page reads and saves.
+  before(async () => {
+    const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+    await checkSite(ORG, SITE);
+    ping.restore();
+  });
+
   afterEach(() => {
     sinon.restore();
   });

@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { DA_ORIGIN } from '../../../../nx/public/utils/constants.js';
+import { checkSite } from '../../../../nx/blocks/loc/utils/source.js';
 import { parseSelections, writeSelections } from '../../../../nx/blocks/loc/connectors/glaas/imageSelections.js';
 import { parseVideoSelections, writeVideoSelections } from '../../../../nx/blocks/loc/connectors/glaas/videoSelections.js';
 import '../../../../nx/blocks/loc/connectors/glaas/plugin/loc-images.js';
@@ -10,6 +11,14 @@ describe('GLaaS image and video selector', () => {
   const videoSrc = 'https://video.tv.adobe.com/v/333754?autoplay=false';
   const imageSrc = 'https://content.da.live/test-org/test-site/a.png';
   let panel;
+
+  // The plugin checks once per site whether it is on Helix 6; answer it before the tests
+  // count their page reads and saves.
+  before(async () => {
+    const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+    await checkSite('test-org', 'test-site');
+    ping.restore();
+  });
 
   async function mountPanel(html, { saveResponse, loadStatus = 200 } = {}) {
     const saved = [];
