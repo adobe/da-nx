@@ -1,3 +1,23 @@
+# [1.71.0](https://github.com/adobe/da-nx/compare/v1.70.0...v1.71.0) (2026-12-08)
+
+
+### Features
+
+* **marketplace:** show github readme on extension details page ([#1086](https://github.com/adobe/da-nx/issues/1086)) ([f162a28](https://github.com/adobe/da-nx/commit/f162a288d1ad7520ab1cc14c4b9829526f38a513))
+
+# [1.70.0](https://github.com/adobe/da-nx/compare/v1.69.1...v1.70.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dialog:** keep focus rings visible inside the dialog body ([de7e6e7](https://github.com/adobe/da-nx/commit/de7e6e76ff1b81b97cb421785f772867003f3bc1)), closes [adobe/da-live#1779](https://github.com/adobe/da-live/issues/1779)
+* **dialog:** limit body gutter to the panel padding ([a79c5eb](https://github.com/adobe/da-nx/commit/a79c5ebc1914f4064622998d9a6a2e8b4f49f884))
+
+
+### Features
+
+* **utils:** add a shared editor.path matcher ([#1099](https://github.com/adobe/da-nx/issues/1099)) ([fa41548](https://github.com/adobe/da-nx/commit/fa41548de11883b3fb674ad1df3bbb03c3190434))
+
 ## [1.69.1](https://github.com/adobe/da-nx/compare/v1.69.0...v1.69.1) (2026-12-02)
 
 
