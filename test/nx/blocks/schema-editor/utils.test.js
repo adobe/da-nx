@@ -165,7 +165,9 @@ describe('schema editor utils', () => {
         });
 
         const loading = loadSchemas(org, site);
-        await clock.tickAsync(120000);
+        await clock.tickAsync(119999);
+        expect(callsTo(`${folder}/slides.html`)).to.equal(2);
+        await clock.tickAsync(1);
         const schemas = await loading;
 
         expect(schemas).to.deep.equal({
@@ -175,19 +177,21 @@ describe('schema editor utils', () => {
         expect(callsTo(`${folder}/slides.html`)).to.equal(3);
       });
 
-      it('waits and lists the schemas again when the listing gets a 429', async () => {
+      it('waits 60 s and lists the schemas again when the listing gets a 429', async () => {
         const { org, site } = uniqueOrgSite();
         const folder = `${AEM_API}/${org}/sites/${site}/source/.da/forms/schemas`;
         installRoutes({
           hlx6: true,
           routes: {
-            [`GET ${folder}/`]: inTurn(status(429, { 'retry-after': '60' }), json([{ name: 'faqs.html', 'content-type': 'text/html' }])),
+            [`GET ${folder}/`]: inTurn(status(429), json([{ name: 'faqs.html', 'content-type': 'text/html' }])),
             [`GET ${folder}/faqs.html`]: html(schemaHtml(JSON.stringify(SCHEMA))),
           },
         });
 
         const loading = loadSchemas(org, site);
-        await clock.tickAsync(60000);
+        await clock.tickAsync(59999);
+        expect(callsTo(`${folder}/`)).to.equal(1);
+        await clock.tickAsync(1);
         const schemas = await loading;
 
         expect(schemas).to.deep.equal({ faqs: { status: 'loaded', schema: SCHEMA } });
@@ -204,7 +208,9 @@ describe('schema editor utils', () => {
 
         let error;
         const loading = loadSchemas(org, site).catch((e) => { error = e; });
-        await clock.tickAsync(120000);
+        await clock.tickAsync(119999);
+        expect(callsTo(`${folder}/`)).to.equal(2);
+        await clock.tickAsync(1);
         await loading;
 
         expect(error).to.be.instanceOf(Error);
@@ -420,27 +426,31 @@ describe('schema editor utils', () => {
       expect(schemas).to.deep.equal({ broken: { status: 'invalid-json', raw: '{ "title": ' } });
     });
 
-    it('reads all schemas at once, as before', async () => {
-      const clock = sinon.useFakeTimers();
-      try {
-        const { org, site } = uniqueOrgSite();
-        const path = `/${org}/${site}/.da/forms/schemas`;
-        const names = Array.from({ length: 30 }, (_, i) => `schema-${i}`);
-        installRoutes({
-          hlx6: false,
-          routes: {
-            [`GET ${DA_ADMIN}/list${path}`]: json(names.map((name) => ({ name, ext: 'html', path: `${path}/${name}.html` }))),
-            ...Object.fromEntries(names.map((name) => [`GET ${DA_ADMIN}/source${path}/${name}.html`, html(schemaHtml(JSON.stringify(SCHEMA)))])),
-          },
-        });
+    it('starts all schema reads at once, as before', async () => {
+      const { org, site } = uniqueOrgSite();
+      const path = `/${org}/${site}/.da/forms/schemas`;
+      const names = Array.from({ length: 30 }, (_, i) => `schema-${i}`);
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      installRoutes({
+        hlx6: false,
+        routes: {
+          [`GET ${DA_ADMIN}/list${path}`]: json(names.map((name) => ({ name, ext: 'html', path: `${path}/${name}.html` }))),
+          ...Object.fromEntries(names.map((name) => [
+            `GET ${DA_ADMIN}/source${path}/${name}.html`,
+            () => held.then(html(schemaHtml(JSON.stringify(SCHEMA)))),
+          ])),
+        },
+      });
+      const reads = () => calls.filter((c) => c.url.startsWith(`${DA_ADMIN}/source${path}/`)).length;
 
-        const schemas = await loadSchemas(org, site);
+      const loading = loadSchemas(org, site);
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(reads()).to.equal(30);
+      release();
+      const schemas = await loading;
 
-        expect(Object.keys(schemas).length).to.equal(30);
-        expect(clock.now).to.equal(0);
-      } finally {
-        clock.restore();
-      }
+      expect(Object.keys(schemas).length).to.equal(30);
     });
 
     it('lists a schema that fails at the network level as unread, without waiting', async () => {

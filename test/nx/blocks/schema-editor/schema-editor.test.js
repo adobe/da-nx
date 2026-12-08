@@ -54,7 +54,7 @@ async function mount(routes, { pingFails } = {}) {
   history.replaceState(null, '', `#/${org}/${site}`);
   el = document.createElement('nx-schema-editor');
   document.body.append(el);
-  await waitFor(() => el._alert);
+  await waitFor(() => el._alert || el._schemas);
   return el;
 }
 
@@ -115,6 +115,69 @@ describe('schema editor', () => {
     expect(warnings).to.deep.equal(['Could not read the schema slides. Reload the page to try again.']);
     expect(options).to.deep.equal(['faqs', 'nx-new-schema']);
     expect(el._currentSchema).to.equal('faqs');
+  });
+
+  it('stays in create mode when it could not read any schema', async () => {
+    await mount((path) => ({
+      [`GET ${DA_ADMIN}/list${path}`]: () => new Response(JSON.stringify([{ name: 'slides', ext: 'html', path: `${path}/slides.html` }]), { status: 200 }),
+      [`GET ${DA_ADMIN}/source${path}/slides.html`]: () => new Response('', { status: 500 }),
+    }));
+    expect(el._createNew).to.be.true;
+
+    button('Cancel').click();
+    await el.updateComplete;
+
+    expect(el._createNew).to.be.true;
+    expect(el._currentSchema).to.be.undefined;
+    expect(button('Delete schema')).to.be.undefined;
+  });
+
+  it('does not create a schema under the name of one it could not read', async () => {
+    let posted = false;
+    await mount((path) => ({
+      [`GET ${DA_ADMIN}/list${path}`]: () => new Response(JSON.stringify([{ name: 'slides', ext: 'html', path: `${path}/slides.html` }]), { status: 200 }),
+      [`GET ${DA_ADMIN}/source${path}/slides.html`]: () => new Response('', { status: 500 }),
+      [`POST ${DA_ADMIN}/source${path}/slides.html`]: () => { posted = true; return new Response('{}', { status: 201 }); },
+    }));
+
+    el.newInput.value = 'slides';
+    await el.handleSave(false);
+
+    expect(posted).to.be.false;
+    expect(el.newInput.error).to.equal('A schema with this name exists but could not be read. Reload the page to try again.');
+  });
+
+  it('ignores a load that finishes after the same site was loaded again', async () => {
+    await mount((path) => ({ [`GET ${DA_ADMIN}/list${path}`]: () => new Response('[]', { status: 200 }) }));
+    const org = el._org;
+    const site = `${el._site}-again`;
+    const path = `/${org}/${site}/.da/forms/schemas`;
+    const list = () => new Response(JSON.stringify([
+      { name: 'faqs', ext: 'html', path: `${path}/faqs.html` },
+      { name: 'slides', ext: 'html', path: `${path}/slides.html` },
+    ]), { status: 200 });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let listCalls = 0;
+    window.fetch = fakeFetch({
+      routes: {
+        [`GET ${DA_ADMIN}/list${path}`]: () => {
+          listCalls += 1;
+          return listCalls === 1 ? held.then(list) : list();
+        },
+        [`GET ${DA_ADMIN}/source${path}/faqs.html`]: schemaResponse,
+        [`GET ${DA_ADMIN}/source${path}/slides.html`]: schemaResponse,
+      },
+    });
+
+    const first = el.handleDetail({ detail: { org, site } });
+    await el.handleDetail({ detail: { org, site: `${site}-other` } });
+    await el.handleDetail({ detail: { org, site } });
+    el._currentSchema = 'slides';
+    release();
+    await first;
+
+    expect(el._currentSchema).to.equal('slides');
   });
 
   describe('on a Helix 6 site under the API rate limit', () => {
