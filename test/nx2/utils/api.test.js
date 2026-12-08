@@ -8,6 +8,7 @@ import {
 
 import {
   daFetch,
+  setImsDetails,
   isHlx6,
   signout,
   fromPath,
@@ -132,6 +133,17 @@ describe('api.js', () => {
     it('returns {} and signs in when no access token', async () => {
       setMockIms({ token: null });
       const resp = await daFetch({ url: `${HLX_ADMIN}/ping/a/b` });
+      expect(resp).to.deep.equal({});
+    });
+
+    it('uses the token a DA SDK plugin hands in instead of signing in', async () => {
+      setMockIms({ token: null });
+      setImsDetails('plugin-token');
+      await daFetch({ url: `${AEM_API}/some/path` });
+      setImsDetails();
+      expect(lastCall().headers.Authorization).to.equal('Bearer plugin-token');
+      expect(lastCall().headers['x-content-source-authorization']).to.equal('Bearer plugin-token');
+      const resp = await daFetch({ url: `${AEM_API}/some/path` });
       expect(resp).to.deep.equal({});
     });
 
