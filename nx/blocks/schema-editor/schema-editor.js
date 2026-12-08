@@ -105,6 +105,7 @@ class SchemaEditor extends LitElement {
   }
 
   async handleDetail({ detail }) {
+    this._alert = undefined;
     this._org = detail.org;
     this._site = detail.site;
 
@@ -138,7 +139,8 @@ class SchemaEditor extends LitElement {
 
   setDefault() {
     this._createNew = undefined;
-    this._alert = { type: 'info', message: 'Select a schema to edit.' };
+    // The first schema is selected automatically, so no selection prompt is needed.
+    this._alert = undefined;
     ([this._currentSchema] = Object.keys(this._schemas));
   }
 
@@ -147,7 +149,25 @@ class SchemaEditor extends LitElement {
     return this._site ? `${prefix}/${this._site}` : prefix;
   }
 
+  getRecentSiteSuggestions() {
+    try {
+      const recentSites = JSON.parse(localStorage.getItem('da-sites') || '[]');
+      if (!Array.isArray(recentSites)) return [];
+      return recentSites
+        .filter((site) => typeof site === 'string' && /^[^/]+\/[^/]+$/.test(site))
+        .map((site) => `/${site}`);
+    } catch {
+      return [];
+    }
+  }
+
+  handlePathChange({ detail }) {
+    if (!detail.value) return;
+    this._alert = { type: 'info', message: 'Select Load schemas to load this site’s schemas.' };
+  }
+
   handleSchemaChange({ target }) {
+    this._alert = undefined;
     if (target.value === 'nx-new-schema') {
       this._createNew = true;
       // Remove any existing schema
@@ -300,7 +320,12 @@ class SchemaEditor extends LitElement {
 
   render() {
     return html`
-      <nx-path label="Load schemas" @details=${this.handleDetail}></nx-path>
+      <nx-path
+        label="Load schemas"
+        .suggestions=${this.getRecentSiteSuggestions()}
+        @path-change=${this.handlePathChange}
+        @details=${this.handleDetail}>
+      </nx-path>
       <h1>Schema Editor</h1>
       ${this.renderAlert()}
       ${this._schemas ? this.renderEditor() : nothing}
