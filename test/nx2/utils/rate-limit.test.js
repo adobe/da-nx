@@ -22,6 +22,42 @@ describe('createLimiter', () => {
     expect(starts).to.deep.equal([0, 200, 600, 800]);
   });
 
+  it('waits at least a second after a result whose site rate reaches 70% of the limit', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const rated = (rate) => new Response('', {
+      headers: { 'x-ratelimit-rate': rate, 'x-ratelimit-limit': '10' },
+    });
+    const starts = [];
+    for (const rate of ['7.0', '6.9', '1.0']) {
+      await limit(async () => {
+        starts.push(clock.t);
+        return rated(rate);
+      });
+    }
+    await limit(async () => { starts.push(clock.t); });
+    expect(starts).to.deep.equal([0, 1000, 1200, 1400]);
+  });
+
+  it('keeps its pace on a low rate reading and on results without both rate headers', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const results = [
+      new Response('', { headers: { 'x-ratelimit-rate': '0.1', 'x-ratelimit-limit': '10' } }),
+      new Response('', { headers: { 'x-ratelimit-rate': '9' } }),
+      { ok: true, items: [] },
+      undefined,
+    ];
+    const starts = [];
+    for (const result of results) {
+      await limit(async () => {
+        starts.push(clock.t);
+        return result;
+      }, { cost: 2 });
+    }
+    expect(starts).to.deep.equal([0, 400, 800, 1200]);
+  });
+
   it('caps the requests in flight', async () => {
     const clock = fakeClock();
     const limit = createLimiter({
