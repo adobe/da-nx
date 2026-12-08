@@ -60,6 +60,17 @@ describe('GLaaS loc-images plugin (companion util)', () => {
   });
 
   describe('buildImageRows', () => {
+    it('reads the media bus refs of a Helix 6 page as images of its site', () => {
+      const href = `https://main--${SITE}--${ORG}.aem.page/media_1a2b3c.png#width=10&height=5`;
+      const html = pageWithImages('<img src="./media_1a2b3c.png#width=10&height=5">', [
+        { src: href, translate: 'true' },
+      ]);
+      const [row] = buildImageRows(html, { org: ORG, site: SITE });
+      expect(row.src).to.equal(href);
+      expect(row.thumbnail).to.equal(`${getLivePreviewUrl(ORG, SITE, 'main')}/media_1a2b3c.png`);
+      expect(row.checked).to.equal(true);
+    });
+
     it('builds one row per unique image, reflecting eligibility and existing marks', () => {
       const markedSrc = 'https://content.da.live/org/site/media-abc.png';
       const unmarkedSrc = 'https://content.da.live/org/site/media-def.jpg';

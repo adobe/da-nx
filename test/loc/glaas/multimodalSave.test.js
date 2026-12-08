@@ -566,6 +566,16 @@ describe('GLaaS multimodal save', () => {
     expect(out).not.to.include(LOC_SRC_ATTR);
   });
 
+  it('rewrites a media bus ref of a Helix 6 page to its translated image', () => {
+    const href = 'https://main--site--org.aem.page/media_1a2b3c.png';
+    const html = '<picture><source srcset="./media_1a2b3c.png"><img src="./media_1a2b3c.png"></picture>';
+    const pathToNewUrl = new Map([[href, './media_9f8e7d.png']]);
+    const out = rewriteContentDaLiveImageUrls(html, pathToNewUrl, { org: 'org', site: 'site' });
+    expect(out).to.include('src="./media_9f8e7d.png"');
+    expect(out).to.include('srcset="./media_9f8e7d.png"');
+    expect(out).not.to.include('media_1a2b3c');
+  });
+
   describe('fetchMultimodalImage', () => {
     afterEach(() => {
       sinon.restore();

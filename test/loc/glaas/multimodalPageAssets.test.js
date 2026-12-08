@@ -293,6 +293,14 @@ describe('GLaaS multimodal pageAssets', () => {
     expect(collectMultimodalImageUrls(html, { imageSelections })).to.deep.equal([]);
   });
 
+  it('collects a marked media bus ref of a Helix 6 page as an image of its site', () => {
+    const href = 'https://main--site--org.aem.page/media_1a2b3c.png';
+    const html = '<img src="./media_1a2b3c.png">';
+    const imageSelections = new Set([href]);
+    expect(collectMultimodalImageUrls(html, { imageSelections, org: 'org', site: 'site' }))
+      .to.deep.equal([href]);
+  });
+
   it('excludes svg even when marked', () => {
     const svgSrc = 'https://content.da.live/adobecom/da-dc/drafts/demo/.hero/variant=default,%20width=full,%20content=blur%20bg.svg';
     const html = `<img src="${svgSrc}">`;
