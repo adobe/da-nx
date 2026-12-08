@@ -941,13 +941,14 @@ export async function getStatusAll({
     return;
   }
 
+  const resolved = await resolvePendingCancels({
+    org, site, env, endpoint, projectId, jobUid: jobUid.value, langs, sendMessage,
+  });
   // 'complete'/'cancelled' are terminal - Smartling keeps reporting a file
   // as translated forever once done, so without this guard every
   // subsequent status check would revert 'complete' back to 'translated'
   // (triggering a re-save) or 'cancelled' back to 'translated'.
-  const resolved = await resolvePendingCancels({
-    org, site, env, endpoint, projectId, jobUid: jobUid.value, langs, sendMessage,
-  });
+  // Cancelling and pending-cancel langs are skipped so a cancel isn't overwritten.
   // A partial submission stays failed: progress only covers its accepted files.
   const isActive = (l) => !TERMINAL_STATUSES.includes(l.translation.status)
     && l.translation.status !== 'cancelling'
