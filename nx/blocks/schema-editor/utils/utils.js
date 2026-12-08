@@ -51,16 +51,15 @@ async function storeFor(org, site) {
   return (await isHlx6(org, site).catch(() => false)) ? source : daSource;
 }
 
-// api.aem.live counts 100 requests per site in 10 s; a read of a new URL counts its preflight too.
+// A read counts twice (preflight and GET): 25 reads use half of the API's 100 per 10 s.
 const WINDOW_MS = 10000;
-const SITE_BUDGET = 50;
-const READ_COST = 2;
+const SITE_READS = 25;
 const limiters = {};
 
 function readerFor(store, sitePrefix, onWait) {
   if (store !== source) return (task) => task();
-  limiters[sitePrefix] ??= createLimiter({ budget: SITE_BUDGET, windowMs: WINDOW_MS });
-  return (task) => withPauses(limiters[sitePrefix], task, { cost: READ_COST, onWait });
+  limiters[sitePrefix] ??= createLimiter({ budget: SITE_READS, windowMs: WINDOW_MS });
+  return (task) => withPauses(task, { limit: limiters[sitePrefix], onWait });
 }
 
 const toSchemaHtml = (jsonStr) => `<body><header></header><main><div><pre><code>${jsonStr}</code></pre></div></main><footer></footer></body>`;
@@ -72,8 +71,8 @@ const toSchemaHtml = (jsonStr) => `<body><header></header><main><div><pre><code>
 // The status is an explicit contract, so the editor never has to inspect a
 // schema's own fields (which could collide with a legitimate `invalid`/`error`
 // property) to tell a real schema from a malformed one.
-async function loadSchema(read) {
-  const { ok, data: html, error } = await asText(read()).catch(() => ({}));
+async function loadSchema(request) {
+  const { ok, data: html, error } = await asText(request).catch(() => ({}));
   if (!ok || error) return { status: 'load-failed' };
 
   const parser = new DOMParser();
@@ -116,7 +115,7 @@ export async function loadSchemas(org, site, { onWait } = {}) {
   }
 
   const results = await Promise.all(list.items.map(async ({ name, path }) => (
-    [name, await loadSchema(() => read(() => store.get(path)))]
+    [name, await loadSchema(read(() => store.get(path)))]
   )));
   return Object.fromEntries(results);
 }

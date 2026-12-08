@@ -45,6 +45,7 @@ class SchemaEditor extends LitElement {
     _alert: { state: true },
     _schemaErrors: { state: true },
     _schemas: { state: true },
+    _unread: { state: true },
     _currentSchema: { state: true },
     _createNew: { state: true },
   };
@@ -108,6 +109,7 @@ class SchemaEditor extends LitElement {
     this._editor?.destroy();
     this._editor = undefined;
     this._schemas = undefined;
+    this._unread = undefined;
     this._createNew = undefined;
     this._currentSchema = undefined;
     this._schemaErrors = undefined;
@@ -116,6 +118,8 @@ class SchemaEditor extends LitElement {
 
   async handleDetail({ detail }) {
     const { org, site } = detail;
+    const load = {};
+    this._load = load;
     this._org = org;
     this._site = site;
     this.clearSchemas();
@@ -125,7 +129,7 @@ class SchemaEditor extends LitElement {
       return;
     }
 
-    const isCurrent = () => this._org === org && this._site === site;
+    const isCurrent = () => this._load === load;
     const onWait = (seconds) => {
       if (isCurrent()) this._alert = { type: 'info', message: `The site is busy. Loading the schemas again in ${seconds} s.` };
     };
@@ -138,30 +142,24 @@ class SchemaEditor extends LitElement {
       return;
     }
 
-    this._schemas = schemas;
-    if (!this.readableSchemas.length) {
-      this._createNew = true;
-      this._alert = this.unreadSchemas.length
-        ? undefined
-        : { type: 'warning', message: 'No schemas found. Please create one.' };
-      return;
-    }
-
+    const entries = Object.entries(schemas);
+    const isUnread = ([, entry]) => entry.status === 'load-failed';
+    this._schemas = Object.fromEntries(entries.filter((entry) => !isUnread(entry)));
+    this._unread = entries.filter(isUnread).map(([id]) => id);
     this.setDefault();
   }
 
-  get readableSchemas() {
-    return Object.keys(this._schemas ?? {}).filter((id) => this._schemas[id].status !== 'load-failed');
-  }
-
-  get unreadSchemas() {
-    return Object.keys(this._schemas ?? {}).filter((id) => this._schemas[id].status === 'load-failed');
-  }
-
   setDefault() {
-    this._createNew = undefined;
-    this._alert = { type: 'info', message: 'Select a schema to edit.' };
-    ([this._currentSchema] = this.readableSchemas);
+    ([this._currentSchema] = Object.keys(this._schemas));
+    if (this._currentSchema) {
+      this._createNew = undefined;
+      this._alert = { type: 'info', message: 'Select a schema to edit.' };
+      return;
+    }
+    this._createNew = true;
+    this._alert = this._unread.length
+      ? undefined
+      : { type: 'warning', message: 'No schemas found. Please create one.' };
   }
 
   getPrefix() {
@@ -197,6 +195,10 @@ class SchemaEditor extends LitElement {
     const id = isUpdate && this._currentSchema ? this._currentSchema : this.newInput?.value;
     if (this._createNew && !id) {
       this._alert = { type: 'warning', message: 'Please enter a schema name before saving.' };
+      return;
+    }
+    if (this._createNew && this._unread.includes(id)) {
+      this.newInput.error = 'A schema with this name exists but could not be read. Reload the page to try again.';
       return;
     }
     const content = this._editor.state.doc.toString();
@@ -257,7 +259,7 @@ class SchemaEditor extends LitElement {
     // Make a synthetic list with a "new schema" entry (same tagged shape).
     const schemas = { ...this._schemas, 'nx-new-schema': { status: 'loaded', schema: { title: 'New schema' } } };
     const select = document.createElement('sl-select');
-    const options = [...this.readableSchemas, 'nx-new-schema'].map((key) => {
+    const options = Object.keys(schemas).map((key) => {
       const option = document.createElement('option');
       option.value = key;
       // A malformed schema has no parsed title, so fall back to its name.
@@ -296,10 +298,9 @@ class SchemaEditor extends LitElement {
   }
 
   get unreadAlert() {
-    const ids = this.unreadSchemas;
-    if (!ids.length) return undefined;
-    const what = ids.length === 1 ? 'the schema' : 'the schemas';
-    return { type: 'warning', message: `Could not read ${what} ${ids.join(', ')}. Reload the page to try again.` };
+    if (!this._unread?.length) return undefined;
+    const what = this._unread.length === 1 ? 'the schema' : 'the schemas';
+    return { type: 'warning', message: `Could not read ${what} ${this._unread.join(', ')}. Reload the page to try again.` };
   }
 
   renderAlert(alert) {
