@@ -227,6 +227,25 @@ describe('nx-marketplace', () => {
     expect(el.shadowRoot.querySelector('.item nx-menu') === null).to.equal(true);
   });
 
+  it('links GitHub docs to the details page in the same tab', async () => {
+    restoreFetch = installFetch(() => jsonResponse({
+      data: [{ Title: 'Trello', Description: 'd', 'Doc Url': 'https://github.com/o/r' }],
+    }));
+    div = document.createElement('div');
+    document.body.append(div);
+    init(div);
+
+    const el = div.firstElementChild;
+    await waitForLoad(el);
+
+    const link = el.shadowRoot.querySelector('.item-actions a');
+    const listPath = window.location.pathname.replace(/\/$/, '');
+    expect(link.getAttribute('href')).to.equal(`${listPath}/details#https://github.com/o/r`);
+    expect(link.hasAttribute('target')).to.equal(false);
+    expect(link.hasAttribute('rel')).to.equal(false);
+    expect(link.getAttribute('aria-label')).to.equal('View details: Trello');
+  });
+
   it('shows empty message', async () => {
     restoreFetch = installFetch(() => jsonResponse({ data: [] }));
     div = document.createElement('div');
