@@ -320,3 +320,25 @@ describe('Translate view handleGetStatus', () => {
     expect(started).to.equal(2);
   });
 });
+
+describe('NxLocTranslate - Get status visibility', () => {
+  const elWith = (translations) => {
+    const el = document.createElement('nx-loc-translate');
+    el._translateLangs = translations.map((translation, i) => ({ code: `l${i}`, translation }));
+    return el;
+  };
+
+  it('offers Get status while a lang is still translating', () => {
+    expect(elWith([{ status: '40% translated' }]).canGetStatus).to.equal(true);
+  });
+
+  it('offers Get status when every remaining lang has a pending cancel', () => {
+    const el = elWith([{ status: 'cancelling', cancelPending: true }, { status: 'complete' }]);
+    expect(el.incompleteLangs).to.equal(0);
+    expect(el.canGetStatus).to.equal(true);
+  });
+
+  it('hides Get status when nothing is left to check', () => {
+    expect(elWith([{ status: 'complete' }, { status: 'cancelled' }]).canGetStatus).to.equal(false);
+  });
+});

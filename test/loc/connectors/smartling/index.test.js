@@ -776,6 +776,26 @@ describe('smartling connector - legacy origin rewriting', () => {
       expect(jobCalls).to.equal(1);
     });
 
+    it('resumes tracking a lang stuck in cancelling when its cancel process FAILED', async () => {
+      mockFetch({ 'process-1': 'FAILED' });
+      const langs = [{
+        code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true, cancelProcessUid: 'process-1' },
+      }];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
+    it('resumes tracking a lang stuck in cancelling when its locale is still in the job', async () => {
+      mockFetch({});
+      const langs = [{ code: 'fr-FR', name: 'French', translation: { status: 'cancelling', cancelPending: true } }];
+      await run(langs);
+
+      expect(langs[0].translation.cancelPending).to.equal(undefined);
+      expect(langs[0].translation.status).to.equal('translated');
+    });
+
     it('keeps the lang pending when the job lookup fails', async () => {
       mockFetch({}, null);
       const langs = [{ code: 'fr-FR', translation: { status: 'translated', cancelPending: true } }];

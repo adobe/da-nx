@@ -865,9 +865,11 @@ async function resolvePendingCancels({
     lang.translation.translated = 0;
     lang.translation.status = 'cancelled';
   };
+  // The view's transient 'cancelling' would exclude the lang from tracking forever.
   const clearPending = (lang) => {
     delete lang.translation.cancelPending;
     delete lang.translation.cancelProcessUid;
+    if (lang.translation.status === 'cancelling') lang.translation.status = 'created';
   };
 
   const pending = langs.filter((l) => l.translation.cancelPending);
