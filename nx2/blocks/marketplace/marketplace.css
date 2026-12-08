@@ -157,19 +157,8 @@
 }
 
 .item-action {
-  display: inline-flex;
-  box-sizing: border-box;
-  padding: 5px 10px;
-  border: 2px solid var(--s2-gray-300);
-  background: transparent;
-  color: var(--s2-gray-800);
   text-decoration: none;
   white-space: nowrap;
-
-  &:hover:not(:disabled) {
-    background: var(--s2-gray-200);
-    color: var(--s2-gray-900);
-  }
 }
 
 .items.grid {
