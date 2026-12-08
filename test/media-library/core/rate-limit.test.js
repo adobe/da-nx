@@ -283,6 +283,23 @@ describe('createPacedFetch', () => {
     expect(count).to.equal(3);
   });
 
+  it('gives up at once when the site stays paused past the wait the caller allows', async () => {
+    const { calls, delay, now } = recordingDelay();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      return response(count === 1 ? 429 : 200);
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, delay, now });
+
+    await pacedFetch('/a', {}, { retry: false, maxWaitMs: 0 });
+    const error = await pacedFetch('/b', {}, { maxWaitMs: 5000 }).catch((e) => e);
+
+    expect(error instanceof TypeError).to.equal(true);
+    expect(count).to.equal(1);
+    expect(calls).to.deep.equal([]);
+  });
+
   it('rethrows a network error once the retries are used up', async () => {
     const { delay, now } = recordingDelay();
     const fetchFn = async () => { throw new TypeError('Failed to fetch'); };

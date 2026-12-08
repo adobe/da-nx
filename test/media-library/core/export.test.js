@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { copyMediaToClipboard } from '../../../nx/blocks/media-library/core/export.js';
 import { DA_ADMIN, DA_CONTENT, HLX_ADMIN } from '../../../nx/utils/utils.js';
 import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
+import { getMessage } from '../../../nx/blocks/media-library/core/messages.js';
 
 describe('media authoring URLs', () => {
   const namedUrl = 'https://main--site--org.aem.page/media/logo.svg';
@@ -111,6 +112,26 @@ describe('media authoring URLs', () => {
     }
     expect(writeStub.called).to.equal(false);
     expect(writeTextStub.called).to.equal(false);
+  });
+
+  it('says the site is busy when the Helix 6 source check is rate limited', async () => {
+    sinon.stub(console, 'error');
+    const hlx6Url = 'https://main--hlx6busy--org.aem.page/media/logo.svg';
+    const busUrl = `${AEM_API_ORIGIN}/org/sites/hlx6busy/source/media/logo.svg`;
+    fetchStub.withArgs(`${HLX_ADMIN}/ping/org/hlx6busy`).callsFake(async () => new Response('', {
+      headers: { 'x-api-upgrade-available': 'true' },
+    }));
+    fetchStub.withArgs(busUrl).callsFake(async () => new Response(null, {
+      status: 429, headers: { 'retry-after': '60' },
+    }));
+
+    const started = Date.now();
+    const result = await copyMediaToClipboard({ url: hlx6Url }, 'org', 'hlx6busy');
+
+    expect(Date.now() - started < 1500).to.equal(true);
+    expect(result.heading).to.equal('Error');
+    expect(result.message).to.equal(getMessage('SITE_BUSY'));
+    expect(writeStub.called).to.equal(false);
   });
 
   it('reports network failures while verifying the source', async () => {
