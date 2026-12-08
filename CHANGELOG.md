@@ -1,3 +1,17 @@
+# [1.73.0](https://github.com/adobe/da-nx/compare/v1.72.1...v1.73.0) (2026-12-08)
+
+
+### Features
+
+* **loc:** add per-job Smartling project, auto-authorize, and workflow selection ([#766](https://github.com/adobe/da-nx/issues/766)) ([85248b7](https://github.com/adobe/da-nx/commit/85248b79b765a72844da80de77044fb4b7dd04a1)), closes [adobe/da-nx#765](https://github.com/adobe/da-nx/issues/765) [adobe/da-nx#764](https://github.com/adobe/da-nx/issues/764) [adobe/da-nx#763](https://github.com/adobe/da-nx/issues/763)
+
+## [1.72.1](https://github.com/adobe/da-nx/compare/v1.72.0...v1.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **media-library:** correct references, preview access, and source names ([#1104](https://github.com/adobe/da-nx/issues/1104)) ([d586a6c](https://github.com/adobe/da-nx/commit/d586a6ce78981f8f32005d9349a1d56cabc2e4b2))
+
 # [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
 
 

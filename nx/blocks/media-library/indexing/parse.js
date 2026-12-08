@@ -6,6 +6,8 @@ import {
 } from '../core/constants.js';
 import { normalizeExternalVideoUrl } from '../core/media.js';
 import { getDedupeKey, canonicalizeMediaUrl } from '../core/urls.js';
+import { ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from '../core/files.js';
 import {
   normalizePath,
   isHiddenPath,
@@ -51,10 +53,11 @@ export function normalizeOriginalPath(originalFilename) {
   try {
     const url = new URL(str);
     const parts = url.pathname.split('/').filter(Boolean);
-    if (parts.length > 2) {
+    if (/^(?:stage-)?(?:content|admin)\.da\.(?:live|page)$/.test(url.hostname)
+        && parts.length > 2) {
       return `/${parts.slice(2).join('/')}`;
     }
-    return url.pathname;
+    return str;
   } catch {
     return str;
   }
@@ -220,6 +223,10 @@ export function createMedialogEntry(media, options = {}) {
   const dedupeKey = getDedupeKey(url);
   const hash = media.mediaHash || dedupeKey;
   const canonical = computeCanonicalMetadata(media, existingMeta);
+  const originalPath = mergeOriginalPaths(
+    existingMeta?.originalPath,
+    normalizeOriginalPath(media.originalPath || media.originalFilename),
+  );
 
   let finalModifiedTimestamp = canonicalModifiedTimestamp ?? canonical.modifiedTimestamp;
   if (finalModifiedTimestamp === '') {
@@ -229,13 +236,13 @@ export function createMedialogEntry(media, options = {}) {
   return {
     hash,
     url,
-    originalPath: normalizeOriginalPath(media.originalPath || media.originalFilename),
+    originalPath,
     timestamp: media.timestamp || 0,
     user: media.user || '',
     operation: media.operation || '',
     type: detectMediaType(media),
     doc,
-    displayName: canonical.displayName,
+    displayName: getOriginalDisplayName({ originalPath, displayName: canonical.displayName }),
     modifiedTimestamp: finalModifiedTimestamp,
   };
 }
@@ -294,6 +301,7 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
     videos: new Map(), // Videos from markdown links
     images: new Map(), // Regular images from markdown
     externalMedia: new Map(),
+    successfulPages: new Set(),
   };
 
   const pagesByPath = new Map();
@@ -324,7 +332,11 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
   const failureReasons = new Map(); // reason -> count
   const failedPathsByReason = new Map(); // reason -> path[]
 
-  const processResultIntoUsageMap = ({ normalizedPath, md, isHtml = false }) => {
+  const processResultIntoUsageMap = ({
+    normalizedPath, md, isHtml = false, wasSuccessful,
+  }) => {
+    if (!wasSuccessful) return;
+    usageMap.successfulPages.add(normalizedPath);
     if (!md) return;
     const fragments = extractFragmentReferences(md, isHtml);
     const pdfs = extractLinks(md, /\.pdf$/, isHtml);
@@ -372,14 +384,9 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
         const html = result?.html || null;
         const wasSuccessful = result?.status === 200;
 
-        if (md !== null) {
+        if (wasSuccessful) {
           counters.success += 1;
-        } else if (html) {
-          counters.success += 1;
-          counters.htmlFallback += 1;
-        } else if (wasSuccessful) {
-          // HTTP 200 but no markdown/html (empty page or unexpected format)
-          counters.success += 1;
+          if (html) counters.htmlFallback += 1;
         } else {
           counters.fail += 1;
           const reason = result?.reason || `HTTP ${result?.status || 'unknown'}`;
@@ -389,7 +396,9 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
           failedPathsByReason.get(reason).push(normalizedPath);
         }
         counters.parsed += 1;
-        return { normalizedPath, md: md || html || '', isHtml: !!html };
+        return {
+          normalizedPath, md: md || html || '', isHtml: !!html, wasSuccessful,
+        };
       },
       IndexConfig.MAX_CONCURRENT_PAGE_FETCHES,
     );
@@ -419,15 +428,15 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
       retryConcurrency,
     );
     retryResults.forEach(processResultIntoUsageMap);
-    retryResults.forEach(({ md, wasSuccessful }) => {
-      if (md || wasSuccessful) {
+    retryResults.forEach(({ wasSuccessful }) => {
+      if (wasSuccessful) {
         counters.success += 1;
         counters.fail -= 1;
       }
     });
     /* Remove recovered paths from failedPathsByReason and failureReasons */
     const recovered = new Set(
-      retryResults.filter((r) => r.md || r.wasSuccessful).map((r) => r.normalizedPath),
+      retryResults.filter((r) => r.wasSuccessful).map((r) => r.normalizedPath),
     );
     if (recovered.size > 0) {
       failedPathsByReason.forEach((paths, reason) => {
@@ -441,6 +450,11 @@ export async function buildUsageMap(pageEntries, org, repo, ref, onProgress, onB
         }
       });
     }
+  }
+
+  if (counters.fail > 0) {
+    logMediaLibraryError(ErrorCodes.MARKDOWN_FETCH_PARTIAL, { org, repo, pages: counters.fail });
+    onProgress?.({ message: `Unable to verify ${counters.fail} pages; retaining their indexed references.` });
   }
 
   const durationMs = Date.now() - usageMapStartTime;
@@ -501,6 +515,10 @@ export function toExternalMediaEntry(
     displayName,
     modifiedTimestamp,
   };
+}
+
+export function getLinkedContentPath({ hash, url }) {
+  return typeof hash === 'string' && hash.startsWith('/') ? hash : new URL(url).pathname;
 }
 
 export function toLinkedContentEntry(
