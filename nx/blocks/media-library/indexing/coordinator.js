@@ -54,6 +54,20 @@ function emit(event) {
   }
 }
 
+// On a busy site one tick can wait minutes; later ticks would queue up behind it.
+function skipWhileRunning(tick) {
+  let running = false;
+  return async () => {
+    if (running) return;
+    running = true;
+    try {
+      await tick();
+    } finally {
+      running = false;
+    }
+  };
+}
+
 /**
  * Start checking for published index changes (runs every 60s)
  */
@@ -65,7 +79,7 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
     console.log(`[perf] Starting checkIndex polling (60s interval) for ${sitePath}`);
   }
 
-  inwardPollingInterval = setInterval(async () => {
+  inwardPollingInterval = setInterval(skipWhileRunning(async () => {
     try {
       const key = `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
       const hadPreviousTimestamp = !!localStorage.getItem(key);
@@ -101,6 +115,7 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
       const isPersistent = persistentCodes.includes(error?.code);
 
       logMediaLibraryError(ErrorCodes.POLLING_FAILED, { error: error?.message });
+      if (error?.code === ErrorCodes.RATE_LIMITED) return;
       emit(createBuildErrorEvent(
         IndexingErrorCode.BUILD_FAILED,
         error?.message || 'Polling failed',
@@ -108,7 +123,7 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
         isPersistent,
       ));
     }
-  }, IndexConfig.INDEX_POLLING_INTERVAL_MS);
+  }), IndexConfig.INDEX_POLLING_INTERVAL_MS);
 }
 
 /**
@@ -207,7 +222,7 @@ function stopLockCheckPolling() {
 function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
   stopLockCheckPolling();
 
-  lockCheckInterval = setInterval(async () => {
+  lockCheckInterval = setInterval(skipWhileRunning(async () => {
     try {
       const lock = await checkIndexLock(sitePath);
 
@@ -239,7 +254,7 @@ function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
     } catch {
       // Intentionally swallow errors during lock polling
     }
-  }, IndexConfig.LOCK_CHECK_INTERVAL_MS);
+  }), IndexConfig.LOCK_CHECK_INTERVAL_MS);
 }
 
 /**

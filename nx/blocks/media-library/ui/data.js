@@ -156,6 +156,7 @@ export async function hasMediaSheetChanged(sitePath, org, repo) {
 
     return { hasChanged, fileTimestamp: status.indexLastModified };
   } catch (error) {
+    if (error?.code === ErrorCodes.RATE_LIMITED) throw error;
     // eslint-disable-next-line no-console
     console.error(`[MediaIndexer] Error checking ${IndexFiles.MEDIA_INDEX} modification:`, error);
     return { hasChanged: true, fileTimestamp: null };
