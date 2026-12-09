@@ -1,3 +1,59 @@
+## [1.75.1](https://github.com/adobe/da-nx/compare/v1.75.0...v1.75.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** delete a helix 6 site root without a double slash ([#1117](https://github.com/adobe/da-nx/issues/1117)) ([72582ad](https://github.com/adobe/da-nx/commit/72582ad9ab0879246ba2d3ce6bf370568bc0c570))
+
+# [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+
+### Features
+
+* **sdk:** compare explicit DA source paths ([e1415c0](https://github.com/adobe/da-nx/commit/e1415c0683776632be438e50bdef1d6010ab6916))
+
+# [1.74.0](https://github.com/adobe/da-nx/compare/v1.73.3...v1.74.0) (2026-12-09)
+
+
+### Features
+
+* support aem.assets.disableLocalUpload for AEM Assets only sites ([#1105](https://github.com/adobe/da-nx/issues/1105)) ([689c8ba](https://github.com/adobe/da-nx/commit/689c8ba17a04b254c33b9f909801297ba44cc29e)), closes [adobe/da-live#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.73.3](https://github.com/adobe/da-nx/compare/v1.73.2...v1.73.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* pace helix 6 source requests per site and report failed lists in the nx2 tree crawl ([#1106](https://github.com/adobe/da-nx/issues/1106)) ([00d7c84](https://github.com/adobe/da-nx/commit/00d7c84e76755c658d31c674ac2fe2fcfd746418))
+
+## [1.73.2](https://github.com/adobe/da-nx/compare/v1.73.1...v1.73.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **shell:** handle setHash from fullscreen apps ([aaa1bb5](https://github.com/adobe/da-nx/commit/aaa1bb5aca550b39e4728b6482e80bf587d78317))
+
+## [1.73.1](https://github.com/adobe/da-nx/compare/v1.73.0...v1.73.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **loc:** use Smartling file status instead of job percentComplete ([#809](https://github.com/adobe/da-nx/issues/809)) ([d659f59](https://github.com/adobe/da-nx/commit/d659f59142801ec9b222c8f8ce82c3823fe40cf2))
+
+# [1.73.0](https://github.com/adobe/da-nx/compare/v1.72.1...v1.73.0) (2026-12-08)
+
+
+### Features
+
+* **loc:** add per-job Smartling project, auto-authorize, and workflow selection ([#766](https://github.com/adobe/da-nx/issues/766)) ([85248b7](https://github.com/adobe/da-nx/commit/85248b79b765a72844da80de77044fb4b7dd04a1)), closes [adobe/da-nx#765](https://github.com/adobe/da-nx/issues/765) [adobe/da-nx#764](https://github.com/adobe/da-nx/issues/764) [adobe/da-nx#763](https://github.com/adobe/da-nx/issues/763)
+
+## [1.72.1](https://github.com/adobe/da-nx/compare/v1.72.0...v1.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **media-library:** correct references, preview access, and source names ([#1104](https://github.com/adobe/da-nx/issues/1104)) ([d586a6c](https://github.com/adobe/da-nx/commit/d586a6ce78981f8f32005d9349a1d56cabc2e4b2))
+
 # [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
 
 

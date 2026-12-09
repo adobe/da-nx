@@ -133,6 +133,18 @@ describe('quick-edit image replacement', () => {
     expect(ctx.pendingImageReplacements.size).to.equal(0);
   });
 
+  it('ignores file drops when local upload is disabled', () => {
+    ctx.disableLocalUpload = true;
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['image'], 'new.png', { type: 'image/png' }));
+    const e = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer });
+    second.dispatchEvent(e);
+
+    expect(e.defaultPrevented).to.equal(false);
+    expect(posted).to.have.length(0);
+    expect(second.closest('picture').classList.contains('image-uploading')).to.equal(false);
+  });
+
   it('ignores non-file drags and refuses multiple files', () => {
     const html = new DataTransfer();
     html.setData('text/html', '<p>x</p>');

@@ -486,3 +486,76 @@ describe('crawl', () => {
     expect(files.length).to.equal(2);
   });
 });
+
+describe('crawl with a limit', () => {
+  beforeEach(() => {
+    resetMockIms();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
+  });
+
+  afterEach(() => {
+    restoreFetch();
+    localStorage.removeItem(STORAGE_KEY);
+  });
+
+  it('sends each list through the limit as two counted requests', async () => {
+    installFetch((url) => {
+      if (url.includes('/subfolder/')) return hlx6Resp([]);
+      return hlx6Resp(hlx6MixedItems);
+    });
+    const limited = [];
+    const limit = async (task, opts) => {
+      limited.push({ signal: opts.signal instanceof AbortSignal, cost: opts.cost });
+      return task();
+    };
+
+    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit });
+    const files = await results;
+
+    expect(files.length).to.equal(1);
+    expect(limited).to.deep.equal([{ signal: true, cost: 2 }, { signal: true, cost: 2 }]);
+  });
+
+  it('reports the folders it could not list and crawls the others', async () => {
+    installFetch((url) => {
+      if (url.includes('/subfolder/')) return errorResp(429);
+      return hlx6Resp(hlx6MixedItems);
+    });
+
+    const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
+    const files = await results;
+
+    expect(files.length).to.equal(1);
+    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content/subfolder`, status: 429 }]);
+  });
+
+  it('reports a folder whose list throws', async () => {
+    installFetch(() => { throw new TypeError('Failed to fetch'); });
+
+    const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
+    const files = await results;
+
+    expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content`, status: 0 }]);
+  });
+
+  it('aborts lists that wait in the limit when the crawl is cancelled', async () => {
+    installFetch(() => hlx6Resp(hlx6MixedItems));
+    let signal;
+    const limit = (task, opts) => new Promise((resolve, reject) => {
+      signal = opts.signal;
+      opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
+    });
+
+    const { results, cancelCrawl, getListErrors } = crawl({
+      path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit,
+    });
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    cancelCrawl();
+    const files = await results;
+
+    expect(signal.aborted).to.equal(true);
+    expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([]);
+  });
+});

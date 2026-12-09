@@ -11,6 +11,7 @@ import { clearProcessDataCache } from '../ui/filters.js';
 import { getDedupeKey } from './urls.js';
 import { getCanonicalMediaTimestamp } from './utils.js';
 import { IndexingEventType, IndexingErrorCode } from '../indexing/events.js';
+import { mergeOriginalPaths, getOriginalDisplayName } from './files.js';
 
 // Progressive display configuration
 const PROGRESSIVE_DISPLAY_CAP = 3000;
@@ -57,7 +58,19 @@ function handleProgressiveData(mediaData) {
         progressiveMap.set(key, item);
       }
     } else if (itemTs >= existingTs) {
-      progressiveMap.set(key, item);
+      const merged = {
+        ...item,
+        originalPath: mergeOriginalPaths(existing.originalPath, item.originalPath),
+      };
+      merged.displayName = getOriginalDisplayName(merged);
+      progressiveMap.set(key, merged);
+    } else {
+      const merged = {
+        ...existing,
+        originalPath: mergeOriginalPaths(existing.originalPath, item.originalPath),
+      };
+      merged.displayName = getOriginalDisplayName(merged);
+      progressiveMap.set(key, merged);
     }
   }
 
