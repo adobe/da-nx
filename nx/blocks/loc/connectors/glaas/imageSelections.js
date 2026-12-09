@@ -28,12 +28,6 @@ export function toHref(src, { org, site } = {}) {
   }
 }
 
-// Helix 6 names every image media_<hash>, which authors can't rename, and GLaaS takes only
-// letters, digits and hyphens. So GLaaS gets these images as media-<hash>.
-export function toGlaasImageName(path) {
-  return path.replace(/(^|\/)media_([0-9a-f]+\.[a-z0-9]+)$/i, '$1media-$2');
-}
-
 function parseHtml(htmlOrDoc) {
   return typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
