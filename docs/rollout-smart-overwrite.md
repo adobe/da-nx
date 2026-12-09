@@ -133,9 +133,8 @@ result and saves a version.
 | changed | changed differently | keep destination: **skipped**, or **needs review** (below) |
 
 When both sides changed the same region, the destination wins. What the report says depends on whether the result
-may be wrong. The rollout uses da-merge's default `conflictPolicy: 'keep-local'` (notation: baseline → upstream /
-destination; rules defined in da-merge's
-[README](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#conflict-policy)):
+may be wrong (notation: baseline → upstream / destination; rules defined in da-merge's
+[README](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#conflicts)):
 
 | # | Case (example) | Result | Report |
 |---|---|---|---|
@@ -162,10 +161,10 @@ destination; rules defined in da-merge's
   therefore turns a row 3 case into row 4, so the author sees more, not less. There is no move detection: in row 4
   the moved copy is a new block, applied like any insert.
 - Row 3 is counted in `report.removedUpstream`; rows 4, 5 and 7b are not.
-- Rows 4–8 are listed under "needs review". Rows 7c and 8 (`report.unmarkable`) leave no markers, so the author
-  compares the page with upstream by hand; marking them needs stored markup for section breaks, which is not built
-  yet. Their records are not moved: the upstream change is not absorbed and the page is listed under "needs review"
-  on every rollout until an author changes it there.
+- Rows 4–8 are listed under "needs review". Rows 7c and 8 leave no markers, so the author compares the page with
+  upstream by hand; marking them needs stored markup for section breaks, which is not built yet. As before the sync
+  state, they are listed once: their records move to upstream's blocks, paired with the page's as in rows 1–3, so
+  the next rollout with unchanged upstream reports nothing.
 - Marked blocks use the `da-diff-*` markup, grouped per conflict: one `<da-diff-deleted data-mdast="ignore">` around
   consecutive Upstream blocks (merge writes the same attribute, which the editor also saves, so a preview of a page
   nobody has opened yet leaves the Upstream blocks out); for Local, exactly like merge, the `da-diff-added`
@@ -249,9 +248,9 @@ Guarantees (covered by seeded randomized tests in da-merge's `test/smart-merge.t
   every move back.
 
 Skipped counts are shown per locale (Loc app) and per destination (plugin) as "N skipped (localized)"
-(`url.skipped`). A skipped change is not offered again: the next sync state already holds it. Rows 7c and 8, and
-upstream changes that touch an open card the rollout can't refresh, are listed under "needs review" instead, on
-every rollout until an author acts.
+(`url.skipped`). A skipped change is not offered again: the next sync state already holds it. Rows 7c and 8 are
+listed under "needs review" instead, once: the next sync state holds them too. Upstream changes that touch an open
+card the rollout can't refresh are listed under "needs review" while the card is open.
 
 Known limitation: a section break dropped as empty (rule 5) stays in the baseline. Upstream content added to that
 section later is row 7a: it is marked for review at the end of the section before it. Leaving the break out of the sync state

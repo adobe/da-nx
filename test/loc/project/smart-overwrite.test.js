@@ -664,14 +664,35 @@ describe('smartOverwriteCopy', () => {
     expect(ungroup(saved)).to.include('<p>A</p><p>B</p><p da-diff-added="">B local</p><p>C</p>');
   });
 
-  it('keeps the page and asks for review when both inserted at one spot with a section break', async () => {
+  it('keeps the page and asks for review once when both inserted at one spot with a section break', async () => {
     const base = await hashesOf('<p>A</p><p>B</p>');
     destHtml = toPage('<p>A</p><p>N</p><p>B</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
-    const url = await rollout(smartOverwriteCopy, '<p>A</p><p>Y</p></div><div><p>Z</p><p>B</p>');
+    const source = '<p>A</p><p>Y</p></div><div><p>Z</p><p>B</p>';
+    const url = await rollout(smartOverwriteCopy, source);
     expect(url.status).to.equal('success');
     expect(url.skipped).to.equal(0);
     expect(url.outcome).to.equal('review');
     expect(mainOf(flat(saved))).to.equal('<div><p>A</p><p>N</p><p>B</p></div>');
+    destHtml = saved;
+    saved = undefined;
+    const again = await rollout(smartOverwriteCopy, source);
+    expect(again.outcome).to.equal('unchanged');
+    expect(saved).to.be.undefined;
+  });
+
+  it('keeps the page and asks for review once when upstream adds a section break the page did not', async () => {
+    const base = await hashesOf('<p>A</p><p>B</p><p>C</p>');
+    destHtml = toPage('<p>A</p><p>B local</p><p>C</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
+    const source = '<p>A</p></div><div><p>B2</p><p>C</p>';
+    const url = await rollout(smartOverwriteCopy, source);
+    expect(url.skipped).to.equal(0);
+    expect(url.outcome).to.equal('review');
+    expect(mainOf(flat(saved))).to.equal('<div><p>A</p><p>B local</p><p>C</p></div>');
+    destHtml = saved;
+    saved = undefined;
+    const again = await rollout(smartOverwriteCopy, source);
+    expect(again.outcome).to.equal('unchanged');
+    expect(saved).to.be.undefined;
   });
 
   it('offers an upstream addition to a section the page removed for review until the review is committed', async () => {
