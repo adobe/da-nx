@@ -39,7 +39,7 @@ flowchart TD
   diff3 --> who{"Per block: who differs from the base?<br/>(base = global when apac last agreed with it)"}
   who -- "only global (new global edit)" --> apply["Apply global change"]
   who -- "only apac (localized, old or new)" --> keep["Keep apac"]
-  who -- "both, differently" --> skip["Mark for review<br/>(or keep apac: kept local<br/>or needs manual review)"]
+  who -- "both, differently" --> skip["Keep apac<br/>skipped, or marked for review"]
   copy --> save["Save page + record new sync state"]
   merge --> save
   take --> save
@@ -123,36 +123,42 @@ result and saves a version.
 | unchanged | changed | keep destination |
 | changed identically | changed identically | keep destination |
 | inserted at a spot | inserted at the same spot | keep both (destination first, no duplicates) |
-| changed | changed differently | **needs review** (marked), or keep destination: **kept local** or **needs manual review** (below) |
+| changed | changed differently | keep destination: **skipped**, or **needs review** (below) |
 
-When both sides changed the same region, the rollout marks what the author hasn't seen yet. A conflict is **kept
-against upstream** when every record upstream changed there holds an earlier decision against upstream (memo ≠ base)
-and the page still has that content. The Loc app uses da-merge's default `keptPolicy: 'skip'`: the page is kept, the
-records stay as they are, and the region is reported as **kept local** on every rollout until someone acts. Conflicts
-the engine can't mark also keep the destination's version and are reported as **needs manual review** (notation: baseline → upstream / destination; rules defined in da-merge's
-[README](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#smart-overwrite-conflicts)):
+When both sides changed the same region, the destination wins. What the report says depends on whether the result
+may be wrong. The rollout uses da-merge's default `conflictPolicy: 'keep-local'` (notation: baseline → upstream /
+destination; rules defined in da-merge's
+[README](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#conflict-policy)):
 
 | # | Case (example) | Result | Report |
 |---|---|---|---|
-| 1 | Both edited the same block (`A B C` → `A G C` / `A L C`) | `G` (Upstream) before `L` (Local), kind `changed` | needs review |
-| 2 | The page deleted a block upstream edited (`A B C` → `A B2 C` / `A C`) | `B2` marked Upstream, kind `added`; when the deletion was decided (rejected in a review), `A C` | needs review; kept local when decided |
-| 3 | Upstream deleted a block the page edited (`A B C` → `A C` / `A L C`) | `A L C`, `L` marked Local, kind `removed` | needs review |
-| 4 | Upstream moved and edited a block the page edited (`A X B C` → `A B C X2` / `A Xl B C`) | `A Xl B C X2`: row 3 for `Xl`, and the insert `X2` is applied | needs review |
-| 5 | Upstream removed one of two identical copies, the page edited one (`A B B C` → `A B C` / `A B Bl C`) | `A B Bl C`: row 3 for `Bl`, the twin stays | needs review |
+| 1 | Both edited the same block (`A B C` → `A G C` / `A L C`) | `A L C` | skipped |
+| 2 | The page deleted a block upstream edited (`A B C` → `A B2 C` / `A C`) | `A C` | skipped |
+| 3 | Upstream deleted a block the page edited (`A B C` → `A C` / `A L C`) | `A L C` | skipped, and the page is listed under "upstream removed an edited block" |
+| 4 | Upstream moved and edited a block the page edited (`A X B C` → `A B C X2` / `A Xl B C`) | `A Xl B C X2`, `Xl` marked Local, kind `removed`, and the insert `X2` is applied | needs review |
+| 5 | Upstream removed one of two identical copies, the page edited one (`A B B C` → `A B C` / `A B Bl C`) | `A B Bl C`, `Bl` marked Local, kind `removed`, the twin stays | needs review |
 | 6 | Upstream's change also covers blocks the page didn't touch (`A B C` → `A2 Y B C` / `L B C`) | upstream's `A2 Y` (Upstream) before `L` (Local), then `B C` | needs review |
 | 7a | Upstream added content to a section the page removed | the new blocks marked Upstream, kind `added`, at the end of the section before it | needs review |
 | 7b | Upstream deleted a section the page edited (`\| A \| B C` → `\| A` / `\| A \| Bl C`) | the page's blocks in that section marked Local, kind `removed` | needs review |
-| 7c | Upstream's change in a conflict adds or removes a section break, or new upstream blocks would land before the page's first section | the destination's version, no markers | needs manual review |
-| 8 | Both inserted at the same spot, one of them with a section break | the destination's version, no markers | needs manual review |
-| 9 | Upstream changed a region the page kept against an earlier upstream change (`A B2 C` → `A B3 C` / `A Bl C`, where an earlier review kept `Bl` over `B2`) | the destination's version, no markers | kept local |
+| 7c | Upstream's change in a conflict adds or removes a section break, or new upstream blocks would land before the page's first section | the destination's version, no markers | needs review |
+| 8 | Both inserted at the same spot, one of them with a section break | the destination's version, no markers | needs review |
+| 9 | Upstream changed a region the page kept against an earlier upstream change (`A B2 C` → `A B3 C` / `A Bl C`, where an earlier review kept `Bl` over `B2`, or an earlier rollout skipped `B2`) | `A Bl C` | skipped |
 
-- Rows 7c and 8 (`report.unmarkable`) leave no markers, so the author compares the page with upstream by hand;
-  marking them needs stored markup for section breaks, which is not built yet. Their records are not moved: the
-  upstream change is not absorbed and is reported again on every rollout. Row 9 (`report.keptLocal`) is reported the
-  same way. All other rows mark the page, so it is listed under "needs review".
-- Rows 3, 4 and 5 look the same inside the conflict (upstream deleted, the page changed) and are marked the same
-  way. There is no move detection: in row 4 the moved copy is a new block, applied like any insert.
-- da-merge still counts rows 3–5 and 7b in `report.removedUpstream`; the rollout doesn't list them separately.
+- Rows 1–3 and 9 count as "skipped (localized)" (`report.counts.skipped`). Their records move to upstream's blocks
+  now, paired with the page's blocks, as if an author had kept the page: the change is not offered or reported
+  again, and only a later upstream change to the same block is a conflict again (and skipped again). Upstream
+  inserts inside a row 9 region are applied.
+- Rows 1–3 are the conflicts where every block upstream changed or deleted was also changed or deleted by the page,
+  and upstream added nothing there. Rows 3, 4 and 5 look the same inside the conflict (upstream deleted, the page
+  changed). A deleted block that repeats in the baseline is row 5; otherwise, if upstream also added a new block
+  anywhere on the page (a possible move), it is row 4; otherwise row 3. An unrelated upstream addition elsewhere
+  therefore turns a row 3 case into row 4, so the author sees more, not less. There is no move detection: in row 4
+  the moved copy is a new block, applied like any insert.
+- Row 3 is counted in `report.removedUpstream`; rows 4, 5 and 7b are not.
+- Rows 4–8 are listed under "needs review". Rows 7c and 8 (`report.unmarkable`) leave no markers, so the author
+  compares the page with upstream by hand; marking them needs stored markup for section breaks, which is not built
+  yet. Their records are not moved: the upstream change is not absorbed and the page is listed under "needs review"
+  on every rollout until an author changes it there.
 - Marked blocks use the `da-diff-*` markup, grouped per conflict: one `<da-diff-deleted data-mdast="ignore">` around
   consecutive Upstream blocks (merge writes the same attribute, which the editor also saves, so a preview of a page
   nobody has opened yet leaves the Upstream blocks out); for Local, exactly like merge, the `da-diff-added`
@@ -164,7 +170,7 @@ the engine can't mark also keep the destination's version and are reported as **
   `@adobe/da-parser` that keeps these attributes. When both sides hold the same kinds of blocks, the pair renders as
   a tabbed choice (Keep Local / Keep Upstream / Keep Both) in the editor; otherwise each side shows its own
   keep/delete, as in a merge review.
-  Rows 3–5 and 7b mark only the page's blocks: keeping them keeps the page as it is, deleting them follows upstream.
+  Rows 4, 5 and 7b mark only the page's blocks: keeping them keeps the page as it is, deleting them follows upstream.
   In row 4 the author may need to delete the applied copy by hand.
   In row 6 the editor shows the Upstream group and the Local blocks as separate boxes, each with its own
   keep/delete, as extra blocks do in a merge review (no tabbed choice).
@@ -187,7 +193,7 @@ is applied, and a block upstream replaced with only rejected blocks is deleted l
 - Rejected blocks that were left out are recorded as decided deletions, so they stay out on later rollouts and
   upstream edits around them still apply. An upstream insert between decided deletions, or next to a block kept
   against upstream, is applied; the decided records around it stay. An insert that upstream made in the same change
-  as an edit of a decided block can't be told apart from that edit, and is kept local with it (row 9).
+  as an edit of a decided block can't be told apart from that edit, and is skipped with it (row 9).
 - An emptied page without a sync state leaves rejected blocks out of the copy and keeps its `rejectedhashes`.
 
 4. Upstream reorders: if the destination has no localized blocks (it is still identical to upstream as of the last
@@ -231,15 +237,14 @@ Guarantees (covered by seeded randomized tests in da-merge's `test/smart-merge.t
 - A block present exactly once in the baseline, upstream and destination is always kept.
 - The merge never creates an empty section, except one (the last) when every upstream block was rejected: a
   saved empty page still has one section.
-- If nothing is reported as kept local, needing manual review or needing review, every new upstream block was
-  applied, except blocks the destination rejected, which are never added (also on later rollouts).
+- If nothing is reported as skipped or needing review, every new upstream block was applied, except blocks the destination rejected, which are never added (also on later rollouts).
 - Applying moves (rule 4) changes only the order: the result holds the same blocks, markers and counts as putting
   every move back.
 
-Upstream changes that were not applied are counted per locale (Loc app) and per destination (plugin): "N kept local
-(upstream changed)" for row 9 (`url.keptLocal`), and "N need manual review" for rows 7c and 8 and for changes that
-touch an open card the rollout can't refresh (`url.unmarkable`). Neither is absorbed: they are reported again on every
-rollout until an author acts. The Loc app doesn't offer a Keep local or Review action for them yet.
+Skipped counts are shown per locale (Loc app) and per destination (plugin) as "N skipped (localized)"
+(`url.skipped`). A skipped change is not offered again: the next sync state already holds it. Rows 7c and 8, and
+upstream changes that touch an open card the rollout can't refresh, are listed under "needs review" instead, on
+every rollout until an author acts.
 
 Known limitation: a section break dropped as empty (rule 5) stays in the baseline. Upstream content added to that
 section later is row 7a: it is marked for review at the end of the section before it. Leaving the break out of the sync state
@@ -259,13 +264,13 @@ rollout. When the page itself moved a block so that upstream's move no longer ch
 
 Known limitation: upstream moving and editing a block the page edited, while also replacing another block at the
 spot it moved to (`A X B C D` → `A B X2 D` / `A Xl B C D`), looks like an in-place edit (`C` → `X2`) plus a
-deletion of `X`. The result is `A Xl B X2 D` with `Xl` marked as in row 3, so the page is listed under
-"needs review" and the author finds both `Xl` and `X2`.
+deletion of `X`. It is treated as row 3: the result `A Xl B X2 D` has no markers, and the page is listed under
+"upstream removed an edited block", so the author still opens it and finds both `Xl` and `X2`.
 
 Known limitation: if the page deleted the same block upstream deleted and edited the block next to it
-(`A B C D` → `A C D` / `A Cl D`), the merge can't tell this apart from editing the deleted block, so `Cl` is
-marked as in row 3 and the page is listed under "needs review". The content is correct; the marker is a false
-positive.
+(`A B C D` → `A C D` / `A Cl D`), the merge can't tell this apart from editing the deleted block, so the page is
+listed under "upstream removed an edited block" (or marked for review if upstream also added blocks). The content is
+correct; the listing is a false positive.
 
 Each smart rollout also reports, per page:
 - **unchanged**: nothing new to apply since the sync point (upstream unchanged, or only rejected changes), so
@@ -273,12 +278,12 @@ Each smart rollout also reports, per page:
   markers. A write of only the `rolloutorder` row saves no version (Loc app: "N unchanged" per locale; plugin:
   "unchanged").
 - **needs review**: after the rollout, the page has `da-diff-*` markers to accept or reject in the editor, also when
-  nothing was written (e.g. a first rollout without a sync point, or a conflict: rows 1–6, 7a and 7b above).
+  nothing was written (e.g. a first rollout without a sync point, or a conflict: rows 4–6, 7a and 7b above), or the
+  merge kept the page without markers where it may be wrong (rows 7c and 8).
   The Loc app lists these pages under each locale, each linking to the page in the DA editor; in the plugin, "needs
   review" links to the page. The list is saved with the project and replaced by the next rollout.
-- **incomplete**: no card is open, but upstream changes are still pending on the page (kept local or needing manual
-  review, above). The page may have been saved; don't treat it as fully rolled out, for example before a publish
-  (Loc app: "N incomplete" per locale; plugin: "incomplete").
+- **upstream removed an edited block** (row 3): the page kept its edited block. The Loc app lists these pages under
+  "Upstream removed a block these pages edited (local version kept):"; in the plugin, the label links to the page.
 - **upstream reordered blocks** (rule 4): the page kept its order for at least one upstream move. The Loc app
   lists these pages under "Upstream reordered blocks on these pages (some moves not applied):"; in the plugin,
   the label links to the page.
@@ -293,7 +298,7 @@ Merge and overwrite rollouts, and the legacy project rollout view, report none o
     updated, its Local side is kept. A card whose Upstream side now equals its Local side is cleared. A card whose
     region upstream has returned to its base is withdrawn: its markers go, the Local side stays, and its old records
     come back. An upstream change that touches an open card the rollout can't refresh keeps the page as it is there
-    and counts as needing manual review.
+    and lists the page under "needs review".
   - Without a sync state, the rollout is a merge review again, honoring earlier accept/reject decisions.
   - In a list with open markers, the items are merged one by one around them, so upstream changes to other items
     still apply.

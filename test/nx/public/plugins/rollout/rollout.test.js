@@ -157,29 +157,17 @@ describe('rollout plugin report', () => {
     sinon.restore();
   });
 
-  it('links destinations where upstream reordered blocks', async () => {
+  it('links destinations where upstream removed an edited block or reordered blocks', async () => {
     const el = document.createElement('test-da-rollout');
     el.prefixes = [{
-      path: '/apac', active: true, status: 'success', keptLocal: 1, removedUpstream: 1, reordered: true, edit: '/org/site/apac/page',
+      path: '/apac', active: true, status: 'success', skipped: 1, removedUpstream: 1, reordered: true, edit: '/org/site/apac/page',
     }];
     document.body.append(el);
     await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
     const links = [...el.shadowRoot.querySelectorAll('.review-link')];
-    expect(links.map((link) => link.textContent)).to.deep.equal(['upstream reordered blocks']);
+    expect(links.map((link) => link.textContent)).to.deep.equal(['upstream removed an edited block', 'upstream reordered blocks']);
     expect(links.every((link) => link.getAttribute('href') === 'https://da.live/edit#/org/site/apac/page')).to.be.true;
-    el.remove();
-  });
-
-  it('reports kept-local and manual-review counts and an incomplete page', async () => {
-    const el = document.createElement('test-da-rollout');
-    el.prefixes = [{
-      path: '/apac', active: true, status: 'success', keptLocal: 2, unmarkable: 1, outcome: 'incomplete', edit: '/org/site/apac/page',
-    }];
-    document.body.append(el);
-    await el.updateComplete;
-    const labels = [...el.shadowRoot.querySelectorAll('.skipped-count')].map((span) => span.textContent);
-    expect(labels).to.deep.equal(['2 kept local (upstream changed)', '1 needs manual review', 'incomplete']);
-    expect(el.shadowRoot.querySelector('.review-link')).to.be.null;
     el.remove();
   });
 });

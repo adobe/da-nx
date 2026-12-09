@@ -211,7 +211,7 @@ describe('baseline versions', () => {
       const copy = make(admin);
       await copy.overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
       admin.destinations[dest()] = admin.saves[dest()].replace('<p>B</p>', '<p>B local</p>');
-      admin.source = toPage('<p>A</p><p>B global</p>');
+      admin.source = toPage('<p>A</p><p>B global</p><p>B new</p>');
       const url = urlFor('fr', { sourceContent: admin.source });
       await copy.smartOverwriteCopy(url, 'Proj');
       const saved = admin.saves[dest()];
@@ -227,7 +227,7 @@ describe('baseline versions', () => {
       await copy.overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
       admin.versions.length = 0;
       admin.destinations[dest()] = admin.saves[dest()].replace('<p>B</p>', '<p>B local</p>');
-      admin.source = toPage('<p>A</p><p>B global</p>');
+      admin.source = toPage('<p>A</p><p>B global</p><p>B new</p>');
       const url = urlFor('fr', { sourceContent: admin.source });
       await copy.smartOverwriteCopy(url, 'Proj');
       expect(url.status).to.equal('success');
@@ -305,7 +305,7 @@ describe('baseline versions', () => {
     const conflicted = async (admin) => {
       await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
       admin.destinations[dest()] = admin.saves[dest()].replace('<p>B</p>', '<p>B local</p>');
-      admin.source = toPage('<p>A</p><p>B global</p>');
+      admin.source = toPage('<p>A</p><p>B global</p><p>B new</p>');
       return urlFor('fr', { sourceContent: admin.source });
     };
 

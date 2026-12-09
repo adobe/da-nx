@@ -18,7 +18,7 @@ function lossMessage(url, side) {
   if (side === 'source') return 'The source content has content that the editor cannot keep. Fix the source page, then copy or translate it again.';
   return `${LOSS} Open the source and the destination in the editor, save them, then copy again.`;
 }
-const SMART_OUTCOMES = { unchanged: 'unchanged', 'needs-review': 'review', incomplete: 'incomplete' };
+const SMART_OUTCOMES = { unchanged: 'unchanged', 'needs-review': 'review' };
 
 function saveDaSource({
   url, body, contentType, fetch,
@@ -360,6 +360,7 @@ export function createCopy({
 
   const smartOverwriteCopy = async (url, title) => {
     delete url.outcome;
+    delete url.removedUpstream;
     delete url.reordered;
     try {
       const { config } = await getConfig(url.destination);
@@ -368,10 +369,10 @@ export function createCopy({
       const response = await saveResult(url, title, result);
       if (!response.ok) return fail(url, responseError(response, 'Save'));
       const { report } = result;
-      url.keptLocal = report.counts.keptLocal;
-      url.unmarkable = report.counts.unmarkable;
+      url.skipped = report.counts.skipped;
       const outcome = SMART_OUTCOMES[report.outcome];
       if (outcome) url.outcome = outcome;
+      if (report.removedUpstream) url.removedUpstream = report.removedUpstream;
       if (report.reordered) url.reordered = true;
       return response;
     } catch (error) {

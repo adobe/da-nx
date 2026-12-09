@@ -122,7 +122,7 @@ describe('nx-loc-rollout smart overwrite', () => {
 
     expect(el._errors).to.be.undefined;
     expect(lang.rollout).to.deep.equal({ status: 'complete', saved: 1 });
-    expect(lang.locales[0]).to.not.have.property('keptLocal');
+    expect(lang.locales[0]).to.not.have.property('skipped');
     const posts = globalThis.fetch.getCalls()
       .filter(({ args }) => args[1]?.method === 'POST' && args[0].includes('/source/org/smart/en-nl/page.html'));
     const body = await posts[0].args[1].body.get('data').text();
@@ -292,7 +292,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(link.textContent).to.equal('/en-nl/page');
   });
 
-  it('lists pages where upstream removed an edited block under review, and pages with reordered blocks', async () => {
+  it('lists pages where upstream removed an edited block or reordered blocks, each linking to the editor', async () => {
     siteConfig = OPTED_IN;
     const synced = document.implementation.createHTMLDocument();
     synced.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1><p>B</p><p>C</p></div></main>';
@@ -303,14 +303,14 @@ describe('nx-loc-rollout smart overwrite', () => {
     const lang = newLang();
     const el = newRollout('smart-overwrite', lang);
     await el.handleRolloutLang(lang);
-    expect(lang.locales[0].review).to.deep.equal(['/org/optin/en-nl/page.html']);
-    expect(lang.locales[0]).to.not.have.property('removedUpstream');
-    expect(lang.locales[0]).to.not.have.property('keptLocal');
+    expect(lang.locales[0].removedUpstream).to.deep.equal(['/org/optin/en-nl/page.html']);
+    expect(lang.locales[0]).to.not.have.property('review');
     lang.locales[0].reordered = ['/org/optin/en-nl/other.html'];
     const container = renderLocales(el, lang);
-    expect(container.querySelector('.skipped-count').textContent).to.equal('1 needs review');
+    expect(container.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
     const notes = [...container.querySelectorAll('.review-note')].map((note) => note.textContent);
     expect(notes).to.deep.equal([
+      'Upstream removed a block these pages edited (local version kept):',
       'Upstream reordered blocks on these pages (some moves not applied):',
     ]);
     const links = [...container.querySelectorAll('.review-list a')].map((link) => link.getAttribute('href'));
@@ -387,7 +387,7 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
     sinon.restore();
   });
 
-  it('reports global changes kept local per locale', async () => {
+  it('reports skipped global changes per locale', async () => {
     setImsDetails('test-token');
     originalFetch = globalThis.fetch;
     globalThis.fetch = sinon.stub().callsFake(async () => ({ ok: false, status: 404, text: async () => '' }));
@@ -431,21 +431,12 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
     await el.handleRolloutLang(lang);
 
     expect(lang.rollout.saved).to.equal(2);
-    expect(lang.locales[0].keptLocal).to.equal(1);
-    expect(lang.locales[0].incomplete).to.equal(1);
-    expect(lang.locales[0]).to.not.have.property('unmarkable');
+    expect(lang.locales[0].skipped).to.equal(1);
+    expect(lang.locales[0]).to.not.have.property('review');
 
     el._urls = el.project.urls;
     const container = document.createElement('div');
     render(el.renderLocales(lang.rollout, lang.locales), container);
-    expect(container.querySelector('.skipped-count').textContent).to.equal('1 kept local (upstream changed) · 1 incomplete');
-  });
-
-  it('labels pages that need manual review', () => {
-    const el = document.createElement('nx-loc-rollout');
-    el._urls = [{}];
-    const container = document.createElement('div');
-    render(el.renderLocales({ status: 'complete' }, [{ code: '/en-nl', unmarkable: 2, incomplete: 1 }]), container);
-    expect(container.querySelector('.skipped-count').textContent).to.equal('2 need manual review · 1 incomplete');
+    expect(container.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
   });
 });

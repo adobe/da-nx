@@ -11,7 +11,6 @@ const rejectedRow = (hashes, base) => `<div class="da-metadata">${base ? `<div><
 
 const syncValue = (records, pending = '') => `1|${DEST}||${records.join(';')}|${pending}`;
 const syncRow = (records, pending) => `<div>syncstate</div><div>${syncValue(records, pending)}</div>`;
-const notApplied = ({ keptLocal, unmarkable }) => ({ keptLocal, unmarkable });
 
 const mainOf = (html) => html.match(/<main>([\s\S]*?)<\/main>/)[1];
 const ungroup = (html) => html?.replace(/ data-diff-(group|side|kind|reason)="[^"]*"/g, '');
@@ -209,7 +208,7 @@ describe('smartOverwriteCopy', () => {
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>N2</p><p>R</p><p>B</p>');
     expect(ungroup(saved)).to.include('<p>A</p><p>N2</p><p>B</p>');
     expect(ungroup(saved)).to.not.include('<p>R</p>');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
   });
 
   it('keeps a code block out that the author rejected in a merge review', async () => {
@@ -229,7 +228,7 @@ describe('smartOverwriteCopy', () => {
     const url = await rollout(smartOverwriteCopy, '<p>A2</p><p>B2</p>');
     expect(ungroup(saved)).to.include('<p>A</p><p>B2</p>');
     expect(ungroup(saved)).to.not.include('A2');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
   });
 
   it('leaves rejected blocks out of a copy to an emptied page and keeps its rejections', async () => {
@@ -250,7 +249,7 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage('<p>A</p><p>B</p><p>C</p><p>L</p>', rejectedRow(getDiffHash('<p>R</p>'), `/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>N</p><p>R</p><p>C</p>');
     expect(url.status).to.equal('success');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(ungroup(saved)).to.include('<p>A</p><p>N</p><p>C</p><p>L</p>');
     expect(ungroup(saved)).to.not.include('<p>R</p>');
   });
@@ -271,7 +270,7 @@ describe('smartOverwriteCopy', () => {
     expect(ungroup(saved)).to.not.include('<li>X</li>');
     expect(ungroup(saved)).to.include('<p>A</p><ol><li>W</li></ol><p>B</p>');
     expect(ungroup(saved)).to.not.include('<p>G</p>');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(url.outcome).to.equal(undefined);
     destHtml = toPage('<p>A</p><p>B</p>', rejectedRow(getDiffHash('<li>Z</li>'), `/org/site/apac/page.html|${base.join(',')}`));
     await rollout(smartOverwriteCopy, source);
@@ -330,20 +329,30 @@ describe('smartOverwriteCopy', () => {
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p><p>C global</p>');
     expect(ungroup(saved)).to.include('<p>A local</p><p>B</p><p>C global</p>');
     expect(ungroup(saved)).to.not.include('da-diff');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     const next = await hashesOf('<p>A</p><p>B</p><p>C global</p>');
     expect(ungroup(saved)).to.include(syncValue(next));
   });
 
-  it('marks a block both sides edited for review', async () => {
+  it('keeps the localized block and reports it as skipped, once', async () => {
     const base = await hashesOf('<p>A</p><p>B</p>');
     destHtml = toPage('<p>A</p><p>B local</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B global</p>');
     expect(url.status).to.equal('success');
-    expect(url.outcome).to.equal('review');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
-    expect(saved).to.include('data-diff-kind="changed"');
-    expect(mainOf(ungroup(saved))).to.equal('<div><p>A</p><da-diff-deleted data-mdast="ignore"><p>B global</p></da-diff-deleted><p da-diff-added="">B local</p></div>');
+    expect(url.skipped).to.equal(1);
+    expect(url.outcome).to.equal(undefined);
+    expect(mainOf(saved)).to.equal('<div><p>A</p><p>B local</p></div>');
+    expect(saved).to.not.include('B global');
+    destHtml = saved;
+    saved = undefined;
+    const again = await rollout(smartOverwriteCopy, '<p>A</p><p>B global</p>');
+    expect(again.outcome).to.equal('unchanged');
+    expect(again.skipped).to.equal(0);
+    expect(saved).to.be.undefined;
+    const later = await rollout(smartOverwriteCopy, '<p>A</p><p>B global 2</p>');
+    expect(later.skipped).to.equal(1);
+    expect(later.outcome).to.equal(undefined);
+    expect(mainOf(saved)).to.equal('<div><p>A</p><p>B local</p></div>');
   });
 
   it('falls back to a merge when the recorded base is for another page', async () => {
@@ -357,7 +366,7 @@ describe('smartOverwriteCopy', () => {
     const url = await rollout(smartOverwriteCopy, '<p>New</p>');
     expect(ungroup(saved)).to.not.include('da-diff');
     expect(ungroup(saved)).to.include('<div><p>Local</p></div><div><p>New</p></div>');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
   });
 
   it('falls back to a merge when the recorded base is malformed', async () => {
@@ -385,7 +394,7 @@ describe('smartOverwriteCopy', () => {
       const second = await rollout(smartOverwriteCopy, '<p>A2</p><p>B</p>');
       expect(ungroup(saved)).to.include('<p>A2</p><p>B</p>');
       expect(ungroup(saved)).to.not.include('da-diff');
-      expect(notApplied(second)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(second.skipped).to.equal(0);
     });
   });
 
@@ -418,7 +427,7 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage('<p>A local</p><p>B</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p>');
     expect(url.status).to.equal('success');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(ungroup(saved)).to.be.undefined;
     expect(versionSaves).to.equal(0);
   });
@@ -430,7 +439,7 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage(page, row);
     const url = await rollout(smartOverwriteCopy, '<p>D</p><p>A</p><p>B</p><p>C</p>');
     expect(url.status).to.equal('success');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(url.reordered).to.be.true;
     expect(ungroup(saved)).to.include(page);
     expect(ungroup(saved)).to.include(syncRow(base));
@@ -572,16 +581,29 @@ describe('smartOverwriteCopy', () => {
     expect(ungroup(saved)).to.include('rolloutorder');
   });
 
-  it('marks a block the page edited for review when upstream deleted it', async () => {
+  it('reports upstream deleting a block the page edited without asking for review', async () => {
     const base = await hashesOf('<p>A</p><p>B</p><p>C</p>');
     destHtml = toPage('<p>A</p><p>B local</p><p>C</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>C</p>');
     expect(url.status).to.equal('success');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
-    expect(url.outcome).to.equal('review');
-    expect(url).to.not.have.property('removedUpstream');
-    expect(saved).to.include('data-diff-kind="removed"');
-    expect(mainOf(ungroup(saved))).to.equal('<div><p>A</p><p da-diff-added="">B local</p><p>C</p></div>');
+    expect(url.skipped).to.equal(1);
+    expect(url.removedUpstream).to.equal(1);
+    expect(url.outcome).to.not.equal('review');
+    expect(mainOf(saved)).to.equal('<div><p>A</p><p>B local</p><p>C</p></div>');
+    destHtml = saved;
+    saved = undefined;
+    const again = await rollout(smartOverwriteCopy, '<p>A</p><p>C</p>');
+    expect(again.outcome).to.equal('unchanged');
+    expect(again).to.not.have.property('removedUpstream');
+  });
+
+  it('keeps a page the author emptied of a block upstream edited, as skipped', async () => {
+    const base = await hashesOf('<p>A</p><p>B</p><p>C</p>');
+    destHtml = toPage('<p>A</p><p>C</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
+    const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B2</p><p>C</p>');
+    expect(url.skipped).to.equal(1);
+    expect(url.outcome).to.equal(undefined);
+    expect(mainOf(saved)).to.equal('<div><p>A</p><p>C</p></div>');
   });
 
   it('marks the local copy for review when upstream moved and edited a block the page edited', async () => {
@@ -590,7 +612,7 @@ describe('smartOverwriteCopy', () => {
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p><p>C</p><p>X2</p>');
     expect(url.status).to.equal('success');
     expect(url.outcome).to.equal('review');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(mainOf(ungroup(saved))).to.equal('<div><p>A</p><p da-diff-added="">X local</p><p>B</p><p>C</p><p>X2</p></div>');
   });
 
@@ -618,17 +640,17 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage('<p>A</p><p>B</p><p>B local</p><p>C</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p><p>C</p>');
     expect(url.outcome).to.equal('review');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(ungroup(saved)).to.include('<p>A</p><p>B</p><p da-diff-added="">B local</p><p>C</p>');
   });
 
-  it('keeps the page and counts it for manual review when both inserted at one spot with a section break', async () => {
+  it('keeps the page and asks for review when both inserted at one spot with a section break', async () => {
     const base = await hashesOf('<p>A</p><p>B</p>');
     destHtml = toPage('<p>A</p><p>N</p><p>B</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>Y</p></div><div><p>Z</p><p>B</p>');
     expect(url.status).to.equal('success');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 1 });
-    expect(url.outcome).to.equal('incomplete');
+    expect(url.skipped).to.equal(0);
+    expect(url.outcome).to.equal('review');
     expect(mainOf(flat(saved))).to.equal('<div><p>A</p><p>N</p><p>B</p></div>');
   });
 
@@ -639,7 +661,7 @@ describe('smartOverwriteCopy', () => {
     const source = sections('A', 'B N', 'C');
     const url = await rollout(smartOverwriteCopy, source);
     expect(url.outcome).to.equal('review');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.skipped).to.equal(0);
     expect(saved).to.include('data-diff-kind="added"');
     expect(mainOf(ungroup(saved))).to.equal('<div><p>Al</p><da-diff-deleted data-mdast="ignore"><p>N</p></da-diff-deleted></div><div><p>C</p></div>');
     destHtml = saved.replace(/<da-diff-deleted[^>]*>[\s\S]*?<\/da-diff-deleted>/, '');
@@ -763,7 +785,7 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage('<p>A</p>');
     const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p>');
     expect(url.status).to.equal('error');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: undefined, unmarkable: undefined });
+    expect(url.skipped).to.be.undefined;
   });
 
   it('does nothing on a site that no longer opts into smart overwrite', async () => {
@@ -857,7 +879,7 @@ describe('smartOverwriteCopy', () => {
       const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B</p><p>C2</p>');
       expect(ungroup(saved)).to.include('<p>A local</p><p>B</p><p>C2</p>');
       expect(ungroup(saved)).to.not.include('da-diff');
-      expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(url.skipped).to.equal(0);
     });
 
     it('keeps an edit the author saved while the source was being checked', async () => {
@@ -995,7 +1017,7 @@ describe('smartOverwriteCopy', () => {
       const url = await rollout(smartOverwriteCopy, '<p>A</p><p>B2</p>');
       expect(ungroup(saved)).to.include('<p>A local</p><p>B2</p>');
       expect(ungroup(saved)).to.not.include('da-diff');
-      expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(url.skipped).to.equal(0);
     });
 
     it('does not count a changed section wrapper as a local block', async () => {
@@ -1082,7 +1104,7 @@ describe('smartOverwriteCopy', () => {
       destHtml = saved;
       const second = await rollout(smartOverwriteCopy, '<ul><li>A2</li><li>B</li></ul>');
       expect(second.outcome).to.equal('review');
-      expect(notApplied(second)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(second.skipped).to.equal(0);
       expect(ungroup(saved)).to.include('A2');
       const doc = new DOMParser().parseFromString(saved, 'text/html');
       expect(doc.querySelectorAll('da-diff-added da-diff-added, [da-diff-added] da-diff-added')).to.have.length(0);
@@ -1334,7 +1356,7 @@ describe('smartOverwriteCopy', () => {
       destHtml = keepLocal(saved);
       const url = await rollout(smartOverwriteCopy, `<h1>H</h1>${code('npm ci\nnpm test')}`);
       expect(ungroup(saved)).to.include(code('npm ci\nnpm test'));
-      expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(url.skipped).to.equal(0);
     });
 
     it('surface whitespace-only local code differences on an unchanged page', async () => {
@@ -1382,7 +1404,7 @@ describe('smartOverwriteCopy', () => {
       expect(ungroup(saved)).to.be.undefined;
       const url = await rollout(smartOverwriteCopy, '<p>A2</p><p>B global</p>');
       expect(ungroup(saved)).to.include('<p>A2</p><p>B</p>');
-      expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+      expect(url.skipped).to.equal(0);
     });
 
     it('do not record a baseline on a site that has not opted in', async () => {

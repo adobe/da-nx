@@ -31,10 +31,8 @@ const renderPageList = (note, paths) => (paths?.length ? html`
   <ul class="review-list">${renderPageItems(paths)}</ul>` : nothing);
 
 const localeLabels = (locale, syncCounts) => [
-  locale.keptLocal && `${locale.keptLocal} kept local (upstream changed)`,
-  locale.unmarkable && `${locale.unmarkable} ${locale.unmarkable === 1 ? 'needs' : 'need'} manual review`,
+  locale.skipped && `${locale.skipped} skipped (localized)`,
   locale.unchanged && `${locale.unchanged} unchanged`,
-  locale.incomplete && `${locale.incomplete} incomplete`,
   locale.review?.length && `${locale.review.length} ${locale.review.length === 1 ? 'needs' : 'need'} review`,
   syncCounts && syncSummary(syncCounts),
 ].filter(Boolean);
@@ -244,6 +242,7 @@ class NxLocRollout extends LitElement {
         </div>
         ${locale.review?.length ? html`
           <ul class="review-list">${renderPageItems(locale.review)}</ul>` : nothing}
+        ${renderPageList('Upstream removed a block these pages edited (local version kept):', locale.removedUpstream)}
         ${renderPageList('Upstream reordered blocks on these pages (some moves not applied):', locale.reordered)}
       </li>`;
   }
