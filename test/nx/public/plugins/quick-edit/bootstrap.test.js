@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import loadQuickEdit, { claimBootstrap } from '../../../../../nx/public/plugins/quick-edit/quick-edit.js';
 import {
   prepare, prepareDetached, getReloadEditable, createReload, getUtilHrefs, importLib,
+  getReloadPipeline,
 } from '../../../../../nx/public/plugins/quick-edit/quick-edit-init.js';
 import { MESSAGE_TYPES } from '../../../../../nx/utils/message-types.js';
 
@@ -232,6 +233,54 @@ describe('getReloadEditable', () => {
     expect(getReloadEditable({ loadBlocks: () => {} })).to.equal(undefined);
     expect(getReloadEditable({ reloadEditable: true })).to.equal(undefined);
     expect(getReloadEditable({ loadPage: () => {} })).to.equal(undefined);
+  });
+});
+
+describe('getReloadPipeline', () => {
+  const fn = () => {};
+
+  it('keeps exported functions ahead of the compat global', () => {
+    const reloadEditable = () => {};
+    const compat = { decorateMain: fn, loadBlocks: fn, loadPage: fn };
+    expect(getReloadPipeline({ utils: { reloadEditable }, compat }))
+      .to.deep.equal({ reloadEditable });
+    const loadPage = () => {};
+    expect(getReloadPipeline({ utils: { loadPage }, compat })).to.deep.equal({ loadPage });
+  });
+
+  it('decorates with the compat decorateMain and loadBlocks, awaiting each step', async () => {
+    const calls = [];
+    const compat = {
+      decorateMain: async (main) => { await Promise.resolve(); calls.push(['decorate', main]); },
+      loadBlocks: (main) => { calls.push(['load', main]); },
+      loadPage: () => calls.push('page'),
+    };
+    const { reloadEditable, loadPage } = getReloadPipeline({ utils: {}, compat });
+    expect(loadPage).to.equal(undefined);
+    const main = document.createElement('main');
+    await reloadEditable(main);
+    expect(calls).to.deep.equal([['decorate', main], ['load', main]]);
+  });
+
+  it('uses loadSections or loadBlocks from the imported library with the compat decorateMain', async () => {
+    const calls = [];
+    const compat = { decorateMain: () => calls.push('decorate') };
+    const utils = {
+      loadSections: () => calls.push('sections'),
+      loadBlocks: () => calls.push('blocks'),
+    };
+    await getReloadPipeline({ utils, compat }).reloadEditable(document.createElement('main'));
+    await getReloadPipeline({ utils: { loadBlocks: utils.loadBlocks }, compat })
+      .reloadEditable(document.createElement('main'));
+    expect(calls).to.deep.equal(['decorate', 'sections', 'decorate', 'blocks']);
+  });
+
+  it('falls back to the compat loadPage, then to nothing', () => {
+    const loadPage = () => {};
+    expect(getReloadPipeline({ utils: {}, compat: { decorateMain: fn, loadPage } }))
+      .to.deep.equal({ loadPage });
+    expect(getReloadPipeline({ utils: {}, compat: undefined }))
+      .to.deep.equal({ loadPage: undefined });
   });
 });
 
