@@ -229,7 +229,8 @@ const CONTENT_DA_LIVE = 'content.da.live';
 
 export function siteRelativePathFromImageUrl(imageUrl) {
   try {
-    const url = new URL(imageUrl);
+    // Media bus refs are relative; any base will do, only the path counts.
+    const url = new URL(imageUrl, 'https://relative.invalid');
     const pathname = decodeURIComponent(url.pathname);
     // Only content.da.live paths have an /{org}/{site} prefix to strip.
     if (url.hostname !== CONTENT_DA_LIVE) return pathname || '/';
@@ -249,13 +250,25 @@ export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
   return locale ? `/translated-images/${locale}${base}` : `/translated-images${base}`;
 }
 
+// A translated media bus image names its source image in the src fragment.
+const LOC_SOURCE_PARAM = 'loc-source';
+
+const locSourceOf = (src) => new URLSearchParams(src.split('#')[1] ?? '').get(LOC_SOURCE_PARAM);
+
+function withLocSource(ref, glaasName) {
+  const name = encodeURIComponent(glaasName.replace(/^\//, ''));
+  return `${ref}${ref.includes('#') ? '&' : '#'}${LOC_SOURCE_PARAM}=${name}`;
+}
+
 // Inverse of buildTranslatedImageSourcePath: strips a leading /translated-images/{locale} segment.
 function canonicalImageKey(src) {
+  const locSource = locSourceOf(src);
+  if (locSource) return `/${locSource}`;
   return siteRelativePathFromImageUrl(src).replace(/^\/translated-images\/[^/]+/, '');
 }
 
 function isTranslatedImagePath(src) {
-  return /^\/translated-images\//.test(siteRelativePathFromImageUrl(src));
+  return !!locSourceOf(src) || /^\/translated-images\//.test(siteRelativePathFromImageUrl(src));
 }
 
 function mirrorSrcset(img, src) {
@@ -266,8 +279,9 @@ function mirrorSrcset(img, src) {
 function imageSourcesByKey({ document, translatedOnly = false }) {
   const bySrc = new Map();
   document.querySelectorAll('img[src]').forEach((img) => {
-    if (translatedOnly && !isTranslatedImagePath(img.src)) return;
-    bySrc.set(canonicalImageKey(img.src), img.src);
+    const src = img.getAttribute('src');
+    if (translatedOnly && !isTranslatedImagePath(src)) return;
+    bySrc.set(canonicalImageKey(src), src);
   });
   return bySrc;
 }
@@ -276,7 +290,7 @@ export async function preserveTranslatedImagesForOverwrite({ html, destination }
   const parser = new DOMParser();
   const incoming = parser.parseFromString(html, 'text/html');
   const images = [...incoming.querySelectorAll('img[src]')]
-    .filter((img) => !isTranslatedImagePath(img.src));
+    .filter((img) => !isTranslatedImagePath(img.getAttribute('src')));
   if (!images.length) return { text: html };
 
   let destinationHtml;
@@ -297,12 +311,12 @@ export async function preserveTranslatedImagesForOverwrite({ html, destination }
   const bySrc = imageSourcesByKey({ document: destinationDocument, translatedOnly: true });
   const replacements = images.map((img) => ({
     img,
-    src: bySrc.get(canonicalImageKey(img.src)),
+    src: bySrc.get(canonicalImageKey(img.getAttribute('src'))),
   })).filter(({ src }) => src);
   if (!replacements.length) return { text: html };
 
   replacements.forEach(({ img, src }) => {
-    img.src = src;
+    img.setAttribute('src', src);
     mirrorSrcset(img, src);
   });
   return { text: incoming.documentElement.outerHTML };
@@ -314,20 +328,21 @@ export function normalizeImages(original, modified) {
   const bySrc = imageSourcesByKey({ document: modified });
 
   original.querySelectorAll('img[src]').forEach((img) => {
-    const key = canonicalImageKey(img.src);
+    const src = img.getAttribute('src');
+    const key = canonicalImageKey(src);
     const match = bySrc.get(key);
-    if (!match || match === img.src) return;
+    if (!match || match === src) return;
 
-    if (isTranslatedImagePath(img.src)) {
+    if (isTranslatedImagePath(src)) {
       modified.querySelectorAll('img[src]').forEach((modifiedImg) => {
-        if (canonicalImageKey(modifiedImg.src) !== key) return;
-        modifiedImg.src = img.src;
-        mirrorSrcset(modifiedImg, img.src);
+        if (canonicalImageKey(modifiedImg.getAttribute('src')) !== key) return;
+        modifiedImg.setAttribute('src', src);
+        mirrorSrcset(modifiedImg, src);
       });
       return;
     }
 
-    img.src = match;
+    img.setAttribute('src', match);
     mirrorSrcset(img, match);
   });
 }
@@ -1250,7 +1265,7 @@ export async function saveTranslatedImageToDaSource({
     }
     // Helix 6 keeps images in the media bus; the page links one by the media ref it answers with.
     const url = hlx6
-      ? (await resp.json()).source.contentUrl
+      ? withLocSource((await resp.json()).source.contentUrl, glaasName)
       : `${CONTENT_DA_LIVE_ORIGIN}/${org}/${site}${sourcePath}`;
     return { url, status: resp.status };
   } catch {
