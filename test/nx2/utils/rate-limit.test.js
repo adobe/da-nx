@@ -89,6 +89,22 @@ describe('createLimiter', () => {
     expect(limit.pausedFor()).to.equal(0);
   });
 
+  it('never runs a task whose signal aborts right after it gets a slot', async () => {
+    const controller = new AbortController();
+    const limit = createLimiter();
+    let ran = false;
+    const pending = limit(async () => { ran = true; }, { signal: controller.signal });
+    controller.abort();
+    let error;
+    try {
+      await pending;
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('AbortError');
+    expect(ran).to.equal(false);
+  });
+
   it('never runs a task whose signal aborts while it waits', async () => {
     const controller = new AbortController();
     const clock = fakeClock();
@@ -292,6 +308,32 @@ describe('withRetry', () => {
     expect(calls).to.equal(3);
     expect(clock.t).to.be.at.least(120000);
     expect(limit.pausedFor()).to.equal(60000);
+  });
+
+  it('holds a queued call for the pause of a 429 that comes back after the pacing interval', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, maxInFlight: 1, wait: clock.wait, now: clock.now });
+    const starts = [];
+    const first = withRetry(async () => {
+      clock.t += 500;
+      return tooMany();
+    }, { limit, retries: 0 });
+    const second = limit(async () => { starts.push(clock.t); });
+    await Promise.all([first, second]);
+    expect(starts).to.deep.equal([60500]);
+  });
+
+  it('holds a queued call for the pause of a TypeError that comes after the pacing interval', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, maxInFlight: 1, wait: clock.wait, now: clock.now });
+    const starts = [];
+    const first = withRetry(async () => {
+      clock.t += 500;
+      throw new TypeError('Failed to fetch');
+    }, { limit, retries: 0 }).catch(() => {});
+    const second = limit(async () => { starts.push(clock.t); });
+    await Promise.all([first, second]);
+    expect(starts).to.deep.equal([60500]);
   });
 
   it('returns other errors at once', async () => {
