@@ -1,3 +1,10 @@
+## [1.73.2](https://github.com/adobe/da-nx/compare/v1.73.1...v1.73.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **shell:** handle setHash from fullscreen apps ([aaa1bb5](https://github.com/adobe/da-nx/commit/aaa1bb5aca550b39e4728b6482e80bf587d78317))
+
 ## [1.73.1](https://github.com/adobe/da-nx/compare/v1.73.0...v1.73.1) (2026-12-08)
 
 
