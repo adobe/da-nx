@@ -260,31 +260,24 @@ describe('medialog indexing', () => {
     }
   });
 
-  it('lists a Helix 6 folder on the source bus before removing a source alias', async () => {
+  it('keeps source names on Helix 6 sites, whose uploads are not in the source bus', async () => {
+    const originalPath = JSON.stringify(['/media/test.png', '/media/test1.png']);
     const index = [{
       hash: 'abc123',
       url: aliasEvents[0].path,
-      originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+      originalPath,
       displayName: 'test.png',
       doc: '',
       type: 'image',
     }];
-    const listUrl = `${AEM_API_ORIGIN}/adobe/sites/blog/source/media/`;
-    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
-      if (url === listUrl) {
-        return Response.json([{
-          name: 'test1.png', size: 10, 'content-type': 'image/png', 'last-modified': '2026-12-08T10:00:00.000Z',
-        }]);
-      }
-      return new Response(null, { status: 404 });
-    });
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => Response.json([]));
     try {
       const changed = await reconcileSourceAliases({
         index, org, repo, sourceOrigin: AEM_API_ORIGIN, imsToken: 'test',
       });
-      expect(changed).to.equal(1);
-      expect(index[0].originalPath).to.equal('/media/test1.png');
-      expect(index[0].displayName).to.equal('test1.png');
+      expect(changed).to.equal(0);
+      expect(fetchStub.called).to.equal(false);
+      expect(index[0].originalPath).to.equal(originalPath);
     } finally {
       fetchStub.restore();
     }
