@@ -1,13 +1,338 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
+import { buildIncrementalIndex } from '../../../nx/blocks/media-library/indexing/worker/incremental.js';
 import {
+  buildPageMediaFromMedialog,
+  pageMediaToEntryMap,
   mergeMedialogChunkIntoMap,
   processStandaloneUploads,
+  processPageMediaUpdates,
   removeOrOrphanMedia,
 } from '../../../nx/blocks/media-library/indexing/medialog.js';
+import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
+import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
   const repo = 'blog';
+
+  const aliasEvents = [
+    { operation: 'ingest', originalFilename: '/media/test.png', timestamp: 1 },
+    { operation: 'ingest', originalFilename: '/media/test1.png', timestamp: 2 },
+    { operation: 'reuse', timestamp: 3 },
+  ].map((event) => ({
+    ...event,
+    mediaHash: 'abc123',
+    path: 'https://main--blog--adobe.aem.page/media_abc123.png',
+    contentType: 'image/png',
+  }));
+
+  it('keeps both source names when a later page event only contains the hash', () => {
+    const { pageMediaMap } = buildPageMediaFromMedialog(
+      aliasEvents.map((event) => ({ ...event, resourcePath: '/docs/a' })),
+      org,
+      repo,
+    );
+    const { entryMap } = pageMediaToEntryMap(pageMediaMap);
+    const rows = buildMediaSheet([...entryMap.values()]);
+    expect(rows).to.have.lengthOf(1);
+    expect(rows[0].originalPath).to.equal(JSON.stringify(['/media/test.png', '/media/test1.png']));
+    expect(rows[0].displayName).to.equal('test.png');
+  });
+
+  it('normalizes staging DA source URLs while preserving external source URLs', () => {
+    const external = 'https://example.com/adobe/blog/media/external.png';
+    const { pageMediaMap } = buildPageMediaFromMedialog([
+      {
+        ...aliasEvents[0],
+        originalFilename: 'https://stage-content.da.live/adobe/blog/media/test.png',
+        resourcePath: '/docs/a',
+      },
+      { ...aliasEvents[1], originalFilename: external, resourcePath: '/docs/a' },
+    ], org, repo);
+    const { entryMap } = pageMediaToEntryMap(pageMediaMap);
+    const [row] = buildMediaSheet([...entryMap.values()]);
+    expect(row.originalPath).to.equal(JSON.stringify(['/media/test.png', external]));
+  });
+
+  it('merges standalone names into referenced assets without adding references', () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: '/media/test.png',
+      displayName: 'test.png',
+      doc: '/docs/a.md',
+      type: 'image',
+    }];
+    processStandaloneUploads(index, aliasEvents.slice(0, 2), new Set(['abc123']), org, repo);
+    expect(index).to.have.lengthOf(1);
+    expect(index[0].originalPath).to.equal(JSON.stringify(['/media/test.png', '/media/test1.png']));
+  });
+
+  it('preserves progressive names across chunks and hash-only reuse', () => {
+    const mediaMap = new Map();
+    aliasEvents.forEach((event) => mergeMedialogChunkIntoMap([event], mediaMap, org, repo));
+    const [media] = mediaMap.values();
+    expect(media.originalPath).to.equal(JSON.stringify(['/media/test.png', '/media/test1.png']));
+    expect(media.displayName).to.equal('test.png');
+  });
+
+  it('removes a verified missing source alias even without preview activity', async () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+      displayName: 'test1.png',
+      doc: '/docs/a.md',
+      type: 'image',
+    }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('index-meta.json')) {
+        return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+      }
+      if (url.includes('index.json')) return Response.json({ media: { data: index } });
+      if (url.includes('/list/')) {
+        return Response.json([{ path: '/adobe/blog/media/test.png', name: 'test', ext: 'png' }]);
+      }
+      if (url.includes('/medialog/') || url.includes('/log/')) return Response.json({ entries: [] });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+        imsToken: 'test',
+        daOrigin: 'https://admin.da.live',
+        daEtcOrigin: 'https://etc.example',
+      });
+      expect(result).to.have.lengthOf(1);
+      expect(result[0].originalPath).to.equal('/media/test.png');
+      expect(result[0].displayName).to.equal('test.png');
+      expect(result[0].doc).to.equal('/docs/a.md');
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('moves an alias to newly previewed content without removing the old asset references', async () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+      displayName: 'test.png',
+      doc: '/docs/a.md',
+      type: 'image',
+    }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('index-meta.json')) {
+        return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+      }
+      if (url.includes('index.json')) return Response.json({ media: { data: index } });
+      if (url.includes('/list/')) {
+        return Response.json(['test', 'test1'].map((name) => ({
+          path: `/adobe/blog/media/${name}.png`, name, ext: 'png',
+        })));
+      }
+      if (url.includes('/medialog/')) {
+        return Response.json({
+          entries: [{
+            ...aliasEvents[1], mediaHash: 'def456', path: '/media_def456.png', timestamp: 4,
+          }],
+        });
+      }
+      if (url.includes('/log/')) return Response.json({ entries: [] });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+        imsToken: 'test',
+        daOrigin: 'https://admin.da.live',
+        daEtcOrigin: 'https://etc.example',
+      });
+      expect(result.find((entry) => entry.hash === 'abc123')).to.include({
+        originalPath: '/media/test.png', doc: '/docs/a.md',
+      });
+      expect(result.find((entry) => entry.hash === 'def456')).to.include({
+        originalPath: '/media/test1.png', displayName: 'test1.png', doc: '',
+      });
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  [403, 503].forEach((status) => {
+    it(`preserves aliases and reports an inconclusive source listing (${status})`, async () => {
+      const index = [{
+        hash: 'abc123',
+        url: aliasEvents[0].path,
+        originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+        displayName: 'test.png',
+        doc: '',
+        type: 'image',
+      }];
+      const warn = sinon.stub(console, 'warn');
+      const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+        if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+        if (url.includes('index-meta.json')) {
+          return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+        }
+        if (url.includes('index.json')) return Response.json({ media: { data: index } });
+        if (url.includes('/list/')) return new Response(null, { status });
+        if (url.includes('/medialog/') || url.includes('/log/')) return Response.json({ entries: [] });
+        throw new Error(`Unexpected fetch: ${url}`);
+      });
+      try {
+        const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+          imsToken: 'test',
+          daOrigin: 'https://admin.da.live',
+          daEtcOrigin: 'https://etc.example',
+        });
+        expect(result[0].originalPath).to.equal(index[0].originalPath);
+        expect(warn.called).to.equal(true);
+      } finally {
+        fetchStub.restore();
+        warn.restore();
+      }
+    });
+  });
+
+  it('allows incremental builds for existing indexes without alias-version metadata', async () => {
+    const timestamp = Date.now();
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
+      if (url.includes('index-meta.json')) {
+        return Response.json({
+          data: [{ lastFetchTime: timestamp, schemaVersion: 2, chunked: true, chunkCount: 1 }],
+        });
+      }
+      if (url.includes('/list/')) {
+        return Response.json(['index-000', 'index-meta'].map((name) => ({
+          name, ext: 'json', lastModified: timestamp,
+        })));
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      expect(await checkReindexEligibility('/adobe/blog', org, repo)).to.deep.equal({
+        shouldReindex: true,
+      });
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('checks all listing pages before removing a source alias', async () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: JSON.stringify(['/media/test.png', '/media/test1.png']),
+      displayName: 'test.png',
+      doc: '',
+      type: 'image',
+    }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('index-meta.json')) {
+        return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+      }
+      if (url.includes('index.json')) return Response.json({ media: { data: index } });
+      if (url.includes('/list/')) {
+        if (options.headers?.['da-continuation-token']) {
+          return Response.json([{ path: '/adobe/blog/media/test1.png', name: 'test1', ext: 'png' }]);
+        }
+        return Response.json([], { headers: { 'da-continuation-token': 'next' } });
+      }
+      if (url.includes('/medialog/') || url.includes('/log/')) return Response.json({ entries: [] });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+        imsToken: 'test',
+        daOrigin: 'https://admin.da.live',
+        daEtcOrigin: 'https://etc.example',
+      });
+      expect(result[0].originalPath).to.equal('/media/test1.png');
+      expect(result[0].displayName).to.equal('test1.png');
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('clears an old asset name when its only source is previewed with different content', () => {
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath: '/media/test1.png',
+      displayName: 'test1.png',
+      doc: '/docs/a.md',
+      type: 'image',
+    }];
+    processStandaloneUploads(index, [{
+      ...aliasEvents[1], mediaHash: 'def456', path: '/media_def456.png', timestamp: 4,
+    }], new Set(['abc123']), org, repo);
+    expect(index.find((entry) => entry.hash === 'abc123')).to.include({
+      originalPath: '', displayName: 'media_abc123.png', doc: '/docs/a.md',
+    });
+  });
+
+  [[], [{ mediaHash: 'abc', operation: 'unlink', path: '/media/logo.png' }]].forEach((entries) => {
+    it(`processes preview withdrawals with ${entries.length ? 'a named unlink' : 'no medialog activity'}`, async () => {
+      const index = [
+        { hash: 'abc', url: 'https://main--blog--adobe.aem.page/media_abc.png', doc: '/docs/a.md', type: 'image' },
+        { hash: '/media/logo.svg', url: 'https://main--blog--adobe.aem.page/media/logo.svg', doc: '', type: 'image', operation: 'auditlog-parsed' },
+      ];
+      const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+        if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+        if (url.includes('index-meta.json')) {
+          return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+        }
+        if (url.includes('index.json')) return Response.json({ media: { data: index } });
+        if (url.includes('/medialog/')) return Response.json({ entries });
+        if (url.includes('/log/')) {
+          return Response.json({
+            entries: [
+              { path: '/docs/a', method: 'DELETE', route: 'preview', timestamp: 2, status: 204 },
+              { path: '/docs/a', method: 'POST', route: 'preview', timestamp: 1, status: 200 },
+              { path: '/docs/a', method: 'POST', route: 'preview', timestamp: 3, status: 500 },
+              { path: '/media/logo.svg', method: 'DELETE', route: 'preview', timestamp: 2, status: 204 },
+            ],
+          });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      });
+      try {
+        const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+          imsToken: 'test',
+          daOrigin: 'https://admin.da.live',
+          daEtcOrigin: 'https://etc.example',
+        });
+        expect(result).to.have.lengthOf(1);
+        expect(result[0].hash).to.equal('abc');
+        expect(result[0].doc).to.equal('');
+      } finally {
+        fetchStub.restore();
+      }
+    });
+  });
+
+  it('does not remove document references based on missing medialog entries', () => {
+    const index = [{
+      hash: 'abc',
+      url: 'https://main--blog--adobe.aem.page/media_abc.png',
+      doc: '/docs/a.md',
+      type: 'image',
+      operation: 'reuse',
+    }];
+    processPageMediaUpdates(
+      index,
+      new Map([['/docs/a.md', [{ timestamp: 1 }]]]),
+      [],
+      new Map([['/docs/a.md', new Set(['abc'])]]),
+      () => {},
+      org,
+      repo,
+    );
+    expect(index[0].doc).to.equal('/docs/a.md');
+  });
 
   it('mergeMedialogChunkIntoMap marks same-site rows without doc as unused', () => {
     const mediaMap = new Map();
@@ -80,7 +405,7 @@ describe('medialog indexing', () => {
       doc: '/docs/p',
       type: 'image',
     }];
-    removeOrOrphanMedia(idx, idx[0], '/docs/p', []);
+    removeOrOrphanMedia(idx, idx[0], '/docs/p');
     expect(idx).to.have.lengthOf(1);
     expect(idx[0].doc).to.equal('');
     expect(idx[0].originalPath).to.equal('/assets/icons/orphan.png');
@@ -93,7 +418,7 @@ describe('medialog indexing', () => {
       doc: '/docs/p',
       type: 'image',
     }];
-    removeOrOrphanMedia(idx, idx[0], '/docs/p', []);
+    removeOrOrphanMedia(idx, idx[0], '/docs/p');
     expect(idx[0].doc).to.equal('');
   });
 });

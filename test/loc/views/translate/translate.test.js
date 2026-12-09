@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
-import '../../../../nx/blocks/loc/views/translate/translate.js';
+import { render } from 'da-lit';
+import { saveErrorsToError } from '../../../../nx/blocks/loc/views/translate/translate.js';
 
 function createTranslateEl() {
   const el = document.createElement('nx-loc-translate');
@@ -74,17 +75,145 @@ describe('NxLocTranslate - Send All retry', () => {
         throw failure;
       };
 
-      await el.handleSendAll().catch((error) => {
-        expect(error).to.equal(failure);
-      });
+      await el.handleSendAll();
 
       expect(state.message).to.equal(undefined);
       expect(state.busy).to.equal(true);
       expect(el._sendAllBusy).to.equal(false);
-      expect(el._message).to.deep.equal(managed
-        ? { text: failure.message, type: 'error' }
-        : undefined);
+      expect(el._message).to.deep.equal({ text: failure.message, type: 'error' });
     });
+  });
+});
+
+describe('NxLocTranslate - Send All saves finished languages', () => {
+  [false, true].forEach((managed) => {
+    it(`waits for the save and shows its errors with managed status ${managed}`, async () => {
+      const el = createTranslateEl();
+      el._service = {
+        connector: { supportsManagedStatus: managed, sendAllLanguages: async () => {} },
+      };
+      el.getBaseTranslationConf = async () => ({ langs: [], langsWithUrls: [], urls: [] });
+      let saveDone = false;
+      el.checkAndSaveLangs = async () => {
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+        saveDone = true;
+        throw saveErrorsToError([{ text: 'Error saving French (/a): 500' }]);
+      };
+
+      await el.handleSendAll();
+
+      expect(saveDone).to.equal(true);
+      expect(el._sendAllBusy).to.equal(false);
+      expect(el._message).to.deep.equal({ text: 'Error saving French (/a): 500', type: 'error' });
+    });
+  });
+});
+
+describe('saveErrorsToError', () => {
+  const errors = (count) => Array.from({ length: count }, (_, i) => ({ text: `Error ${i + 1}` }));
+
+  it('uses the only error as the message', () => {
+    const error = saveErrorsToError(errors(1));
+    expect(error.message).to.equal('Error 1');
+    expect(error.items).to.equal(undefined);
+  });
+
+  it('lists up to five errors', () => {
+    const error = saveErrorsToError(errors(5));
+    expect(error.message).to.equal('5 items failed to save:');
+    expect(error.items).to.deep.equal(['Error 1', 'Error 2', 'Error 3', 'Error 4', 'Error 5']);
+  });
+
+  it('summarizes errors past the first five', () => {
+    const error = saveErrorsToError(errors(100));
+    expect(error.message).to.equal('100 items failed to save:');
+    expect(error.items).to.have.length(6);
+    expect(error.items[5]).to.equal('…and 95 more.');
+  });
+});
+
+describe('NxLocTranslate - Get status errors', () => {
+  const setup = (statusMessage, saveMessage) => {
+    const el = createTranslateEl();
+    el._service = {
+      connector: { getStatusAll: async () => el.handleMessage(statusMessage) },
+    };
+    el.getBaseTranslationConf = async () => ({ langs: [], urls: [] });
+    el.checkAndSaveLangs = async () => {
+      el.handleMessage({ text: 'Checking for languages to save' });
+      el.handleMessage(saveMessage);
+    };
+    el.handleSaveLangs = () => {};
+    return el;
+  };
+
+  it('keeps a status error visible after checking languages to save', async () => {
+    const error = { type: 'error', text: 'Translated reported 2 failures:', items: ['a', 'b'] };
+    const el = setup(error, undefined);
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.equal(error);
+  });
+
+  it('prefers a newer error from saving languages', async () => {
+    const saveError = { type: 'error', text: 'Save failed.' };
+    const el = setup({ type: 'error', text: 'Status failed.' }, saveError);
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.equal(saveError);
+  });
+
+  it('clears the message when status had no error', async () => {
+    const el = setup(undefined, undefined);
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.equal(undefined);
+  });
+
+  it('shows save errors and still persists the status', async () => {
+    const el = setup(undefined, undefined);
+    el.checkAndSaveLangs = async () => {
+      throw saveErrorsToError([{ text: 'Error saving French (/a): 500' }, { text: 'Error saving German (/a): 500' }]);
+    };
+    let persisted = 0;
+    el.handleSaveLangs = () => { persisted += 1; };
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.deep.equal({
+      text: '2 items failed to save:',
+      type: 'error',
+      items: ['Error saving French (/a): 500', 'Error saving German (/a): 500'],
+    });
+    expect(el._getStatusBusy).to.equal(false);
+    expect(persisted).to.equal(1);
+  });
+});
+
+describe('NxLocTranslate - service link', () => {
+  const renderLink = (service) => {
+    const el = createTranslateEl();
+    el._options = { service };
+    const target = document.createElement('p');
+    render(el.renderServiceLink(), target);
+    return target;
+  };
+
+  it('links the service name when the connector set a link', () => {
+    const target = renderLink({ name: 'Translated', link: 'https://os.translated.com/orgs/1/request-groups/id_order_group/g' });
+    const a = target.querySelector('a');
+    expect(a.textContent).to.equal('Translated');
+    expect(a.href).to.equal('https://os.translated.com/orgs/1/request-groups/id_order_group/g');
+    expect(a.target).to.equal('_blank');
+  });
+
+  it('shows the plain service name without a link', () => {
+    const target = renderLink({ name: 'Translated' });
+    expect(target.querySelector('a')).to.equal(null);
+    expect(target.textContent).to.equal('Translated');
   });
 });
 
@@ -124,5 +253,92 @@ describe('NxLocTranslate - checkAndSaveLangs serialization', () => {
 
     expect(caught.message).to.equal('boom');
     expect(calls).to.deep.equal(['a', 'b']);
+  });
+});
+
+/**
+ * Creates an unattached translate element with the collaborators of
+ * `handleGetStatus` stubbed out.
+ * @param {Object} params
+ * @param {Function} params.getStatusAll - Stub for the connector's getStatusAll.
+ * @returns {{ el: HTMLElement, calls: { saved: number } }} The element and call counters.
+ */
+function createEl({ getStatusAll }) {
+  const el = document.createElement('nx-loc-translate');
+  const calls = { saved: 0 };
+  el._service = { connector: { getStatusAll } };
+  el.getBaseTranslationConf = async () => ({ langs: [] });
+  el.checkAndSaveLangs = async () => {};
+  el.handleSaveLangs = () => { calls.saved += 1; };
+  return { el, calls };
+}
+
+describe('Translate view handleGetStatus', () => {
+  it('ignores a second call while a status check is in flight', async () => {
+    let release;
+    let started = 0;
+    const getStatusAll = () => {
+      started += 1;
+      return new Promise((resolve) => { release = resolve; });
+    };
+    const { el, calls } = createEl({ getStatusAll });
+
+    const first = el.handleGetStatus();
+    await new Promise((resolve) => { setTimeout(resolve); });
+    await el.handleGetStatus();
+    expect(started).to.equal(1);
+
+    release();
+    await first;
+    expect(calls.saved).to.equal(1);
+  });
+
+  it('allows another check once the previous one finishes', async () => {
+    let started = 0;
+    const { el } = createEl({ getStatusAll: async () => { started += 1; } });
+
+    await el.handleGetStatus();
+    await el.handleGetStatus();
+
+    expect(started).to.equal(2);
+  });
+
+  it('clears the busy flag when the status check throws', async () => {
+    let started = 0;
+    const getStatusAll = async () => {
+      started += 1;
+      if (started === 1) throw new Error('boom');
+    };
+    const { el } = createEl({ getStatusAll });
+    const messages = [];
+    el.handleMessage = (message) => { messages.push(message); };
+
+    await el.handleGetStatus();
+    expect(messages).to.deep.equal([{ text: 'boom', type: 'error' }]);
+
+    await el.handleGetStatus();
+    expect(started).to.equal(2);
+  });
+});
+
+describe('NxLocTranslate - Get status visibility', () => {
+  const elWith = (translations) => {
+    const el = document.createElement('nx-loc-translate');
+    el._translateLangs = translations.map((translation, i) => ({ code: `l${i}`, translation }));
+    return el;
+  };
+
+  it('offers Get status while a lang is still translating', () => {
+    expect(elWith([{ status: '40% translated' }]).canGetStatus).to.equal(true);
+  });
+
+  it('offers Get status when every remaining lang has a pending cancel', () => {
+    const el = elWith([{ status: 'cancelling', cancelPending: true }, { status: 'complete' }]);
+    expect(el.incompleteLangs).to.equal(0);
+    expect(el.canGetStatus).to.equal(true);
+  });
+
+  it('hides Get status when nothing is left to check', () => {
+    expect(elWith([{ status: 'complete' }, { status: 'cancelled' }]).canGetStatus).to.equal(false);
   });
 });

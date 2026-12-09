@@ -322,6 +322,44 @@ describe('getRepositoryConfig', () => {
     }
   });
 
+  it('sets disableLocalUpload only when aem.assets.disableLocalUpload is true', async () => {
+    const orgFetch = window.fetch;
+    window.fetch = makeFetch({
+      '/rcfg/noupload/': makeSheet([
+        { key: 'aem.repositoryId', value: 'author-p61-e61.adobeaemcloud.com' },
+        { key: 'aem.assets.disableLocalUpload', value: 'TRUE' },
+      ]),
+      '/rcfg/upload/': makeSheet([
+        { key: 'aem.repositoryId', value: 'author-p62-e62.adobeaemcloud.com' },
+      ]),
+    });
+    try {
+      expect((await getRepositoryConfig('rcfg', 'noupload')).disableLocalUpload).to.be.true;
+      expect((await getRepositoryConfig('rcfg', 'upload')).disableLocalUpload).to.be.false;
+    } finally {
+      window.fetch = orgFetch;
+    }
+  });
+
+  it('allows site config to re-enable uploads over an org disableLocalUpload', async () => {
+    const orgFetch = window.fetch;
+    window.fetch = makeFetch({
+      '/upload-precedence/site/': makeSheet([
+        { key: 'aem.assets.disableLocalUpload', value: 'false' },
+      ]),
+      '/upload-precedence/': makeSheet([
+        { key: 'aem.repositoryId', value: 'author-p63-e63.adobeaemcloud.com' },
+        { key: 'aem.assets.disableLocalUpload', value: 'true' },
+      ]),
+    });
+    try {
+      const cfg = await getRepositoryConfig('upload-precedence', 'site');
+      expect(cfg.disableLocalUpload).to.be.false;
+    } finally {
+      window.fetch = orgFetch;
+    }
+  });
+
   it('allows site config to enable approved-only over an org opt-out', async () => {
     const orgFetch = window.fetch;
     window.fetch = makeFetch({

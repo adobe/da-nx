@@ -90,5 +90,6 @@ export async function getRepositoryConfig(owner, repo) {
     imageType,
     mimeRenditionOverrides: parseMimeRenditions(getValue('aem.asset.mime.renditions')),
     siteImageModifiers: parseSiteImageModifiers(getValue('aem.asset.image.modifiers')),
+    disableLocalUpload: getValue('aem.assets.disableLocalUpload')?.toLowerCase() === 'true',
   };
 }

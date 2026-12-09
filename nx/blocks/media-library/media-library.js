@@ -1,5 +1,5 @@
 import { html, LitElement } from 'da-lit';
-import { loadStyle } from '../../../nx2/utils/utils.js';
+import { loadStyle, setPageTitle } from '../../../nx2/utils/utils.js';
 import { loadMediaSheet, buildMediaIndexStructures, getUsageIndexKey } from './ui/data.js';
 import { copyMediaToClipboard, exportToCsv } from './core/export.js';
 import {
@@ -13,8 +13,8 @@ import {
   isMediaLibraryPluginMode,
   sortMediaData,
   deduplicateMediaByHash,
-  checkSiteAuthRequired,
-  livePreviewLogin,
+  getSitePreviewImageUrl,
+  verifyPreviewImage,
 } from './core/utils.js';
 import {
   getDedupeKey, setMediaHashRuntimeHosts, clearMediaHashRuntimeHost,
@@ -38,6 +38,7 @@ import {
   getAppState, updateAppState, onStateChange, showNotification, dismissNotification,
 } from './core/state.js';
 import { getMessage } from './core/messages.js';
+import { isSignInRedirectPending } from './core/ims-adapter.js';
 import { initService, disposeService, triggerBuild } from './indexing/coordinator.js';
 import { handleIndexingEvent } from './core/indexing-adapter.js';
 import { fetchSidekickConfig } from './indexing/admin-api.js';
@@ -116,6 +117,8 @@ const MEDIA_LIBRARY_CACHE_KEYS = [
 class NxMediaLibrary extends LitElement {
   static properties = {
     sitePath: { state: true },
+    siteAuthInfo: { state: true },
+    _previewChecking: { state: true },
     _appState: { state: true },
   };
 
@@ -139,6 +142,9 @@ class NxMediaLibrary extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [sl, slComponents, topbarStyles, style];
 
     this._unsubscribe = onStateChange(MEDIA_LIBRARY_STATE_KEYS, (state) => {
+      if (state.progressiveMediaData?.length) {
+        this.checkPreviewAccess(state.progressiveMediaData);
+      }
       this._appState = state;
     });
 
@@ -149,7 +155,9 @@ class NxMediaLibrary extends LitElement {
 
     this._modalResolveUnsubscribe = onStateChange(['mediaData', 'progressiveMediaData'], () => {
       const state = getAppState();
-      if (state.selectedMediaKey) this._attemptModalResolution();
+      if (state.selectedMediaKey) {
+        this._attemptModalResolution({ referencesLoading: state.isLoadingData });
+      }
     });
 
     document.querySelector('.nx-app')?.classList.add('has-media-library');
@@ -222,8 +230,9 @@ class NxMediaLibrary extends LitElement {
     super.update(changedProperties);
   }
 
-  async initializeMediaHashRuntimeHost(org, repo) {
+  async initializeMediaHashRuntimeHost(org, repo, generation) {
     const config = await fetchSidekickConfig(org, repo, 'main');
+    if (generation !== this._previewGeneration) return;
     const route = Array.isArray(config?.routes) ? config.routes[0] : config?.routes;
     setMediaHashRuntimeHosts(
       config?.host,
@@ -241,10 +250,13 @@ class NxMediaLibrary extends LitElement {
     }
 
     // Hydrate from URL after site validation and initial load complete
-    if (!this._hasHydrated && changedProperties.has('_appState')) {
+    if (!this._hasHydrated
+      && (changedProperties.has('_appState') || changedProperties.has('_previewChecking'))) {
       const state = this._appState;
       // Trigger hydration when site validated and loading complete (even if empty)
-      if (state.sitePathValid && !state.isLoadingData && !state.isValidating) {
+      if (state.sitePathValid && !state.isLoadingData && !state.isValidating
+        && !this._previewChecking
+        && !this.siteAuthInfo?.error && !this.siteAuthInfo?.authFailed) {
         this._hasHydrated = true;
         this._hydrateStateFromUrl();
       }
@@ -472,11 +484,15 @@ class NxMediaLibrary extends LitElement {
     }
   }
 
-  _attemptModalResolution() {
+  _attemptModalResolution({ mediaData, referencesLoading = false } = {}) {
+    if (this.siteAuthInfo?.error || this.siteAuthInfo?.authFailed || this._previewChecking) return;
     const state = getAppState();
-    if (!state.selectedMediaKey) return;
+    if (state.isValidating) return;
+    const params = !this._hasHydrated ? parseRouteState().params : null;
+    const mediaKey = state.selectedMediaKey || params?.get('media');
+    if (!mediaKey) return;
 
-    let sourceData = state.mediaData;
+    let sourceData = mediaData || state.mediaData;
 
     if ((!sourceData || sourceData.length === 0) && state.progressiveMediaData?.length > 0) {
       sourceData = state.progressiveMediaData;
@@ -486,7 +502,7 @@ class NxMediaLibrary extends LitElement {
 
     const matchedItem = sourceData.find((item) => {
       const key = getDedupeKey(item.url);
-      return key === state.selectedMediaKey;
+      return key === mediaKey;
     });
 
     if (matchedItem && isUiExcludedMediaItem(matchedItem)) {
@@ -497,21 +513,29 @@ class NxMediaLibrary extends LitElement {
 
     if (matchedItem) {
       const modal = this.shadowRoot.querySelector('nx-media-info');
+      const usageData = referencesLoading
+        ? undefined : state.usageIndex?.get(getUsageIndexKey(matchedItem)) || [];
+      const initialTab = state.selectedMediaKey ? state.selectedMediaTab : params?.get('tab');
       const dialogEl = modal?.shadowRoot?.querySelector('dialog');
       const dialogOpen = dialogEl?.open === true;
       if (dialogOpen && modal?.media?.url) {
         const currentKey = getDedupeKey(modal.media.url);
-        if (currentKey === state.selectedMediaKey) {
+        if (currentKey === mediaKey) {
+          modal.usageData = usageData;
+          modal.referencesLoading = referencesLoading;
+          modal.isIndexing = state.isIndexing;
           return;
         }
       }
       modal.show({
         media: matchedItem,
-        usageData: state.usageIndex?.get(getUsageIndexKey(matchedItem)) || [],
+        usageData,
+        referencesLoading,
         org: state.org,
         repo: state.repo,
+        usePreviewDaLive: this.siteAuthInfo?.requiresAuth || false,
         isIndexing: state.isIndexing,
-        initialTab: state.selectedMediaTab,
+        initialTab: initialTab === 'metadata' ? 'metadata' : 'usage',
       });
     }
   }
@@ -564,6 +588,14 @@ class NxMediaLibrary extends LitElement {
   async initialize() {
     if (!this.sitePath) return;
 
+    disposeService();
+    this.siteAuthInfo = undefined;
+    this._previewChecking = true;
+    this._previewChecked = false;
+    this._previewCheckPromise = null;
+    this._previewGeneration = (this._previewGeneration || 0) + 1;
+    const generation = this._previewGeneration;
+
     // Reset hydration flag for new site
     this._hasHydrated = false;
 
@@ -572,6 +604,10 @@ class NxMediaLibrary extends LitElement {
       org: this.org,
       repo: this.repo,
       isIndexing: false,
+      mediaData: [],
+      processedData: null,
+      usageIndex: new Map(),
+      progressiveMediaData: [],
       isBackgroundRefreshInProgress: false,
       indexLockedByOther: false,
       isValidating: true,
@@ -583,8 +619,11 @@ class NxMediaLibrary extends LitElement {
 
     try {
       const validation = await validateSitePath(this.sitePath);
+      if (generation !== this._previewGeneration) return;
 
       if (!validation.valid) {
+        if (isSignInRedirectPending()) return;
+        this._previewChecking = false;
         updateAppState({
           isValidating: false,
           validationError: validation.error,
@@ -597,28 +636,14 @@ class NxMediaLibrary extends LitElement {
       const org = validation.org || this.org;
       const repo = validation.repo || this.repo;
 
-      await this.initializeMediaHashRuntimeHost(org, repo);
-
-      const siteAuthInfo = await checkSiteAuthRequired(org, repo);
-      this.siteAuthInfo = siteAuthInfo;
-
-      if (siteAuthInfo.requiresAuth) {
-        const authSuccess = await livePreviewLogin(org, repo);
-        this.siteAuthInfo.authFailed = !authSuccess;
-      }
+      await this.initializeMediaHashRuntimeHost(org, repo, generation);
+      if (generation !== this._previewGeneration) return;
+      this.siteAuthInfo = {};
 
       updateAppState({
         sitePathValid: true,
         validationError: null,
         validationSuggestion: null,
-        persistentError: this.siteAuthInfo?.authFailed
-          ? {
-            message: getMessage('PROTECTED_SITE_IMAGES_WARNING'),
-            link: `https://main--${repo}--${org}.aem.page/`,
-            linkText: 'Home Page',
-            suffix: 'and reopen the plugin',
-          }
-          : null,
         isValidating: false,
       });
 
@@ -649,6 +674,8 @@ class NxMediaLibrary extends LitElement {
       // Load media data (runs concurrently with lock check)
       await this.loadMediaData();
     } catch (error) {
+      if (generation !== this._previewGeneration) return;
+      this._previewChecking = false;
       updateAppState({
         isValidating: false,
         validationError: error.message,
@@ -658,6 +685,7 @@ class NxMediaLibrary extends LitElement {
   }
 
   async loadMediaData() {
+    const generation = this._previewGeneration;
     try {
       updateAppState({ isLoadingData: true });
 
@@ -666,6 +694,7 @@ class NxMediaLibrary extends LitElement {
       let chunk0Rendered = false;
 
       const onProgressiveChunk = (chunkData, chunkIndex, totalChunks) => {
+        if (generation !== this._previewGeneration) return;
         // Accumulate data from each chunk
         accumulatedData = [...accumulatedData, ...chunkData];
 
@@ -688,15 +717,23 @@ class NxMediaLibrary extends LitElement {
         this.sitePath,
         onProgressiveChunk,
       );
+      if (generation !== this._previewGeneration) return;
 
       updateAppState({
         indexMissing: !!indexMissing,
       });
 
       const finalData = accumulatedData.length > 0 ? accumulatedData : data;
+      this._attemptModalResolution({ mediaData: finalData, referencesLoading: true });
       await this.setMediaData(finalData);
+      if (generation !== this._previewGeneration) return;
       updateAppState({ isLoadingData: false, isProgressiveLoading: false });
+      this._attemptModalResolution();
     } catch (error) {
+      if (generation !== this._previewGeneration) return;
+      this._previewChecking = false;
+      const modal = this.shadowRoot.querySelector('nx-media-info');
+      if (modal?.referencesLoading) modal.referencesLoading = false;
       updateAppState({
         isLoadingData: false,
         isProgressiveLoading: false,
@@ -731,9 +768,11 @@ class NxMediaLibrary extends LitElement {
   }
 
   async setMediaData(rawData) {
+    const generation = this._previewGeneration;
     const isEmpty = !rawData || rawData.length === 0;
 
     if (isEmpty) {
+      if (!this._previewCheckPromise) this._previewChecking = false;
       updateAppState({
         mediaData: [],
         usageIndex: new Map(),
@@ -756,6 +795,9 @@ class NxMediaLibrary extends LitElement {
       ? sanitizedMediaData.filter((item) => !item.doc || item.doc === '' || item.doc.startsWith(basePath))
       : sanitizedMediaData;
 
+    const allowed = await this.checkPreviewAccess(filteredMediaData);
+    if (!allowed || generation !== this._previewGeneration) return;
+
     const { uniqueItems, usageIndex } = buildMediaIndexStructures(filteredMediaData);
 
     const processedData = await processMediaData(
@@ -764,6 +806,7 @@ class NxMediaLibrary extends LitElement {
       this.org,
       this.repo,
     );
+    if (generation !== this._previewGeneration) return;
     const enrichedMediaData = enrichMediaItemsWithUsage(uniqueItems, processedData);
 
     updateAppState({
@@ -777,17 +820,63 @@ class NxMediaLibrary extends LitElement {
     this._resultSummaryCache = null;
   }
 
+  checkPreviewAccess(mediaData) {
+    if (!this.siteAuthInfo) return Promise.resolve(false);
+    if (this.siteAuthInfo.authFailed || this.siteAuthInfo.error) return Promise.resolve(false);
+    if (this._previewChecked) return Promise.resolve(true);
+    if (this._previewCheckPromise) {
+      return this._previewCheckPromise.then((allowed) => {
+        if (!allowed || this._previewChecked) return allowed;
+        return this.checkPreviewAccess(mediaData);
+      });
+    }
+
+    const hrefs = [...new Set(mediaData
+      .map((item) => getSitePreviewImageUrl(item, this.org, this.repo))
+      .filter(Boolean))];
+    if (!hrefs.length) {
+      this._previewChecking = false;
+      return Promise.resolve(true);
+    }
+
+    const generation = this._previewGeneration;
+    this._previewChecking = true;
+    this._previewCheckPromise = (async () => {
+      for (const href of hrefs) {
+        const result = await verifyPreviewImage(href, this.org, this.repo);
+        if (generation !== this._previewGeneration) return false;
+        if (result.authFailed || result.error) {
+          this.siteAuthInfo = { ...result };
+          this.shadowRoot.querySelector('nx-media-info')?.close?.();
+          return false;
+        }
+        if (!result.missing && result.status !== 404 && result.status !== 410) {
+          this.siteAuthInfo = { requiresAuth: result.requiresAuth };
+          this._previewChecked = true;
+          return true;
+        }
+      }
+      return true;
+    })().then((allowed) => {
+      if (generation !== this._previewGeneration) return false;
+      this._previewCheckPromise = null;
+      this._previewChecking = false;
+      return allowed;
+    });
+    return this._previewCheckPromise;
+  }
+
   render() {
     if (!this.sitePath) {
       return html`<nx-media-onboard @site-selected=${this.handleSiteSelected}></nx-media-onboard>`;
     }
 
-    if (this._appState.isValidating) {
+    if (this._appState.isValidating || this._previewChecking) {
       return html`
         <div class="validation-state">
           <div class="validation-content indexing-state">
             <div class="indexing-spinner"></div>
-            <p class="indexing-message">${isMediaLibraryPluginMode() ? getMessage('UI_LOADING') : getMessage('UI_DISCOVERING')}</p>
+            <p class="indexing-message">${isMediaLibraryPluginMode() ? getMessage('UI_LOADING') : getMessage('UI_LOADING_MEDIA')}</p>
           </div>
         </div>
       `;
@@ -795,6 +884,24 @@ class NxMediaLibrary extends LitElement {
 
     if (!this._appState.sitePathValid && this._appState.validationError) {
       return this.renderErrorState();
+    }
+
+    if (this.siteAuthInfo?.error || this.siteAuthInfo?.authFailed) {
+      return html`
+        <div class="preview-auth-state">
+          <section class="preview-auth-dialog" role="dialog" aria-labelledby="preview-auth-heading">
+            <h2 id="preview-auth-heading">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_DENIED' : 'UI_PREVIEW_CHECK_FAILED')}</h2>
+            <p role="alert">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_HINT' : 'UI_PREVIEW_CHECK_HINT')}</p>
+            <div class="preview-auth-actions">
+              ${this.siteAuthInfo.authFailed ? html`
+                <a class="view-btn" href="https://main--${this.repo}--${this.org}.aem.page/"
+                  target="_blank" rel="noopener noreferrer">${getMessage('UI_OPEN_PREVIEW_SITE')}</a>
+              ` : ''}
+              <button class="view-btn" type="button" @click=${() => this.initialize()}>${getMessage('UI_REFRESH')}</button>
+            </div>
+          </section>
+        </div>
+      `;
     }
 
     return html`
@@ -903,7 +1010,7 @@ class NxMediaLibrary extends LitElement {
 
     // Show loading state when initially loading data (before any chunks arrive)
     if (this._appState.isLoadingData && !hasData) {
-      return this.renderIndexingState();
+      return this.renderIndexingState({ isLoading: true });
     }
 
     // Only show "Discovering..." full-screen state when truly no data exists
@@ -943,8 +1050,20 @@ class NxMediaLibrary extends LitElement {
         .pluginMode=${pluginMode}
         @mediaClick=${this.handleMediaClick}
         @mediaCopy=${this.handleMediaCopy}
+        @preview-access-error=${this.handlePreviewAccessError}
       ></nx-media-grid>
     `;
+  }
+
+  handlePreviewAccessError({ detail }) {
+    if (this.siteAuthInfo?.authFailed || this.siteAuthInfo?.error) return;
+    if (detail.recheckMedia) {
+      this._previewChecked = false;
+      this.checkPreviewAccess([detail.recheckMedia]);
+      return;
+    }
+    this.siteAuthInfo = { ...this.siteAuthInfo, ...detail };
+    this.shadowRoot.querySelector('nx-media-info')?.close?.();
   }
 
   renderErrorState() {
@@ -958,8 +1077,10 @@ class NxMediaLibrary extends LitElement {
     `;
   }
 
-  renderIndexingState() {
-    const label = isMediaLibraryPluginMode() ? getMessage('UI_LOADING') : getMessage('UI_DISCOVERING');
+  renderIndexingState({ isLoading = false } = {}) {
+    const label = isMediaLibraryPluginMode()
+      ? getMessage('UI_LOADING')
+      : getMessage(isLoading ? 'UI_LOADING_MEDIA' : 'UI_DISCOVERING');
     return html`
       <div class="indexing-state">
         <div class="indexing-spinner"></div>
@@ -1239,7 +1360,7 @@ let hashChangeHandler = null;
 let popstateHandler = null;
 
 export default function init(el) {
-  document.title = 'Media Library';
+  setPageTitle('Media Library');
   el.innerHTML = '';
 
   if (hashChangeHandler) {
