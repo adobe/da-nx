@@ -79,8 +79,7 @@ class NxSnapshotAdmin extends LitElement {
   }
 
   handleNew() {
-    const { org, site } = getOrgSite();
-    this._snapshots = [{ org, site, open: true }, ...this._snapshots];
+    this._snapshots = [{ ...getOrgSite(), open: true }, ...this._snapshots];
   }
 
   handleDelete(snapshot) {

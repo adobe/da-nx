@@ -160,7 +160,7 @@ describe('NxSnapshotAdmin', () => {
 
     it('Gives the new snapshot the org and site its list was loaded for', () => {
       setOrgSite('new-org', 'new-site');
-      el._snapshots = [{ org: 'new-org', site: 'new-site', name: 'existing' }];
+      el._snapshots = [{ name: 'existing' }];
       el.handleNew();
       expect(el._snapshots[0].org).to.equal('new-org');
       expect(el._snapshots[0].site).to.equal('new-site');
