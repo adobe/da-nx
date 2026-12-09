@@ -242,6 +242,15 @@ export function siteRelativePathFromImageUrl(imageUrl) {
   }
 }
 
+export function contentDaLiveHrefForAttribute(href) {
+  if (!href) return href;
+  try {
+    return new URL(href).href;
+  } catch {
+    return href;
+  }
+}
+
 // Deliberately path-based, not content-addressed: an image shared across pages saves a
 // separate copy per page today (dedup is left to a future job over /translated-images).
 export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
@@ -281,7 +290,7 @@ function imageSourcesByKey({ document, translatedOnly = false }) {
   document.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute('src');
     if (translatedOnly && !isTranslatedImagePath(src)) return;
-    bySrc.set(canonicalImageKey(src), src);
+    bySrc.set(canonicalImageKey(src), contentDaLiveHrefForAttribute(src));
   });
   return bySrc;
 }
@@ -612,15 +621,6 @@ export async function fetchBlobFromSignedUrl(signedURL) {
 }
 
 /** Encode delivery URL for HTML src/srcset (spaces → %20, valid srcset). */
-export function contentDaLiveHrefForAttribute(href) {
-  if (!href) return href;
-  try {
-    return new URL(href).href;
-  } catch {
-    return href;
-  }
-}
-
 function isAbsoluteContentDaLiveUrl(href) {
   if (!href || href.startsWith('./') || href.startsWith('../')) return false;
   try {
