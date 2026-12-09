@@ -1,3 +1,17 @@
+# [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+
+### Features
+
+* **sdk:** compare explicit DA source paths ([e1415c0](https://github.com/adobe/da-nx/commit/e1415c0683776632be438e50bdef1d6010ab6916))
+
+# [1.74.0](https://github.com/adobe/da-nx/compare/v1.73.3...v1.74.0) (2026-12-09)
+
+
+### Features
+
+* support aem.assets.disableLocalUpload for AEM Assets only sites ([#1105](https://github.com/adobe/da-nx/issues/1105)) ([689c8ba](https://github.com/adobe/da-nx/commit/689c8ba17a04b254c33b9f909801297ba44cc29e)), closes [adobe/da-live#1395](https://github.com/adobe/da-live/issues/1395)
+
 ## [1.73.3](https://github.com/adobe/da-nx/compare/v1.73.2...v1.73.3) (2026-12-09)
 
 
