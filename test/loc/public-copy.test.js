@@ -137,12 +137,20 @@ describe('Shared loc copy', () => {
 
   it('rolls out annotated content using the same injected dependencies', async () => {
     const url = { source: SOURCE, destination: DESTINATION };
-    await copy.rolloutCopy(url, 'Rollout', { labelLocal: 'Local', labelUpstream: 'Upstream' });
+    await copy.rolloutCopy(url, 'Rollout', { labelLocal: 'Local', labelUpstream: 'Source' });
     expect(url.status).to.equal('success');
     const saved = await fetch.args[2][1].body.get('data').text();
     expect(saved).to.include('diff-label-local');
     expect(saved).to.include('diff-label-upstream');
     expect(loadConfig.firstCall.args[0]).to.deep.equal({ org: 'target-org', site: 'target-site' });
+  });
+
+  it('defaults review labels to Local and Source', async () => {
+    const url = { source: SOURCE, destination: DESTINATION };
+    await copy.rolloutCopy(url, 'Rollout');
+    const saved = await fetch.args[2][1].body.get('data').text();
+    expect(saved).to.include('<div>diff-label-local</div><div>Local</div>');
+    expect(saved).to.include('<div>diff-label-upstream</div><div>Source</div>');
   });
 
   it('rolls out into an existing empty destination by overwriting it', async () => {

@@ -293,7 +293,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(link.textContent).to.equal('/en-nl/page');
   });
 
-  it('lists pages where upstream removed an edited block or reordered blocks, each linking to the editor', async () => {
+  it('lists pages where source removed an edited block or reordered blocks, each linking to the editor', async () => {
     siteConfig = OPTED_IN;
     const synced = document.implementation.createHTMLDocument();
     synced.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1><p>B</p><p>C</p></div></main>';
@@ -311,8 +311,8 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(container.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
     const notes = [...container.querySelectorAll('.review-note')].map((note) => note.textContent);
     expect(notes).to.deep.equal([
-      'Upstream removed a block these pages edited (local version kept):',
-      'Upstream reordered blocks on these pages (some moves not applied):',
+      'Source removed a block these pages edited (local version kept):',
+      'Source reordered blocks on these pages (some moves not applied):',
     ]);
     const links = [...container.querySelectorAll('.review-list a')].map((link) => link.getAttribute('href'));
     expect(links).to.deep.equal(['https://da.live/edit#/org/optin/en-nl/page', 'https://da.live/edit#/org/optin/en-nl/other']);

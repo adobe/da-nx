@@ -33,7 +33,7 @@ The SDK does not wrap these helpers; it is reserved for host actions the DA REST
 | `msg` | Version label prefix; the saved version is labeled `<msg> - Rolled Out`. |
 | `sourceContent` | Optional content supplied by the caller instead of reading `urlSource`. |
 | `normalizeImages` | Optional synchronous merge hook receiving normalized source and target documents. |
-| `labelLocal`, `labelUpstream` | Optional merge review labels stored in DA metadata. |
+| `labelLocal`, `labelUpstream` | Optional merge review labels stored in DA metadata. They default to `Local` and `Source`. |
 
 ## Behavior
 

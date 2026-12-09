@@ -140,11 +140,11 @@ may be wrong (notation: baseline → upstream / destination; rules defined in da
 |---|---|---|---|
 | 1 | Both edited the same block (`A B C` → `A G C` / `A L C`) | `A L C` | skipped |
 | 2 | The page deleted a block upstream edited (`A B C` → `A B2 C` / `A C`) | `A C` | skipped |
-| 3 | Upstream deleted a block the page edited (`A B C` → `A C` / `A L C`) | `A L C` | skipped, and the page is listed under "upstream removed an edited block" |
+| 3 | Upstream deleted a block the page edited (`A B C` → `A C` / `A L C`) | `A L C` | skipped, and the page is listed under "source removed an edited block" |
 | 4 | Upstream moved and edited a block the page edited (`A X B C` → `A B C X2` / `A Xl B C`) | `A Xl B C X2`, `Xl` marked Local, kind `removed`, and the insert `X2` is applied | needs review |
 | 5 | Upstream removed one of two identical copies, the page edited one (`A B B C` → `A B C` / `A B Bl C`) | `A B Bl C`, `Bl` marked Local, kind `removed`, the twin stays | needs review |
-| 6 | Upstream's change also covers blocks the page didn't touch (`A B C` → `A2 Y B C` / `L B C`) | upstream's `A2 Y` (Upstream) before `L` (Local), then `B C` | needs review |
-| 7a | Upstream added content to a section the page removed | the new blocks marked Upstream, kind `added`, at the end of the section before it | needs review |
+| 6 | Upstream's change also covers blocks the page didn't touch (`A B C` → `A2 Y B C` / `L B C`) | upstream's `A2 Y` (Source) before `L` (Local), then `B C` | needs review |
+| 7a | Upstream added content to a section the page removed | the new blocks marked Source, kind `added`, at the end of the section before it | needs review |
 | 7b | Upstream deleted a section the page edited (`\| A \| B C` → `\| A` / `\| A \| Bl C`) | the page's blocks in that section marked Local, kind `removed` | needs review |
 | 7c | Upstream's change in a conflict adds or removes a section break, or new upstream blocks would land before the page's first section | the destination's version, no markers | needs review |
 | 8 | Both inserted at the same spot, one of them with a section break | the destination's version, no markers | needs review |
@@ -166,23 +166,23 @@ may be wrong (notation: baseline → upstream / destination; rules defined in da
   state, they are listed once: their records move to upstream's blocks, paired with the page's as in rows 1–3, so
   the next rollout with unchanged upstream reports nothing.
 - Marked blocks use the `da-diff-*` markup, grouped per conflict: one `<da-diff-deleted data-mdast="ignore">` around
-  consecutive Upstream blocks (merge writes the same attribute, which the editor also saves, so a preview of a page
-  nobody has opened yet leaves the Upstream blocks out); for Local, exactly like merge, the `da-diff-added`
+  consecutive Source blocks (merge writes the same attribute, which the editor also saves, so a preview of a page
+  nobody has opened yet leaves the Source blocks out); for Local, exactly like merge, the `da-diff-added`
   attribute on each block (on the first div of a block group; on the `<li>` for a list item). Every marker of a
   conflict also has the same `data-diff-group` id (`g1`, `g2`, …), a `data-diff-side` (`source` or `local`) and a
-  `data-diff-kind` (`changed`, `added`, or `removed` when upstream removed the page's blocks). The first Upstream
-  marker (the first Local one in a group without Upstream blocks) has `data-diff-reason="both-changed"` (or a
+  `data-diff-kind` (`changed`, `added`, or `removed` when upstream removed the page's blocks). The first Source
+  marker (the first Local one in a group without Source blocks) has `data-diff-reason="both-changed"` (or a
   fallback reason: `no-baseline`, `page-too-large`). The format is defined by da-merge; editors must run a
   `@adobe/da-parser` that keeps these attributes. When both sides hold the same kinds of blocks, the pair renders as
-  a tabbed choice (Keep Local / Keep Upstream / Keep Both) in the editor; otherwise each side shows its own
+  a tabbed choice (Keep Local / Keep Source / Keep Both) in the editor; otherwise each side shows its own
   keep/delete, as in a merge review.
   Rows 4, 5 and 7b mark only the page's blocks: keeping them keeps the page as it is, deleting them follows upstream.
   In row 4 the author may need to delete the applied copy by hand.
-  In row 6 the editor shows the Upstream group and the Local blocks as separate boxes, each with its own
+  In row 6 the editor shows the Source group and the Local blocks as separate boxes, each with its own
   keep/delete, as extra blocks do in a merge review (no tabbed choice).
 - Rows 6 and 7a offer only blocks new to the page: baseline blocks the page deleted stay deleted. So `| H A B` →
-  `| H A Y B` / `| H` gives `| H` followed by `Y` marked Upstream (kind `added`). The page's own content is
-  unchanged; the author deletes the Upstream group to keep the page as it was.
+  `| H A Y B` / `| H` gives `| H` followed by `Y` marked Source (kind `added`). The page's own content is
+  unchanged; the author deletes the Source group to keep the page as it was.
 - A card's region keeps its old records until the review is committed (see "Resolving a review"), so its upstream
   change is never absorbed unseen. Markers still open on the page stay as they are (see "Unresolved review").
 
@@ -210,14 +210,14 @@ is applied, and a block upstream replaced with only rejected blocks is deleted l
    changes, or put a moved block on the other side of content only the page has (a section break or block the page
    added; blocks the page edited one for one count as the blocks they replaced), all moves are put back instead.
    So `|x H A B` → `|x H B A` / `|x H A |y B` keeps `A` in its section instead of moving it into the section the
-   page created, and lists the page under "upstream reordered blocks". Moves that aren't applied (the destination
+   page created, and lists the page under "source reordered blocks". Moves that aren't applied (the destination
    edited the moved block, it repeats, a whole section moved, or a move crosses content only the page has) keep the
    destination's order, so content is never duplicated, lost or
    resurrected. The recorded sync state keeps that (unapplied) order, so later upstream edits to moved blocks still
    apply. Reordered sections are put back as whole units, so edits inside a moved section (such as its section
    metadata) stay with that section.
    - When moves were put back and the page still has two blocks in the baseline order that upstream swapped, the
-     page is listed under "upstream reordered blocks"; reorders only the page made don't count. To list it only
+     page is listed under "source reordered blocks"; reorders only the page made don't count. To list it only
      once, the rollout records a fingerprint of every block upstream swapped (in upstream's order and in the
      baseline's, which together define the swapped pairs) in a `rolloutorder` metadata row
      (`<destination path>|<hash>`), next to `syncstate`. The fingerprint doesn't depend on the page's own order,
@@ -257,25 +257,25 @@ section later is row 7a: it is marked for review at the end of the section befor
 instead would let it come back on later rollouts and move localized blocks into it (see the "keeps local content in
 its section" test).
 
-Known limitation: the "upstream reordered blocks" check matches a page's edited block to the block it replaced
+Known limitation: the "source reordered blocks" check matches a page's edited block to the block it replaced
 only when it was replaced one for one. If the page replaced a moved block with a different number of blocks, the
 move is still not applied (local wins) but the page is not listed. If upstream later replaces a swapped block with a
 different number of blocks (e.g. edits it and adds one next to it), the page is listed again once, even though
 upstream's order didn't change.
 
 Known limitation: when upstream moves a block and adds one next to it in the same rollout (`| E I` → `| I N E` /
-`| I E`), the new block is applied, but the page is listed under "upstream reordered blocks" only on the next
+`| I E`), the new block is applied, but the page is listed under "source reordered blocks" only on the next
 rollout. When the page itself moved a block so that upstream's move no longer changes it (`A B C` → `B A C` /
 `A C B`), the page keeps its order and is not listed. The page's order is never changed by either.
 
 Known limitation: upstream moving and editing a block the page edited, while also replacing another block at the
 spot it moved to (`A X B C D` → `A B X2 D` / `A Xl B C D`), looks like an in-place edit (`C` → `X2`) plus a
 deletion of `X`. It is treated as row 3: the result `A Xl B X2 D` has no markers, and the page is listed under
-"upstream removed an edited block", so the author still opens it and finds both `Xl` and `X2`.
+"source removed an edited block", so the author still opens it and finds both `Xl` and `X2`.
 
 Known limitation: if the page deleted the same block upstream deleted and edited the block next to it
 (`A B C D` → `A C D` / `A Cl D`), the merge can't tell this apart from editing the deleted block, so the page is
-listed under "upstream removed an edited block" (or marked for review if upstream also added blocks). The content is
+listed under "source removed an edited block" (or marked for review if upstream also added blocks). The content is
 correct; the listing is a false positive.
 
 Each smart rollout also reports, per page:
@@ -288,9 +288,9 @@ Each smart rollout also reports, per page:
   merge kept the page without markers where it may be wrong (rows 7c and 8).
   The Loc app lists these pages under each locale, each linking to the page in the DA editor; in the plugin, "needs
   review" links to the page. The list is saved with the project and replaced by the next rollout.
-- **upstream removed an edited block** (row 3): the page kept its edited block. The Loc app lists these pages under
+- **source removed an edited block** (row 3): the page kept its edited block. The Loc app lists these pages under
   "Upstream removed a block these pages edited (local version kept):"; in the plugin, the label links to the page.
-- **upstream reordered blocks** (rule 4): the page kept its order for at least one upstream move. The Loc app
+- **source reordered blocks** (rule 4): the page kept its order for at least one upstream move. The Loc app
   lists these pages under "Upstream reordered blocks on these pages (some moves not applied):"; in the plugin,
   the label links to the page.
 
