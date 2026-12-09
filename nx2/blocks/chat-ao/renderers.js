@@ -38,7 +38,10 @@ export function renderTaskList(tasks, {
   return html`
     <div class="task-list-wrap">
       <details class="task-list" ?open=${expanded} @toggle=${(event) => onToggle?.(event.currentTarget.open)}>
-        <summary class="task-list-header">
+        <summary class="task-list-header" @click=${onToggle ? (event) => {
+    event.preventDefault();
+    onToggle(!expanded);
+  } : nothing}>
           <svg class="task-list-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>
           <span>Tasks</span>
           <span class="task-list-count" role="status">${completed}/${tasks.length} completed</span>

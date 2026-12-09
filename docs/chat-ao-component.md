@@ -21,7 +21,9 @@ tasks are complete and collapse on completion. Manual toggles are otherwise
 preserved. There is no persisted dismissal, creation tracking, or reopen control.
 
 Routine task tool cards are hidden; failures and other tools remain visible.
-Task rows have no inner scrollbar and use single-line text with full-text tooltips.
+Long task lists scroll within the composer area, keeping the header and dismissal
+reachable and reserving conversation space. Rows use single-line text with
+full-text tooltips; disclosure changes preserve bottom-pinned conversations.
 
 Because either element can be mounted for a given org/site, `nx-chat-ao`
 exposes `setPrompt(text, { autoSend? })` with the same signature as

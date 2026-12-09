@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { sendKeys } from '@web/test-runner-commands';
 import { setConfig } from '../../../../nx2/scripts/nx.js';
 import { CHAT_EVENT } from '../../../../nx2/utils/chat.js';
 import BaseChatController from '../../../../nx2/blocks/chat-ao/base-chat-controller.js';
@@ -353,6 +354,98 @@ describe('standalone input and full AO chat sharing', () => {
       } else {
         expect(log.scrollHeight - log.scrollTop - log.clientHeight).to.be.at.most(1);
       }
+    });
+  });
+
+  [400, 600].forEach((height) => {
+    it(`keeps responses and approvals reachable with a long task list in a ${height}px panel`, async () => {
+      const tasks = Array.from({ length: 12 }, (_, index) => ({
+        id: String(index),
+        subject: `Task ${index + 1}`,
+        status: 'pending',
+        description: 'Inspect the page and report the result.',
+      }));
+      history = [{ id: 'ep-overflow', updated_at: new Date().toISOString() }];
+      patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => [
+        { role: 'user', content: 'Review the page' },
+        { role: 'assistant', content: Array.from({ length: 40 }, (_, i) => `Paragraph ${i}`).join('\n\n') },
+        { role: 'assistant', toolCall: { status: 'summary', toolCallId: 't1:summary', tasks } },
+      ]);
+      const chat = await mount();
+      chat.style.cssText = `height: ${height}px; width: 600px; flex: none;`;
+      await ready(chat);
+      receive(AO_EVENT.PERMISSION_REQUEST, {
+        turn_id: 't2', pending_calls: [{ id: 'write', name: 'write_file', arguments: { path: '/page' } }],
+      });
+      await flush();
+      await tick();
+      const log = chat.shadowRoot.querySelector('.chat-scroll-container');
+      const panel = chat.shadowRoot.querySelector('.task-list');
+      const viewport = log.getBoundingClientRect();
+      const approval = chat.shadowRoot.querySelector('.permission-approve-btn').getBoundingClientRect();
+      expect(log.clientHeight).to.be.greaterThan(60);
+      expect(approval.top).to.be.at.least(viewport.top);
+      expect(approval.bottom).to.be.at.most(viewport.bottom);
+      expect(panel.scrollHeight).to.be.greaterThan(panel.clientHeight);
+      panel.scrollTop = panel.scrollHeight;
+      expect(panel.querySelector('.task-item:last-child').getBoundingClientRect().bottom)
+        .to.be.at.most(panel.getBoundingClientRect().bottom);
+      expect(panel.querySelector('summary').getBoundingClientRect().top)
+        .to.be.closeTo(panel.getBoundingClientRect().top + 1, 1);
+      const close = chat.shadowRoot.querySelector('.task-list-close');
+      const closeRect = close.getBoundingClientRect();
+      const target = chat.shadowRoot.elementFromPoint(
+        closeRect.left + closeRect.width / 2,
+        closeRect.top + closeRect.height / 2,
+      );
+      expect(target.closest('.task-list-close')).to.equal(close);
+      log.scrollTop = 0;
+      const response = chat.shadowRoot.querySelector('.message-content').getBoundingClientRect();
+      expect(response.top).to.be.at.least(viewport.top);
+      expect(response.bottom).to.be.at.most(viewport.bottom);
+    });
+  });
+
+  [false, true].forEach((scrolledUp) => {
+    ['mouse', 'Enter', 'Space'].forEach((activation) => {
+      it(`${scrolledUp ? 'preserves reading position' : 'stays bottom-pinned'} when tasks are toggled with ${activation}`, async () => {
+        const tasks = Array.from({ length: 4 }, (_, index) => ({
+          id: String(index),
+          subject: `Task ${index + 1}`,
+          status: 'completed',
+          result: 'Inspection complete.',
+        }));
+        history = [{ id: 'ep-toggle', updated_at: new Date().toISOString() }];
+        patch(CoworkerChatController.prototype, '_fetchEpisodeMessages', async () => [
+          { role: 'user', content: 'Review the page' },
+          { role: 'assistant', content: Array.from({ length: 40 }, (_, i) => `Paragraph ${i}`).join('\n\n') },
+          { role: 'assistant', toolCall: { status: 'summary', toolCallId: 't1:summary', tasks } },
+        ]);
+        const chat = await mount();
+        chat.style.cssText = 'height: 600px; width: 600px; flex: none;';
+        await ready(chat);
+        await tick();
+        const log = chat.shadowRoot.querySelector('.chat-scroll-container');
+        const panel = chat.shadowRoot.querySelector('.task-list');
+        expect(panel.open).to.equal(false);
+        expect(log.scrollHeight).to.be.greaterThan(log.clientHeight + 100);
+        log.scrollTop = scrolledUp ? 0 : log.scrollHeight;
+        const previousHeight = log.clientHeight;
+        for (const open of [true, false]) {
+          const summary = panel.querySelector('summary');
+          if (activation === 'mouse') summary.click();
+          else {
+            summary.focus({ preventScroll: true });
+            await sendKeys({ press: activation });
+          }
+          await flush();
+          await tick();
+          expect(panel.open).to.equal(open);
+          if (open) expect(log.clientHeight).to.be.lessThan(previousHeight);
+          if (scrolledUp) expect(log.scrollTop).to.equal(0);
+          else expect(log.scrollHeight - log.scrollTop - log.clientHeight).to.be.at.most(1);
+        }
+      });
     });
   });
 
