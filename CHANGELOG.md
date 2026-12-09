@@ -1,3 +1,10 @@
+## [1.73.3](https://github.com/adobe/da-nx/compare/v1.73.2...v1.73.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* pace helix 6 source requests per site and report failed lists in the nx2 tree crawl ([#1106](https://github.com/adobe/da-nx/issues/1106)) ([00d7c84](https://github.com/adobe/da-nx/commit/00d7c84e76755c658d31c674ac2fe2fcfd746418))
+
 ## [1.73.2](https://github.com/adobe/da-nx/compare/v1.73.1...v1.73.2) (2026-12-09)
 
 
