@@ -1,6 +1,13 @@
 import { html, LitElement, repeat, nothing } from 'da-lit';
 import getStyle from '../../../nx2/public/utils/styles.js';
-import { fetchSnapshots, setOrgSite, isRegistered, getUserPublishPermission, fetchLaunchPermission } from './utils/utils.js';
+import {
+  fetchSnapshots,
+  getOrgSite,
+  setOrgSite,
+  isRegistered,
+  getUserPublishPermission,
+  fetchLaunchPermission,
+} from './utils/utils.js';
 
 import './views/dialog.js';
 import './views/snapshot.js';
@@ -72,7 +79,8 @@ class NxSnapshotAdmin extends LitElement {
   }
 
   handleNew() {
-    this._snapshots = [{ open: true }, ...this._snapshots];
+    const { org, site } = getOrgSite();
+    this._snapshots = [{ org, site, open: true }, ...this._snapshots];
   }
 
   handleDelete(snapshot) {
