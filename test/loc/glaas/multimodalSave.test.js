@@ -205,6 +205,19 @@ describe('GLaaS multimodal save', () => {
       expect(result.text).to.include(translated);
     });
 
+    it('keeps a preserved translated URL encoded when the destination has a raw space', async () => {
+      const html = `<picture><source srcset="${source}"><img src="${source}"></picture>`;
+      sinon.stub(daSource, 'get').resolves(new Response(
+        '<img src="https://content.da.live/adobecom/da-dc/translated-images/de/shared/hero one.png">',
+      ));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('source').getAttribute('srcset')).to.equal(translated);
+      expect(doc.querySelector('img').getAttribute('src')).to.equal(translated);
+    });
+
     it('preserves an earlier media bus translation named by its source image', async () => {
       const mediaTranslation = './media_bbb222.png#width=10&height=5&loc-source=media_aaa111.png';
       const html = `<main><picture><source srcset="./media_aaa111.png#width=10&height=5">
