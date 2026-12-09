@@ -10,7 +10,11 @@ const baseRow = (value) => `<div class="da-metadata"><div><div>rolloutbase</div>
 const rejectedRow = (hashes, base) => `<div class="da-metadata">${base ? `<div><div>rolloutbase</div><div>${base}</div></div>` : ''}<div><div>rejectedhashes</div><div>${hashes}</div></div></div>`;
 
 const syncValue = (records, pending = '') => `1|${DEST}||${records.join(';')}|${pending}`;
-const syncRow = (records, pending) => `<div>syncstate</div><div>${syncValue(records, pending)}</div>`;
+const upstreamOf = (records) => records.filter((rec) => !rec.startsWith('#'))
+  .map((rec) => rec.split(/[:@]/)[0]).filter((hash) => hash !== '-');
+const rolloutBase = (upstream) => `${DEST}|${upstream.join(',')}`;
+const syncRow = (records, pending, upstream = upstreamOf(records)) => `<div>syncstate</div><div>${syncValue(records, pending)}|${getDiffHash(rolloutBase(upstream))}</div>`;
+const baseCell = (upstream) => `<div>rolloutbase</div><div>${rolloutBase(upstream)}</div>`;
 
 const mainOf = (html) => html.match(/<main>([\s\S]*?)<\/main>/)[1];
 const ungroup = (html) => html?.replace(/ data-diff-(group|side|kind|reason)="[^"]*"/g, '');
@@ -103,7 +107,7 @@ describe('smartOverwriteCopy', () => {
     expect(ungroup(saved)).to.include('<p da-diff-added="">B local</p>');
     expect(ungroup(saved)).to.include('<da-diff-deleted data-mdast="ignore"><p>B global</p></da-diff-deleted>');
     const [section, a, b] = await hashesOf(sourceMain);
-    expect(ungroup(saved)).to.include(syncRow([section, a, '#g1'], `g1=${b}&gt;${b}`));
+    expect(ungroup(saved)).to.include(syncRow([section, a, '#g1'], `g1=${b}&gt;${b}`, [section, a, b]));
   };
 
   // Keeps the local side of every difference, like an author resolving the review in DA.
@@ -239,9 +243,10 @@ describe('smartOverwriteCopy', () => {
     expect(url.status).to.equal('success');
     expect(ungroup(saved)).to.include('<main><div><p>A</p><p>B</p></div></main>');
     expect(ungroup(saved)).to.include(rejected);
-    expect(ungroup(saved)).to.not.include('acceptedhashes');
+    expect(ungroup(saved)).to.include('<div>acceptedhashes</div><div>0123456789ab</div>');
     const received = await hashesOf('<p>A</p><p>B</p>');
     expect(ungroup(saved)).to.include(syncRow(received));
+    expect(ungroup(saved)).to.include(baseCell(received));
   });
 
   it('applies the rest of an upstream replacement that holds a rejected block', async () => {
@@ -443,6 +448,7 @@ describe('smartOverwriteCopy', () => {
     expect(url.reordered).to.be.true;
     expect(ungroup(saved)).to.include(page);
     expect(ungroup(saved)).to.include(syncRow(base));
+    expect(ungroup(saved)).to.include(baseCell(base));
     expect(ungroup(saved)).to.match(/<div>rolloutorder<\/div><div>\/org\/site\/apac\/page\.html\|[^<]+<\/div>/);
     expect(versionSaves).to.equal(0);
 
@@ -454,6 +460,20 @@ describe('smartOverwriteCopy', () => {
 
     const later = await rollout(smartOverwriteCopy, '<p>A</p><p>D</p><p>B</p><p>C</p>');
     expect(later.reordered).to.be.true;
+  });
+
+  it('writes the legacy baseline with the sync state, for the apps that only read it', async () => {
+    const base = await hashesOf('<p>A</p><p>B</p><p>C</p>');
+    destHtml = toPage('<p>A local</p><p>B</p><p>C</p>', baseRow(`/org/site/apac/page.html|${base.join(',')}`));
+    const url = await rollout(smartOverwriteCopy, '<p>A2</p><p>B</p><p>C2</p>');
+    expect(url.skipped).to.equal(1);
+    expect(ungroup(saved)).to.include('<p>A local</p><p>B</p><p>C2</p>');
+    const upstream = await hashesOf('<p>A2</p><p>B</p><p>C2</p>');
+    const [section, a2, b, c2] = upstream;
+    const local = (await hashesOf('<p>A local</p>'))[1];
+    expect(ungroup(saved)).to.include(baseCell(upstream));
+    expect(ungroup(saved)).to.include(syncRow([section, `${a2}:${local}`, b, c2], '', upstream));
+    expect(saved.match(/rolloutbase/g)).to.have.length(1);
   });
 
   it('does not report a reported reorder again when upstream only edits text', async () => {
@@ -918,7 +938,7 @@ describe('smartOverwriteCopy', () => {
       destHtml = '<body><header><p>H</p></header><main id="local"><div class="x"><p>A local</p></div></main><div class="da-metadata"><div><div>label</div><div><p>Keep</p></div></div></div><footer><p>F</p></footer></body>';
       await engine.markInSync(pageUrl('<p>A</p>'));
       const value = await hashesOf('<p>A</p>');
-      expect(ungroup(saved)).to.equal(`<body><header><p>H</p></header><main id="local"><div class="x"><p>A local</p></div></main><div class="da-metadata"><div><div>label</div><div><p>Keep</p></div></div><div>${syncRow(value)}</div></div><footer><p>F</p></footer></body>`);
+      expect(ungroup(saved)).to.equal(`<body><header><p>H</p></header><main id="local"><div class="x"><p>A local</p></div></main><div class="da-metadata"><div><div>label</div><div><p>Keep</p></div></div><div>${syncRow(value)}</div><div>${baseCell(value)}</div></div><footer><p>F</p></footer></body>`);
     });
 
     describe('smart rollouts into snapshot pages', () => {
@@ -1010,7 +1030,8 @@ describe('smartOverwriteCopy', () => {
       const stale = '<div><div>rolloutbase</div><div>stale</div></div>';
       destHtml = toPage('<p>A local</p><p>B</p>', `<div class="da-metadata">${stale}<div><div>label</div><div>L</div></div>${stale}</div>`);
       await engine.markInSync(pageUrl('<p>A</p><p>B</p>'));
-      expect(saved).to.not.include('rolloutbase');
+      expect(saved.match(/rolloutbase/g)).to.have.length(1);
+      expect(ungroup(saved)).to.include(baseCell(await hashesOf('<p>A</p><p>B</p>')));
       expect(saved.match(/syncstate/g)).to.have.length(1);
       expect(ungroup(saved)).to.include('<div><div>label</div><div>L</div></div>');
       destHtml = saved;
@@ -1132,7 +1153,8 @@ describe('smartOverwriteCopy', () => {
       await merge('<p>A</p><p>B global</p>');
       expect(ungroup(saved)).to.include('da-diff-added');
       const [section, a, b] = await hashesOf('<p>A</p><p>B global</p>');
-      expect(ungroup(saved)).to.include(syncRow([section, a, '#g1'], `g1=${b}&gt;${b}`));
+      expect(ungroup(saved)).to.include(syncRow([section, a, '#g1'], `g1=${b}&gt;${b}`, [section, a, b]));
+      expect(ungroup(saved)).to.include(baseCell([section, a, b]));
     });
 
     it('drop the recorded upstream order with the old sync point', async () => {
@@ -1186,7 +1208,7 @@ describe('smartOverwriteCopy', () => {
       destHtml = toPage('<p>A</p>', baseRow(await baseOf('<p>A</p>')));
       await merge('<p>A</p>');
       expect(ungroup(saved)).to.include(syncRow(await hashesOf('<p>A</p>')));
-      expect(ungroup(saved)).to.not.include('rolloutbase');
+      expect(ungroup(saved)).to.include(baseCell(await hashesOf('<p>A</p>')));
       destHtml = saved;
       saved = undefined;
       const url = await merge('<p>A</p>');
@@ -1281,7 +1303,7 @@ describe('smartOverwriteCopy', () => {
       const url = { source: '/org/site/page', destination: DEST, sourceContent };
       await engine.overwriteCopy(url, 'Proj', { recordBaseline: true });
       const value = await hashesOf('<p>A</p>');
-      expect(flat(saved)).to.equal(`<body><header></header><main><div><p>A</p></div></main><div class="da-metadata"><div><div>label</div><div>L</div></div><div>${syncRow(value)}</div></div><footer></footer></body>`);
+      expect(flat(saved)).to.equal(`<body><header></header><main><div><p>A</p></div></main><div class="da-metadata"><div><div>label</div><div>L</div></div><div>${syncRow(value)}</div><div>${baseCell(value)}</div></div><footer></footer></body>`);
     });
 
     it('write to the exact destination path', async () => {

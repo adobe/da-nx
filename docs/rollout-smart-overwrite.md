@@ -58,8 +58,15 @@ saved source versions its records came from. The format and merge model are defi
 how the rollouts use it.
 
 ```
-syncstate = 1|<destination path>|<source version ids>|<records>|<pending cards>
+syncstate = 1|<destination path>|<source version ids>|<records>|<pending cards>[|<rolloutbase hash>]
 ```
+
+**Dual mode** (`DUAL_MODE` in `nx/public/loc/copy.js`, on while the sync state is tested): every write of a
+`syncstate` also writes the `rolloutbase` row the smart overwrite wrote before the sync state (`<destination
+path>|<upstream block hashes>`), and the sync state stores a hash of it. So the current production smart overwrite
+and editor can still use the page. If one of them writes the page later, its `rolloutbase` no longer matches the
+hash: the next rollout ignores the `syncstate` and migrates from `rolloutbase` (see Migration below). See
+[Dual mode](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#dual-mode).
 
 The version ids are opaque (on legacy da-admin the `{fileGuid}/{versionGuid}.html` tail of the version url). At each
 copy, the Loc app passes the id of the saved current source version as `sourceVersion`, and records written by that
@@ -364,8 +371,10 @@ Pages rolled out before `syncstate` keep working
   undecided, and its first cards have no base content. The `rolloutbaseversion` row is no longer read.
 - `rejectedhashes` become decided deletions where they match one unit, and a hash that matched is dropped from the
   row. `acceptedhashes` are not carried over.
-- Every write of a `syncstate` removes `rolloutbase` and `acceptedhashes`. **Set sync point** treats a page with
-  `rolloutbase` as already set.
+- Every write of a `syncstate` removes `rolloutbase` and `acceptedhashes`, except in dual mode, which rewrites
+  `rolloutbase` and keeps `acceptedhashes`. **Set sync point** treats a page with `rolloutbase` as already set.
+- A `syncstate` whose stored `rolloutbase` hash no longer matches the page's `rolloutbase` (an older app wrote the
+  page) is ignored, and the page migrates as above.
 - An older editor that resolves a card on a page with a sync state writes review hashes instead of committing: the
   next rollout offers the region again, with its rejections kept. No content is lost.
 

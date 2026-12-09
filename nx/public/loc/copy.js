@@ -1,5 +1,8 @@
 import { createVersionStore } from './versions.js';
 
+// Copies also write the legacy rollout metadata, so pages stay usable by the current production
+// smart overwrite and editor while the da-merge sync state is tested. Remove with the dual code.
+const DUAL_MODE = true;
 const DEFAULT_TIMEOUT = 20000;
 const MAX_RERUNS = 2;
 const VERSION_SAVE_EXTS = new Set(['json', 'html']);
@@ -243,6 +246,7 @@ export function createCopy({
       recordBaseline,
       labels: { local: labels?.labelLocal, upstream: labels?.labelUpstream },
       normalizeImages: url.normalizeImages,
+      legacyMetadata: DUAL_MODE,
       ...versionOptions,
     });
     let current = target;
@@ -399,7 +403,7 @@ export function createCopy({
       if (!target) return setSync(url, 'missing');
       const source = await readSource(url);
       const markOptions = {
-        source, target, path: url.destination, site, config, dryRun,
+        source, target, path: url.destination, site, config, dryRun, legacyMetadata: DUAL_MODE,
       };
       let result = await engine.markInSync(markOptions);
       if (result.sync === 'marked') {

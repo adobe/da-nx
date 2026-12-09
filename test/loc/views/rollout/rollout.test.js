@@ -4,6 +4,7 @@ import { render } from 'da-lit';
 import { setImsDetails } from '../../../../nx/utils/daFetch.js';
 import '../../../../nx/blocks/loc/views/rollout/rollout.js';
 import { getBlockHashes } from '../../../../nx/public/loc/regional-diff.js';
+import { getDiffHash } from '../../../../nx/public/loc/hashes.js';
 
 const sheet = (rows) => ({ total: rows.length, offset: 0, limit: rows.length, data: rows });
 const CONFIG = {
@@ -375,7 +376,9 @@ describe('nx-loc-rollout smart overwrite', () => {
     const filled = document.implementation.createHTMLDocument();
     filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
-    expect(body).to.include(`<div>syncstate</div><div>1|/org/optin/en-nl/page.html||${hashes.join(';')};#g1|g1=&gt;</div>`);
+    const base = `/org/optin/en-nl/page.html|${hashes.join(',')}`;
+    expect(body).to.include(`<div>syncstate</div><div>1|/org/optin/en-nl/page.html||${hashes.join(';')};#g1|g1=&gt;|${getDiffHash(base)}</div>`);
+    expect(body).to.include(`<div>rolloutbase</div><div>${base}</div>`);
   });
 });
 
