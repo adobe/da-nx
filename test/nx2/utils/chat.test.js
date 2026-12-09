@@ -28,144 +28,73 @@ function withUrl(hash, search, fn) {
 }
 
 describe('useAoChat', () => {
+  it('is always true: the legacy da-agent chat is retired', async () => {
+    expect(await useAoChat()).to.equal(true);
+  });
+});
+
+describe('loadChat', () => {
   let savedFetch;
-  beforeEach(() => { savedFetch = window.fetch; });
-  afterEach(() => { window.fetch = savedFetch; });
+  beforeEach(() => {
+    savedFetch = window.fetch;
+    resetMockIms();
+  });
+  afterEach(() => {
+    window.fetch = savedFetch;
+    resetMockIms();
+  });
 
-  it('forces AO via ?nx-chat-ao=true regardless of org/site or the flag', async () => {
-    await withUrl('', '?nx-chat-ao=true', async () => {
-      expect(await useAoChat()).to.equal(true);
+  // Every value but 'true' is CMA, entitled or not.
+  const rows = [
+    { name: 'ew.coworker unset -> CMA', value: null, harness: 'cma' },
+    { name: 'ew.coworker=false -> CMA', value: 'false', harness: 'cma' },
+    { name: 'ew.coworker=cma, not entitled -> CMA', value: 'cma', harness: 'cma' },
+    { name: 'ew.coworker=cma, entitled -> CMA', value: 'cma', harness: 'cma', entitled: true },
+    { name: 'ew.coworker=true -> Coworker', value: 'true', harness: 'coworker' },
+  ];
+
+  rows.forEach((row, i) => {
+    it(row.name, async () => {
+      if (row.entitled) {
+        setMockIms({
+          projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } }],
+        });
+      }
+      const data = row.value ? [{ key: 'ew.coworker', value: row.value }] : [];
+      window.fetch = mockFetch({ flags: { data } });
+      await withUrl(`#/table-org${i}/table-site${i}`, '', async () => {
+        const chat = await loadChat();
+        expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
+        expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: `table-org${i}/table-site${i}`, harness: row.harness });
+      });
     });
   });
 
-  it('does not force AO for any other query value — falls through to the flag check', async () => {
-    window.fetch = mockFetch({ flags: { data: [] } });
-    await withUrl('', '?nx-chat-ao=reset', async () => {
-      expect(await useAoChat()).to.equal(false);
+  it('uses an explicit context instead of the hash', async () => {
+    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } });
+    await withUrl('', '', async () => {
+      const chat = await loadChat({ context: { org: 'ctx-org', site: 'ctx-site' } });
+      expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: 'ctx-org/ctx-site', harness: 'coworker' });
     });
   });
 
-  it('returns false without checking the flag when there is no org/site in the hash', async () => {
+  it('returns null when chat is switched off for the site (ew.disableChat)', async () => {
+    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.disableChat', value: 'true' }] } });
+    await withUrl('#/off-org/off-site', '', async () => {
+      expect(await loadChat()).to.equal(null);
+    });
+  });
+
+  it('defaults to CMA without an org/site and reads no config', async () => {
     let fetchCalled = false;
     window.fetch = async () => {
       fetchCalled = true;
       return { ok: true, json: async () => ({}) };
     };
     await withUrl('', '', async () => {
-      expect(await useAoChat()).to.equal(false);
+      const chat = await loadChat();
+      expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: null, harness: 'cma' });
     });
     expect(fetchCalled).to.equal(false);
-  });
-
-  it('resolves true when the org/site has ew.coworker=true', async () => {
-    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } });
-    await withUrl('#/chat-org1/chat-site1', '', async () => {
-      expect(await useAoChat()).to.equal(true);
-    });
-  });
-
-  it('resolves false when the org/site has no ew.coworker flag', async () => {
-    window.fetch = mockFetch({ flags: { data: [] } });
-    await withUrl('#/chat-org2/chat-site2', '', async () => {
-      expect(await useAoChat()).to.equal(false);
-    });
-  });
-});
-
-describe('loadChat — ew.coworker=cma harness selection', () => {
-  let savedFetch;
-  beforeEach(() => {
-    savedFetch = window.fetch;
-    resetMockIms();
-  });
-  afterEach(() => {
-    window.fetch = savedFetch;
-    resetMockIms();
-  });
-
-  it('selects the CMA harness when ew.coworker=cma AND the user is entitled', async () => {
-    setMockIms({
-      projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } }],
-    });
-    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } });
-    await withUrl('#/cma-org1/cma-site1', '', async () => {
-      const chat = await loadChat();
-      expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
-    });
-  });
-
-  it('forwards an explicit context to resolveAoChatConfig instead of reading the hash '
-    + '(regression: loadChat({ context }) must not silently ignore it - PR #948 review)', async () => {
-    setMockIms({
-      projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } }],
-    });
-    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } });
-    // Deliberately no matching hash (or none at all) - if loadChat dropped the
-    // context argument, resolveAoChatConfig would fall back to the empty hash
-    // state and return the legacy chat instead of nx-chat-ao.
-    await withUrl('', '', async () => {
-      const chat = await loadChat({ context: { org: 'cma-org1', site: 'cma-site1' } });
-      expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
-    });
-  });
-
-  it('falls back to legacy when ew.coworker=cma but the user is NOT entitled', async () => {
-    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } });
-    await withUrl('#/cma-org2/cma-site2', '', async () => {
-      const chat = await loadChat();
-      // not entitled => cma downgrades to legacy, no Coworker fallback
-      expect(chat.tagName.toLowerCase()).to.equal('nx-chat');
-    });
-  });
-
-  it('selects Coworker for ew.coworker=true regardless of entitlement', async () => {
-    setMockIms({
-      projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } }],
-    });
-    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } });
-    await withUrl('#/cma-org3/cma-site3', '', async () => {
-      const chat = await loadChat();
-      expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
-    });
-  });
-});
-
-// The harness resolution table for the single `ew.coworker` flag. One setting,
-// no contradictory state: 'cma' upgrades to CMA when entitled and falls back
-// to legacy otherwise, 'true' is Coworker, unset is legacy.
-describe('loadChat — harness resolution table', () => {
-  let savedFetch;
-  beforeEach(() => {
-    savedFetch = window.fetch;
-    resetMockIms();
-  });
-  afterEach(() => {
-    window.fetch = savedFetch;
-    resetMockIms();
-  });
-
-  const entitledCtx = {
-    projectedProductContext: [
-      { prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } },
-    ],
-  };
-
-  const rows = [
-    { name: 'ew.coworker unset -> legacy', value: null, entitled: false, tag: 'nx-chat' },
-    { name: 'ew.coworker=true -> Coworker (AO)', value: 'true', entitled: false, tag: 'nx-chat-ao' },
-    { name: 'ew.coworker=cma, entitled -> CMA (AO)', value: 'cma', entitled: true, tag: 'nx-chat-ao' },
-    { name: 'ew.coworker=cma, NOT entitled -> legacy', value: 'cma', entitled: false, tag: 'nx-chat' },
-  ];
-
-  rows.forEach((row, i) => {
-    it(`${row.name}`, async () => {
-      if (row.entitled) setMockIms(entitledCtx);
-      const data = row.value ? [{ key: 'ew.coworker', value: row.value }] : [];
-      window.fetch = mockFetch({ flags: { data } });
-      await withUrl(`#/table-org${i}/table-site${i}`, '', async () => {
-        const chat = await loadChat();
-        expect(chat.tagName.toLowerCase()).to.equal(row.tag);
-      });
-    });
   });
 });

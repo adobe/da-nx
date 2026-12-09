@@ -111,6 +111,15 @@ describe('fetchSkills', () => {
     expect(lastCall().headers.authorization).to.equal('Bearer test-token');
   });
 
+  it('on the CMA harness, makes no Agent Orchestrator call', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ harness: 'cma' });
+
+    expect(calls.some((c) => c.url.includes('agent-orchestrator'))).to.equal(false);
+    expect(lastCall().url).to.include(`/api/v1/skills?manifest_id=${AO_MANIFEST_ID}`);
+  });
+
   it('filters out hidden and non-invocable skills, keeping valid names', async () => {
     installFetch({
       body: JSON.stringify({

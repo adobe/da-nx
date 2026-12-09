@@ -103,13 +103,10 @@ export default class NxAoInput extends LitElement {
       const key = `${context.org}/${context.site}`;
       const supplied = this._harnessConfig;
       let { harness } = supplied && (!supplied.key || supplied.key === key) ? supplied : {};
-      if (harness === undefined) {
-        // No fresh pre-resolved config supplied; resolve via the shared helper
-        // (flag + entitlement, re-verified server-side).
-        const { org, site } = context;
-        const { resolveHarness } = await import('../../utils/ewFlags.js');
-        harness = await resolveHarness({ org, site });
-      }
+      const { org, site } = context;
+      const { resolveHarness, isEwChatDisabled } = await import('../../utils/ewFlags.js');
+      if (org && site && await isEwChatDisabled({ org, site })) return;
+      if (harness === undefined) harness = await resolveHarness({ org, site });
       if (!this.isConnected || this._sessionRequest !== request || !this._standalone) return;
       this.harness = harness;
       this._session = getAoSession({

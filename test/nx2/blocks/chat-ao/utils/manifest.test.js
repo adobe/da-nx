@@ -166,6 +166,31 @@ describe('resolveManifestId', () => {
     expect(result).to.deep.equal({ manifestId: AO_MANIFEST_ID, debugMode: false });
   });
 
+  it('never asks AO for the resolved manifest on the CMA harness', async () => {
+    installRoutedFetch({ resolved: 'aem-aia' });
+    const seen = [];
+    const routed = window.fetch;
+    window.fetch = async (url, opts) => {
+      seen.push(url.toString());
+      return routed(url, opts);
+    };
+
+    const result = await resolveManifestId({ harness: 'cma', search: '' });
+
+    expect(result).to.deep.equal({ manifestId: AO_MANIFEST_ID, debugMode: false });
+    expect(seen.some((u) => u.includes('/overrides/user/resolved'))).to.equal(false);
+  });
+
+  it('still honors a configured manifest on the CMA harness', async () => {
+    installRoutedFetch({ resolved: 'aem-aia', configManifest: 'staging-manifest' });
+
+    const result = await resolveManifestId({
+      org: 'adobe', site: 'da-live', harness: 'cma', search: '',
+    });
+
+    expect(result).to.deep.equal({ manifestId: 'staging-manifest', debugMode: true });
+  });
+
   it('a configured manifest wins over the AO-resolved one', async () => {
     installRoutedFetch({ resolved: 'aem-aia', configManifest: 'staging-manifest' });
 

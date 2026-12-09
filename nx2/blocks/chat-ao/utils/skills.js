@@ -84,7 +84,7 @@ export async function fetchSkills({ org, site, harness } = {}) {
     const isCma = harness === 'cma';
     const { httpBase } = resolveChatBases({ harness, projectedProductContext });
     const skillsHeaders = isCma && userId ? { ...headers, 'x-user-id': userId } : headers;
-    const { manifestId } = await resolveManifestId({ org, site });
+    const { manifestId } = await resolveManifestId({ org, site, harness });
     const resp = await fetch(`${httpBase}/api/v1/skills?manifest_id=${manifestId}`, { headers: skillsHeaders });
     if (!resp.ok) return null;
     const skills = parseSkillsListResponse(await resp.json());

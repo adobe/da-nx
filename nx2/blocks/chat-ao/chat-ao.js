@@ -176,9 +176,7 @@ export default class NxChatAo extends LitElement {
     if (this._configKey !== key) return;
     this._prompts = prompts ?? [];
     if (this._harnessConfigKey !== key) {
-      // Resolve the harness for this org/site (legacy | coworker | cma) via
-      // the shared resolver. CMA needs the flag + entitlement, both re-verified
-      // server-side by the bridge.
+      // Resolve the harness for this org/site (coworker | cma).
       const harness = await resolveHarness({ org, site });
       if (this._configKey !== key) return;
       this._applyHarnessConfig({ key, harness });

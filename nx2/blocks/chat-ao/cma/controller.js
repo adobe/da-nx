@@ -16,6 +16,7 @@ import { AO_FRAME } from '../ao-constants.js';
 import { getOrgId } from '../utils/uploads.js';
 import { resolveChatBases } from '../utils/endpoints.js';
 import { fetchSkills } from '../utils/skills.js';
+import { resolveManifestId } from '../utils/manifest.js';
 
 // Maps the CMA bridge's terse AUTH-reject messages to tester-facing copy;
 // leaves any other backend error untouched.
@@ -61,6 +62,18 @@ export default class CmaChatController extends BaseChatController {
 
   _fetchSkills() {
     return fetchSkills({ ...(this._context ?? {}), harness: 'cma' });
+  }
+
+  _resolveManifest(search = window.location.search) {
+    const { org, site } = this._context ?? {};
+    return resolveManifestId({
+      org, site, harness: 'cma', search,
+    });
+  }
+
+  // Turn events are an AO endpoint; CMA has none, so tool calls aren't hydrated.
+  _fetchTurnEvents() {
+    return Promise.resolve([]);
   }
 
   async _uploadAttachment({ fileName, mediaType, dataBase64 }) {
