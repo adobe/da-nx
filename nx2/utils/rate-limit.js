@@ -127,8 +127,7 @@ export async function withRetry(task, {
       error = e;
     }
     if (!error && resp?.status !== 429) return resp;
-    const ms = error ? PAUSE_MS : getPauseMs(resp);
-    onPause?.(ms);
+    onPause?.(limit.pausedFor());
     if (attempt >= retries) {
       if (error) throw error;
       return resp;
