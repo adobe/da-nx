@@ -104,6 +104,7 @@ describe('GLaaS loc-images plugin (companion util)', () => {
       'acrobat-v01.jpg',
       'acrobat-152x85.jpg',
       'ACROBAT-01.JPEG',
+      'media_1a2b3c.png',
     ].forEach((filename) => {
       it(`allows GLaaS-compliant image name ${filename}`, () => {
         const src = `https://content.da.live/folder_with_spaces/${filename}?width=100&format=png`;
@@ -127,6 +128,12 @@ describe('GLaaS loc-images plugin (companion util)', () => {
         expect(row.eligible).to.be.false;
         expect(row.ineligibleReason).to.include('Image name does not adhere to GLaaS guidelines.');
       });
+    });
+
+    it('lets a Helix 6 media bus image through the GLaaS naming rule', () => {
+      const html = pageWithImages('<img src="./media_1a2b3c.png#width=10&height=5">');
+      const [row] = buildImageRows(html, { org: ORG, site: SITE });
+      expect(row.eligible).to.equal(true);
     });
 
     it('dedupes the same image appearing more than once on the page', () => {
