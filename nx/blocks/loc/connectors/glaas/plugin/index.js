@@ -62,10 +62,14 @@ async function savePageHtml({ org, site, path, token, html }) {
   return { ok: resp.ok, status: resp.status };
 }
 
+// The media bus names every image media_<hash>, which authors can't rename. GLaaS accepts
+// underscores, so these names pass.
+const MEDIA_BUS_NAME = /^media_[0-9a-f]+\.[A-Za-z0-9]+$/i;
+
 function followsImageNamingGuidelines(href) {
   try {
     const filename = decodeURIComponent(new URL(href).pathname.split('/').pop());
-    return /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
+    return MEDIA_BUS_NAME.test(filename) || /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
   } catch {
     return false;
   }
