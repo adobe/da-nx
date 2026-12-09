@@ -42,6 +42,10 @@ describe('GLaaS multimodal save', () => {
     )).to.equal('/media_abc.jpg');
   });
 
+  it('reads the path of a relative media bus ref', () => {
+    expect(siteRelativePathFromImageUrl('./media_abc.png#width=10&height=5')).to.equal('/media_abc.png');
+  });
+
   afterEach(() => {
     sinon.restore();
     resetV2AssetCacheForTests();

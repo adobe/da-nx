@@ -229,7 +229,7 @@ const CONTENT_DA_LIVE = 'content.da.live';
 
 export function siteRelativePathFromImageUrl(imageUrl) {
   try {
-    // Media bus refs are relative; any base will do, only the path counts.
+    // Media bus refs are relative.
     const url = new URL(imageUrl, 'https://relative.invalid');
     const pathname = decodeURIComponent(url.pathname);
     // Only content.da.live paths have an /{org}/{site} prefix to strip.
@@ -242,6 +242,7 @@ export function siteRelativePathFromImageUrl(imageUrl) {
   }
 }
 
+/** Encode delivery URL for HTML src/srcset (spaces → %20, valid srcset). */
 export function contentDaLiveHrefForAttribute(href) {
   if (!href) return href;
   try {
@@ -276,7 +277,7 @@ function canonicalImageKey(src) {
   return siteRelativePathFromImageUrl(src).replace(/^\/translated-images\/[^/]+/, '');
 }
 
-function isTranslatedImagePath(src) {
+function isTranslatedImage(src) {
   return !!locSourceOf(src) || /^\/translated-images\//.test(siteRelativePathFromImageUrl(src));
 }
 
@@ -289,7 +290,7 @@ function imageSourcesByKey({ document, translatedOnly = false }) {
   const bySrc = new Map();
   document.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute('src');
-    if (translatedOnly && !isTranslatedImagePath(src)) return;
+    if (translatedOnly && !isTranslatedImage(src)) return;
     bySrc.set(canonicalImageKey(src), contentDaLiveHrefForAttribute(src));
   });
   return bySrc;
@@ -299,7 +300,7 @@ export async function preserveTranslatedImagesForOverwrite({ html, destination }
   const parser = new DOMParser();
   const incoming = parser.parseFromString(html, 'text/html');
   const images = [...incoming.querySelectorAll('img[src]')]
-    .filter((img) => !isTranslatedImagePath(img.getAttribute('src')));
+    .filter((img) => !isTranslatedImage(img.getAttribute('src')));
   if (!images.length) return { text: html };
 
   let destinationHtml;
@@ -342,7 +343,7 @@ export function normalizeImages(original, modified) {
     const match = bySrc.get(key);
     if (!match || match === src) return;
 
-    if (isTranslatedImagePath(src)) {
+    if (isTranslatedImage(src)) {
       modified.querySelectorAll('img[src]').forEach((modifiedImg) => {
         if (canonicalImageKey(modifiedImg.getAttribute('src')) !== key) return;
         modifiedImg.setAttribute('src', src);
@@ -620,7 +621,6 @@ export async function fetchBlobFromSignedUrl(signedURL) {
   }
 }
 
-/** Encode delivery URL for HTML src/srcset (spaces → %20, valid srcset). */
 function isAbsoluteContentDaLiveUrl(href) {
   if (!href || href.startsWith('./') || href.startsWith('../')) return false;
   try {
