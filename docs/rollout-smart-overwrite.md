@@ -289,9 +289,9 @@ Each smart rollout also reports, per page:
   The Loc app lists these pages under each locale, each linking to the page in the DA editor; in the plugin, "needs
   review" links to the page. The list is saved with the project and replaced by the next rollout.
 - **source removed an edited block** (row 3): the page kept its edited block. The Loc app lists these pages under
-  "Upstream removed a block these pages edited (local version kept):"; in the plugin, the label links to the page.
+  "Source removed a block these pages edited (local version kept):"; in the plugin, the label links to the page.
 - **source reordered blocks** (rule 4): the page kept its order for at least one upstream move. The Loc app
-  lists these pages under "Upstream reordered blocks on these pages (some moves not applied):"; in the plugin,
+  lists these pages under "Source reordered blocks on these pages (some moves not applied):"; in the plugin,
   the label links to the page.
 
 Merge and overwrite rollouts, and the legacy project rollout view, report none of these.

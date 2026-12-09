@@ -145,12 +145,31 @@ describe('Shared loc copy', () => {
     expect(loadConfig.firstCall.args[0]).to.deep.equal({ org: 'target-org', site: 'target-site' });
   });
 
-  it('defaults review labels to Local and Source', async () => {
+  it('does not store review labels when the caller omits them', async () => {
     const url = { source: SOURCE, destination: DESTINATION };
     await copy.rolloutCopy(url, 'Rollout');
     const saved = await fetch.args[2][1].body.get('data').text();
-    expect(saved).to.include('<div>diff-label-local</div><div>Local</div>');
-    expect(saved).to.include('<div>diff-label-upstream</div><div>Source</div>');
+    expect(saved).not.to.include('diff-label-local');
+    expect(saved).not.to.include('diff-label-upstream');
+  });
+
+  ['mergeCopy', 'smartOverwriteCopy'].forEach((method) => {
+    it(`${method} preserves custom destination review labels when caller labels are omitted`, async () => {
+      const target = html('Regional').replace('</body>', '<div class="da-metadata"><div><div>diff-label-local</div><div>Canada</div></div><div><div>diff-label-upstream</div><div>Global</div></div></div></body>');
+      fetch.callsFake(async (href, opts) => {
+        if (opts?.method === 'POST') return new Response('{}');
+        return new Response(href.endsWith(SOURCE) ? html('Upstream') : target);
+      });
+      loadConfig.resolves({
+        config: { data: [{ key: 'rollout.conflict.behavior', value: 'smart-overwrite' }] },
+      });
+      const result = await copy[method]({ destination: DESTINATION, sourceContent: html('Upstream') }, 'Copy');
+      expect(result.ok).to.equal(true);
+      const save = fetch.args.find(([href, opts]) => href === `${ORIGIN}/source${DESTINATION}` && opts?.method === 'POST');
+      const saved = await save[1].body.get('data').text();
+      expect(saved).to.include('<div>diff-label-local</div><div>Canada</div>');
+      expect(saved).to.include('<div>diff-label-upstream</div><div>Global</div>');
+    });
   });
 
   it('rolls out into an existing empty destination by overwriting it', async () => {

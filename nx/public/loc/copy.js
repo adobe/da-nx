@@ -244,7 +244,7 @@ export function createCopy({
       site,
       config,
       recordBaseline,
-      labels: { local: labels?.labelLocal || 'Local', upstream: labels?.labelUpstream || 'Source' },
+      labels: { local: labels?.labelLocal, upstream: labels?.labelUpstream },
       normalizeImages: url.normalizeImages,
       legacyMetadata: DUAL_MODE,
       ...versionOptions,
