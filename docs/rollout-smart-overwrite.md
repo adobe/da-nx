@@ -185,8 +185,9 @@ is applied, and a block upstream replaced with only rejected blocks is deleted l
   example, after a merge review where the author rejected an upstream edit and kept their own block, the page keeps
   its block. Extra copies beyond the baseline's are removed.
 - Rejected blocks that were left out are recorded as decided deletions, so they stay out on later rollouts and
-  upstream edits around them still apply. An upstream insert between decided deletions counts as kept against
-  upstream (row 9).
+  upstream edits around them still apply. An upstream insert between decided deletions, or next to a block kept
+  against upstream, is applied; the decided records around it stay. An insert that upstream made in the same change
+  as an edit of a decided block can't be told apart from that edit, and is kept local with it (row 9).
 - An emptied page without a sync state leaves rejected blocks out of the copy and keeps its `rejectedhashes`.
 
 4. Upstream reorders: if the destination has no localized blocks (it is still identical to upstream as of the last

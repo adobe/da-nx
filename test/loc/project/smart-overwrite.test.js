@@ -269,10 +269,10 @@ describe('smartOverwriteCopy', () => {
     destHtml = toPage('<p>A</p><p>B</p>', rejectedRow(rejected, `/org/site/apac/page.html|${base.join(',')}`));
     const url = await rollout(smartOverwriteCopy, source);
     expect(ungroup(saved)).to.not.include('<li>X</li>');
-    expect(ungroup(saved)).to.not.include('<li>W</li>');
+    expect(ungroup(saved)).to.include('<p>A</p><ol><li>W</li></ol><p>B</p>');
     expect(ungroup(saved)).to.not.include('<p>G</p>');
-    expect(notApplied(url)).to.deep.equal({ keptLocal: 1, unmarkable: 0 });
-    expect(url.outcome).to.equal('incomplete');
+    expect(notApplied(url)).to.deep.equal({ keptLocal: 0, unmarkable: 0 });
+    expect(url.outcome).to.equal(undefined);
     destHtml = toPage('<p>A</p><p>B</p>', rejectedRow(getDiffHash('<li>Z</li>'), `/org/site/apac/page.html|${base.join(',')}`));
     await rollout(smartOverwriteCopy, source);
     expect(ungroup(saved)).to.include('<ol><li>W</li></ol>');
