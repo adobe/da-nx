@@ -83,7 +83,12 @@ export async function fetchSkills({ org, site, harness } = {}) {
     } = await aoContext();
     const isCma = harness === 'cma';
     const { httpBase } = resolveChatBases({ harness, projectedProductContext });
-    const skillsHeaders = isCma && userId ? { ...headers, 'x-user-id': userId } : headers;
+    // The bridge lists a site's DA skills only when it knows the site.
+    const skillsHeaders = {
+      ...headers,
+      ...(isCma && userId && { 'x-user-id': userId }),
+      ...(isCma && org && site && { 'x-site': `${org}/${site}` }),
+    };
     const { manifestId } = await resolveManifestId({ org, site, harness });
     const resp = await fetch(`${httpBase}/api/v1/skills?manifest_id=${manifestId}`, { headers: skillsHeaders });
     if (!resp.ok) return null;

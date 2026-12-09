@@ -111,6 +111,22 @@ describe('fetchSkills', () => {
     expect(lastCall().headers.authorization).to.equal('Bearer test-token');
   });
 
+  it('on the CMA harness, sends x-site so the bridge lists the site skills', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ org: 'acme', site: 'brand-a', harness: 'cma' });
+
+    expect(lastCall().headers['x-site']).to.equal('acme/brand-a');
+  });
+
+  it('does not send x-site to Coworker', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ org: 'acme', site: 'brand-a', harness: 'coworker' });
+
+    expect(lastCall().headers['x-site']).to.equal(undefined);
+  });
+
   it('on the CMA harness, makes no Agent Orchestrator call', async () => {
     installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
 
