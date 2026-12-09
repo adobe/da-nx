@@ -122,11 +122,11 @@ describe('nx-loc-rollout smart overwrite', () => {
 
     expect(el._errors).to.be.undefined;
     expect(lang.rollout).to.deep.equal({ status: 'complete', saved: 1 });
-    expect(lang.locales[0]).to.not.have.property('skipped');
+    expect(lang.locales[0]).to.not.have.property('keptLocal');
     const posts = globalThis.fetch.getCalls()
       .filter(({ args }) => args[1]?.method === 'POST' && args[0].includes('/source/org/smart/en-nl/page.html'));
     const body = await posts[0].args[1].body.get('data').text();
-    expect(body).to.include('rolloutbase');
+    expect(body).to.include('syncstate');
     expect(body).to.include('da-diff');
   });
 
@@ -174,7 +174,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const filled = document.implementation.createHTMLDocument();
     filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
-    expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
+    expect(body).to.include(`/org/optin/en-nl/page.html||${hashes.join(';')}|`);
     const versions = posts('/versionsource/org/optin/en-nl/page.html');
     expect(JSON.parse(versions[0].args[1].body).label).to.equal('Sync point set');
   });
@@ -235,7 +235,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const checked = document.implementation.createHTMLDocument();
     checked.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: checked, site: 'site', config: {} });
-    expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
+    expect(body).to.include(`/org/optin/en-nl/page.html||${hashes.join(';')}|`);
   });
 
   it('does not save mark in sync state with the project', async () => {
@@ -305,7 +305,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     await el.handleRolloutLang(lang);
     expect(lang.locales[0].review).to.deep.equal(['/org/optin/en-nl/page.html']);
     expect(lang.locales[0]).to.not.have.property('removedUpstream');
-    expect(lang.locales[0]).to.not.have.property('skipped');
+    expect(lang.locales[0]).to.not.have.property('keptLocal');
     lang.locales[0].reordered = ['/org/optin/en-nl/other.html'];
     const container = renderLocales(el, lang);
     expect(container.querySelector('.skipped-count').textContent).to.equal('1 needs review');
@@ -375,7 +375,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const filled = document.implementation.createHTMLDocument();
     filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
-    expect(body).to.include(`<div>rolloutbase</div><div>/org/optin/en-nl/page.html|${hashes.join(',')}</div>`);
+    expect(body).to.include(`<div>syncstate</div><div>1|/org/optin/en-nl/page.html||${hashes.join(';')};#g1|g1=&gt;</div>`);
   });
 });
 
@@ -387,14 +387,14 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
     sinon.restore();
   });
 
-  it('reports skipped global changes per locale', async () => {
+  it('reports global changes kept local per locale', async () => {
     setImsDetails('test-token');
     originalFetch = globalThis.fetch;
     globalThis.fetch = sinon.stub().callsFake(async () => ({ ok: false, status: 404, text: async () => '' }));
     const baseDoc = document.implementation.createHTMLDocument();
     baseDoc.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1><p>B</p></div></main>';
-    const base = await getBlockHashes({ doc: baseDoc, site: 'site', config: {} });
-    const metadata = `<div class="da-metadata"><div><div>rolloutbase</div><div>/org/smart/en-nl/page.html|${base}</div></div></div>`;
+    const [section, title, removed] = await getBlockHashes({ doc: baseDoc, site: 'site', config: {} });
+    const metadata = `<div class="da-metadata"><div><div>syncstate</div><div>1|/org/smart/en-nl/page.html||${section};${title};${removed}:-|</div></div></div>`;
     const pages = {
       '/en-nl/page.html': `<body><header></header><main><div><h1>Fedex Netherlands</h1></div></main>${metadata}<footer></footer></body>`,
     };
@@ -431,11 +431,21 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
     await el.handleRolloutLang(lang);
 
     expect(lang.rollout.saved).to.equal(2);
-    expect(lang.locales[0].skipped).to.equal(1);
+    expect(lang.locales[0].keptLocal).to.equal(1);
+    expect(lang.locales[0].incomplete).to.equal(1);
+    expect(lang.locales[0]).to.not.have.property('unmarkable');
 
     el._urls = el.project.urls;
     const container = document.createElement('div');
     render(el.renderLocales(lang.rollout, lang.locales), container);
-    expect(container.querySelector('.skipped-count').textContent).to.include('1 not applied (kept local)');
+    expect(container.querySelector('.skipped-count').textContent).to.equal('1 kept local (upstream changed) · 1 incomplete');
+  });
+
+  it('labels pages that need manual review', () => {
+    const el = document.createElement('nx-loc-rollout');
+    el._urls = [{}];
+    const container = document.createElement('div');
+    render(el.renderLocales({ status: 'complete' }, [{ code: '/en-nl', unmarkable: 2, incomplete: 1 }]), container);
+    expect(container.querySelector('.skipped-count').textContent).to.equal('2 need manual review · 1 incomplete');
   });
 });

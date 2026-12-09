@@ -25,22 +25,22 @@ before.
 
 ```mermaid
 flowchart TD
-  start["Rollout global → apac<br/>(Smart Overwrite, keep local edits)"] --> base{"apac has a valid<br/>rolloutbase for this page?"}
+  start["Rollout global → apac<br/>(Smart Overwrite, keep local edits)"] --> base{"apac has a valid<br/>sync state for this page?"}
   base -- "no" --> exists{"apac page has content?"}
   exists -- "no (missing or empty)" --> copy["Copy the global page"]
   exists -- "yes (no sync point set, never rolled out)" --> merge["Merge review<br/>(da-diff markers to review once)"]
-  base -- "yes" --> same{"global unchanged since<br/>the baseline?"}
+  base -- "yes" --> same{"global unchanged since<br/>the sync state?"}
   same -- "yes" --> nothing["Nothing to do<br/>(no write, no version)"]
   same -- "no" --> large{"more than 2,000 blocks<br/>on either side?"}
   large -- "yes" --> merge
   large -- "no" --> unchanged{"apac has no localized blocks?<br/>(identical to global at the last rollout)"}
   unchanged -- "yes, nothing localized" --> take["Take global as-is<br/>(minus rejected blocks)"]
-  unchanged -- "no, apac has localized blocks" --> diff3["Block-level three-way merge<br/>baseline vs global vs apac"]
-  diff3 --> who{"Per block: who differs from the baseline?<br/>(baseline = global when apac last received it)"}
+  unchanged -- "no, apac has localized blocks" --> diff3["Block-level three-way merge<br/>base vs global vs apac"]
+  diff3 --> who{"Per block: who differs from the base?<br/>(base = global when apac last agreed with it)"}
   who -- "only global (new global edit)" --> apply["Apply global change"]
   who -- "only apac (localized, old or new)" --> keep["Keep apac"]
-  who -- "both, differently" --> skip["Mark for review<br/>(or keep apac: skipped)"]
-  copy --> save["Save page + record new rolloutbase"]
+  who -- "both, differently" --> skip["Mark for review<br/>(or keep apac: kept local<br/>or needs manual review)"]
+  copy --> save["Save page + record new sync state"]
   merge --> save
   take --> save
   apply --> save
@@ -48,38 +48,41 @@ flowchart TD
   skip --> save
 ```
 
-Each page stores a baseline in its `da-metadata`: the upstream page as this page last received it.
+Each page stores its sync state in a `da-metadata` row `syncstate`: for each unit (block, block group or section
+break), what upstream had (the **base**) and what the page had (the **memo**) when they last agreed or an author
+decided. A record whose memo differs from its base is a decision against upstream (for example a block kept local in
+a review); a memo of `-` is a decided deletion. Open review cards are placeholders in the records, with their old
+records and the upstream proposal kept next to them until the review is committed. The row also holds a table of the
+saved source versions its records came from. The format and merge model are defined by da-merge
+([Sync state](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#sync-state)); this page only describes
+how the rollouts use it.
 
 ```
-rolloutbase = <destination path>|<ordered upstream block hashes>
+syncstate = 1|<destination path>|<source version ids>|<records>|<pending cards>
 ```
 
-```
-rolloutbaseversion = <id of a saved version of the source page>
-```
-
-The second row is optional. It holds an opaque id (on legacy da-admin the `{fileGuid}/{versionGuid}.html` tail of the
-version url) and is written in the same save as `rolloutbase`. At the next smart rollout the engine reads that
-version only when a conflict group has to show what the page was at the last rollout ("Last rollout" in the editor's
-review cards, as `<da-diff-base>`). The row lives and dies with `rolloutbase`: a new baseline replaces it (or removes
-it when no version could be saved), and removing `rolloutbase` removes it. It is not a content change. Pages recorded
-before this existed have no row, so the base content appears from their second rollout after it.
+The version ids are opaque (on legacy da-admin the `{fileGuid}/{versionGuid}.html` tail of the version url). At each
+copy, the Loc app passes the id of the saved current source version as `sourceVersion`, and records written by that
+copy reference it. It also passes `loadVersionHtml(id)`, which loads any saved source version; the engine calls it
+lazily, only when a new card needs to show what its region was at the base ("Last rollout" in the editor's review
+cards, as `<da-diff-base>`), at most once per id. A record without a version id (pages recorded before this existed,
+or copies without a version) gives its cards no base content.
 
 The Loc app creates the source version only when the newest saved version of the source differs from the current
 source content (many pages already have a publish-time version, which is then reused). It never fails a rollout for
-this: when listing or saving the version fails, or the user has no write access to the source (403), the baseline is
-recorded without a version and the cards show labels only. The same labels-only fallback applies to prepared sources:
-when a rollout supplies its own content (for example with placeholders expanded for the locale) and it differs from
-the raw source page, no source version is listed or created and no version row is stored, because the saved raw
-versions can never match what was merged. This caller uses the legacy da-admin endpoints only; the
-version I/O is isolated in `nx/public/loc/versions.js` so a Helix 6 implementation can replace it later (the new msm
-core implements the same protocol on both backends).
+this: when listing or saving the version fails, or the user has no write access to the source (403), the sync state
+is recorded without a version id and the cards show labels only. The same labels-only fallback applies to prepared
+sources: when a rollout supplies its own content (for example with placeholders expanded for the locale) and it
+differs from the raw source page, no source version is listed, created or loaded, and no version id is stored,
+because the saved raw versions can never match what was merged. This caller uses the legacy da-admin endpoints only;
+the version I/O is isolated in `nx/public/loc/versions.js` so a Helix 6 implementation can replace it later (the new
+msm core implements the same protocol on both backends).
 
-On opted-in sites the baseline is recorded by:
+On opted-in sites the sync state is recorded by:
 - every smart rollout ("Smart Overwrite (keep local edits)");
 - plain **merge** and **overwrite** rollouts from the Loc app (including the legacy project rollout view) or the
-  Library plugin (overwrite: the page now equals upstream; merge: upstream at review time, so blocks the author keeps
-  local stay local afterwards);
+  Library plugin (overwrite: the page now equals upstream; merge: upstream at review time, with every difference
+  as an open card, so blocks the author keeps local stay local once the review is committed);
 - **Set sync point** (below).
 
 Pages are converted to the editor's form before they are compared (see "Editor form" below), so content outside
@@ -89,21 +92,21 @@ on a site that hasn't opted in (the page gets no sync point, so its next smart r
 only logged to the console, as the site may not have opted in.
 
 Plain merge and overwrite rollouts on sites that haven't opted in, and every other caller (translations, sync,
-snapshots, the public `mergeCopy` and `overwriteCopy`), remove the page's `rolloutbase` and `rolloutorder` rows: the
-page no longer matches them. Snapshot copies are an exception (below). An overwrite of supplied `sourceContent`
+snapshots, the public `mergeCopy` and `overwriteCopy`), remove the page's `syncstate` (and legacy `rolloutbase`) and
+`rolloutorder` rows: the page no longer matches them. Snapshot copies are an exception (below). An overwrite of supplied `sourceContent`
 without a baseline also keeps the supplied HTML unchanged.
 
 Snapshots, translations and sync do not record baselines, and neither do rollouts or sync points into snapshot
-paths (`/.snapshots/…`). A snapshot keeps the page's baseline: creating a snapshot copies the live page's
-`rolloutbase` and `rolloutorder` rows into it, and overwriting or merging it back keeps them, so edits made in a
+paths (`/.snapshots/…`). A snapshot keeps the page's sync state: creating a snapshot copies the live page's
+`syncstate` (or legacy `rolloutbase`) and `rolloutorder` rows into it, and overwriting or merging it back keeps them, so edits made in a
 snapshot count as local edits. That baseline is keyed to the live page, so a smart rollout into a snapshot is a merge
 review. The public `mergeCopy`
 ([loc-copy.md](loc-copy.md)) can't tell whether its source is the page's rollout parent, so it removes the baseline
 and the next smart rollout to that page is a merge review. Translations and sync write the upstream (language)
 pages, so they are upstream edits that roll out normally.
 
-The next smart rollout does a block-level three-way merge (diff3, like `git merge`) of baseline (B), current
-upstream (S) and destination (D). The merge logic lives in the `@adobe/da-merge` package
+The next smart rollout does a block-level three-way merge (diff3, like `git merge`) of the base (B, the records'
+base hashes), current upstream (S) and destination (D). The merge logic lives in the `@adobe/da-merge` package
 ([da-tools](https://github.com/adobe/da-tools/tree/main/da-merge)), bundled in `nx/deps/da-merge`.
 `nx/public/loc/copy.js` only reads the pages and config, calls da-merge's `applyCopy` or `markInSync`, saves the
 result and saves a version.
@@ -120,28 +123,33 @@ result and saves a version.
 | unchanged | changed | keep destination |
 | changed identically | changed identically | keep destination |
 | inserted at a spot | inserted at the same spot | keep both (destination first, no duplicates) |
-| changed | changed differently | **needs review** (marked), or keep destination: **skipped** (below) |
+| changed | changed differently | **needs review** (marked), or keep destination: **kept local** or **needs manual review** (below) |
 
-When both sides changed the same region, the rollout marks what the author hasn't seen yet. Only conflicts it can't
-mark keep the destination's version (notation: baseline → upstream / destination; rules defined in da-merge's
+When both sides changed the same region, the rollout marks what the author hasn't seen yet. A conflict is **kept
+against upstream** when every record upstream changed there holds an earlier decision against upstream (memo ≠ base)
+and the page still has that content. The Loc app uses da-merge's default `keptPolicy: 'skip'`: the page is kept, the
+records stay as they are, and the region is reported as **kept local** on every rollout until someone acts. Conflicts
+the engine can't mark also keep the destination's version and are reported as **needs manual review** (notation: baseline → upstream / destination; rules defined in da-merge's
 [README](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#smart-overwrite-conflicts)):
 
 | # | Case (example) | Result | Report |
 |---|---|---|---|
 | 1 | Both edited the same block (`A B C` → `A G C` / `A L C`) | `G` (Upstream) before `L` (Local), kind `changed` | needs review |
-| 2 | The page deleted a block upstream edited (`A B C` → `A B2 C` / `A C`) | `A C` | skipped |
+| 2 | The page deleted a block upstream edited (`A B C` → `A B2 C` / `A C`) | `B2` marked Upstream, kind `added`; when the deletion was decided (rejected in a review), `A C` | needs review; kept local when decided |
 | 3 | Upstream deleted a block the page edited (`A B C` → `A C` / `A L C`) | `A L C`, `L` marked Local, kind `removed` | needs review |
 | 4 | Upstream moved and edited a block the page edited (`A X B C` → `A B C X2` / `A Xl B C`) | `A Xl B C X2`: row 3 for `Xl`, and the insert `X2` is applied | needs review |
 | 5 | Upstream removed one of two identical copies, the page edited one (`A B B C` → `A B C` / `A B Bl C`) | `A B Bl C`: row 3 for `Bl`, the twin stays | needs review |
 | 6 | Upstream's change also covers blocks the page didn't touch (`A B C` → `A2 Y B C` / `L B C`) | upstream's `A2 Y` (Upstream) before `L` (Local), then `B C` | needs review |
 | 7a | Upstream added content to a section the page removed | the new blocks marked Upstream, kind `added`, at the end of the section before it | needs review |
 | 7b | Upstream deleted a section the page edited (`\| A \| B C` → `\| A` / `\| A \| Bl C`) | the page's blocks in that section marked Local, kind `removed` | needs review |
-| 7c | Upstream's change in a conflict adds or removes a section break, or new upstream blocks would land before the page's first section | the destination's version, no markers | skipped |
-| 8 | Both inserted at the same spot, one of them with a section break | the destination's version, no markers | skipped |
+| 7c | Upstream's change in a conflict adds or removes a section break, or new upstream blocks would land before the page's first section | the destination's version, no markers | needs manual review |
+| 8 | Both inserted at the same spot, one of them with a section break | the destination's version, no markers | needs manual review |
+| 9 | Upstream changed a region the page kept against an earlier upstream change (`A B2 C` → `A B3 C` / `A Bl C`, where an earlier review kept `Bl` over `B2`) | the destination's version, no markers | kept local |
 
-- Rows 2, 7c and 8 count as skipped. They leave no markers, so the author compares the page with upstream by hand;
-  marking 7c and 8 needs stored markup for section breaks, which is not built yet. All other rows mark the page, so
-  it is listed under "needs review".
+- Rows 7c and 8 (`report.unmarkable`) leave no markers, so the author compares the page with upstream by hand;
+  marking them needs stored markup for section breaks, which is not built yet. Their records are not moved: the
+  upstream change is not absorbed and is reported again on every rollout. Row 9 (`report.keptLocal`) is reported the
+  same way. All other rows mark the page, so it is listed under "needs review".
 - Rows 3, 4 and 5 look the same inside the conflict (upstream deleted, the page changed) and are marked the same
   way. There is no move detection: in row 4 the moved copy is a new block, applied like any insert.
 - da-merge still counts rows 3–5 and 7b in `report.removedUpstream`; the rollout doesn't list them separately.
@@ -163,22 +171,23 @@ mark keep the destination's version (notation: baseline → upstream / destinati
 - Rows 6 and 7a offer only blocks new to the page: baseline blocks the page deleted stay deleted. So `| H A B` →
   `| H A Y B` / `| H` gives `| H` followed by `Y` marked Upstream (kind `added`). The page's own content is
   unchanged; the author deletes the Upstream group to keep the page as it was.
-- Like skipped changes, marked changes are not offered again: the next baseline already contains
-  them. Markers still open on the page stay as they are (see "Unresolved review").
+- A card's region keeps its old records until the review is committed (see "Resolving a review"), so its upstream
+  change is never absorbed unseen. Markers still open on the page stay as they are (see "Unresolved review").
 
-Blocks rejected in a merge review (the page's `rejectedhashes`) are treated as if upstream never had them: before
-the merge they are removed from the upstream page, together with any section that held only rejected blocks, and
-the rest of upstream is merged by the rules above. So the rest of an upstream replacement that holds a rejected block
+Blocks rejected in a merge review by an editor that writes review hashes (the page's `rejectedhashes`) are treated as
+if upstream never had them. With a sync state, each rejected upstream block becomes a decided deletion in the records
+(see "Migration"); otherwise, before the merge they are removed from the upstream page, together with any section
+that held only rejected blocks, and the rest of upstream is merged by the rules above. So the rest of an upstream replacement that holds a rejected block
 is applied, and a block upstream replaced with only rejected blocks is deleted like any upstream deletion.
 - Blocks, whole lists, list items, and whole block groups are matched, by the same review hash merge uses. List
   items are matched when a list with open items is merged item by item, and on an emptied page.
 - Copies the baseline already holds are not removed: the merge then sees the page's choice as a local change. For
   example, after a merge review where the author rejected an upstream edit and kept their own block, the page keeps
   its block. Extra copies beyond the baseline's are removed.
-- Rejected blocks that were left out are not recorded in the next baseline, so they stay out on later rollouts and
-  upstream edits around them still apply.
-- An emptied page without a baseline leaves rejected blocks out of the copy and keeps its `acceptedhashes` /
-  `rejectedhashes`.
+- Rejected blocks that were left out are recorded as decided deletions, so they stay out on later rollouts and
+  upstream edits around them still apply. An upstream insert between decided deletions counts as kept against
+  upstream (row 9).
+- An emptied page without a sync state leaves rejected blocks out of the copy and keeps its `rejectedhashes`.
 
 4. Upstream reorders: if the destination has no localized blocks (it is still identical to upstream as of the last
    rollout), the result is exactly upstream (reorders included). Otherwise an upstream move is applied when the moved
@@ -191,14 +200,14 @@ is applied, and a block upstream replaced with only rejected blocks is deleted l
    page created, and lists the page under "upstream reordered blocks". Moves that aren't applied (the destination
    edited the moved block, it repeats, a whole section moved, or a move crosses content only the page has) keep the
    destination's order, so content is never duplicated, lost or
-   resurrected. The recorded baseline keeps that (unapplied) order, so later upstream edits to moved blocks still
+   resurrected. The recorded sync state keeps that (unapplied) order, so later upstream edits to moved blocks still
    apply. Reordered sections are put back as whole units, so edits inside a moved section (such as its section
    metadata) stay with that section.
    - When moves were put back and the page still has two blocks in the baseline order that upstream swapped, the
      page is listed under "upstream reordered blocks"; reorders only the page made don't count. To list it only
      once, the rollout records a fingerprint of every block upstream swapped (in upstream's order and in the
      baseline's, which together define the swapped pairs) in a `rolloutorder` metadata row
-     (`<destination path>|<hash>`), next to `rolloutbase`. The fingerprint doesn't depend on the page's own order,
+     (`<destination path>|<hash>`), next to `syncstate`. The fingerprint doesn't depend on the page's own order,
      so the page is listed again only when upstream's reorder changes: adding, removing or editing other blocks
      doesn't list it again, while removing a swapped block does. Blocks upstream only edited in place count as the
      blocks they replaced, so editing a swapped block doesn't list it again either. Repeated identical blocks are compared by occurrence, and section breaks only
@@ -221,17 +230,18 @@ Guarantees (covered by seeded randomized tests in da-merge's `test/smart-merge.t
 - A block present exactly once in the baseline, upstream and destination is always kept.
 - The merge never creates an empty section, except one (the last) when every upstream block was rejected: a
   saved empty page still has one section.
-- If nothing is reported as skipped or needing review, every new upstream block was applied, except blocks in the
-  destination's `rejectedhashes`, which are never added (also on later rollouts).
+- If nothing is reported as kept local, needing manual review or needing review, every new upstream block was
+  applied, except blocks the destination rejected, which are never added (also on later rollouts).
 - Applying moves (rule 4) changes only the order: the result holds the same blocks, markers and counts as putting
   every move back.
 
-Skipped counts are shown per locale (Loc app) and per destination (plugin) as "N not applied (kept local)". A skipped
-change is not offered again: the next baseline already contains it. Conflicts with markers still open on the
-page also count as skipped (see "Unresolved review").
+Upstream changes that were not applied are counted per locale (Loc app) and per destination (plugin): "N kept local
+(upstream changed)" for row 9 (`url.keptLocal`), and "N need manual review" for rows 7c and 8 and for changes that
+touch an open card the rollout can't refresh (`url.unmarkable`). Neither is absorbed: they are reported again on every
+rollout until an author acts. The Loc app doesn't offer a Keep local or Review action for them yet.
 
 Known limitation: a section break dropped as empty (rule 5) stays in the baseline. Upstream content added to that
-section later is row 7a: it is marked for review at the end of the section before it. Leaving the break out of the baseline
+section later is row 7a: it is marked for review at the end of the section before it. Leaving the break out of the sync state
 instead would let it come back on later rollouts and move localized blocks into it (see the "keeps local content in
 its section" test).
 
@@ -262,9 +272,12 @@ Each smart rollout also reports, per page:
   markers. A write of only the `rolloutorder` row saves no version (Loc app: "N unchanged" per locale; plugin:
   "unchanged").
 - **needs review**: after the rollout, the page has `da-diff-*` markers to accept or reject in the editor, also when
-  nothing was written (e.g. a first rollout without a sync point, or a conflict: rows 1, 3–6, 7a and 7b above).
+  nothing was written (e.g. a first rollout without a sync point, or a conflict: rows 1–6, 7a and 7b above).
   The Loc app lists these pages under each locale, each linking to the page in the DA editor; in the plugin, "needs
   review" links to the page. The list is saved with the project and replaced by the next rollout.
+- **incomplete**: no card is open, but upstream changes are still pending on the page (kept local or needing manual
+  review, above). The page may have been saved; don't treat it as fully rolled out, for example before a publish
+  (Loc app: "N incomplete" per locale; plugin: "incomplete").
 - **upstream reordered blocks** (rule 4): the page kept its order for at least one upstream move. The Loc app
   lists these pages under "Upstream reordered blocks on these pages (some moves not applied):"; in the plugin,
   the label links to the page.
@@ -273,31 +286,34 @@ Merge and overwrite rollouts, and the legacy project rollout view, report none o
 
 - Unresolved review: while the destination still has `da-diff-*` markers (e.g. a first-run merge review that
   was not resolved yet):
-  - With a baseline, adjacent open markers are kept as one fixed block. They are not diffed again, and the
-    three-way merge runs on the rest of the page against the baseline, so new upstream changes are applied and new
-    conflicts get new groups. An upstream change that touches an open group keeps the page as it is there and
-    counts as skipped. Pending upstream changes keep showing until the author resolves them.
-  - Without a baseline, the rollout is a merge review again, honoring earlier accept/reject decisions.
+  - With a sync state, each open card keeps its placeholder and is not diffed again; the three-way merge runs on
+    the rest of the page, so new upstream changes are applied and new conflicts get new cards.
+  - A later upstream change in an open card's region refreshes the card: its Upstream side and proposal are
+    updated, its Local side is kept. A card whose Upstream side now equals its Local side is cleared. A card whose
+    region upstream has returned to its base is withdrawn: its markers go, the Local side stays, and its old records
+    come back. An upstream change that touches an open card the rollout can't refresh keeps the page as it is there
+    and counts as needing manual review.
+  - Without a sync state, the rollout is a merge review again, honoring earlier accept/reject decisions.
   - In a list with open markers, the items are merged one by one around them, so upstream changes to other items
     still apply.
-  - An open group whose upstream side now matches the page's own side is cleared.
-  - When upstream didn't change since the baseline, nothing is written, and the page is still listed under "needs
+  - When upstream didn't change since the sync state, nothing is written, and the page is still listed under "needs
     review".
   - Markers include the `da-diff-added` attribute and the older `<da-diff-added>` element inside list items (the
     editor form turns it into the attribute on the `<li>`).
 
-- No valid baseline yet (no sync point set and never rolled out on this site, or a baseline that is malformed or
+- No valid sync state yet (no sync point set and never rolled out on this site, or a sync state that is malformed or
   recorded for a different path):
-  - Destination already identical to upstream: its content is kept and the baseline is recorded.
+  - Destination already identical to upstream: its content is kept and the sync state is recorded.
   - Otherwise a merge review (every difference marked with `da-diff-*` for the author to review once, with reason
-    `no-baseline`, honoring earlier accept/reject decisions), and the baseline is recorded.
+    `no-baseline`, honoring earlier accept/reject decisions), and the sync state is recorded with every difference
+    as an open card.
   - To skip that one-time review for content that already exists (e.g. after an import), use **Set sync point**.
-- Nothing changed upstream since the baseline: nothing is written and no version is saved.
-- Missing destination, or an empty one without a baseline: the upstream page is copied (an emptied page leaves
-  out blocks it rejected and keeps its review decisions) and the baseline is recorded. An empty destination
-  with a baseline was emptied on purpose and is merged like any other.
+- Nothing changed upstream since the sync state: nothing is written and no version is saved.
+- Missing destination, or an empty one without a sync state: the upstream page is copied (an emptied page leaves
+  out blocks it rejected and keeps its rejections) and the sync state is recorded. An empty destination
+  with a sync state was emptied on purpose and is merged like any other.
 - Large pages: when upstream or the destination has more than 2,000 units (blocks and section breaks), the rollout
-  is a merge review with reason `page-too-large`, and the baseline is recorded.
+  is a merge review with reason `page-too-large`, and the sync state is recorded.
 - Read or save failures, and a destination read that is empty but successful, are reported as errors and nothing is
   written; smart-overwrite never falls back to a plain overwrite. As in the other modes, a failed version save after
   a successful page save is reported as an error although the page was written.
@@ -315,12 +331,37 @@ form and saves the result in it. So a page nobody edited never shows false local
 - Content outside `main > div` sections is put into sections, so it is merged and gets a baseline like any other.
 - Metadata values are kept as written.
 - Hashes stored before this change (`rolloutbase`, `acceptedhashes`, `rejectedhashes`) are matched to the editor
-  form, so existing sync points and review decisions keep working.
+  form, so existing sync points and review decisions keep working. `syncstate` records are never remapped.
 
 If the conversion would lose content (it changes the visible text, a metadata value, or the number of images,
 pictures, videos or links), the copy fails and nothing is written. Examples are a second `<main>`, or content an API wrote in a form the
 editor can't hold. The error names the page that would lose content (upstream or the destination) and tells the author to
 open it in the editor, save it, and copy again. Saving in the editor converts the page, so the next copy works.
+
+## Resolving a review
+
+Resolving a card in the editor only changes the content. On a page with a sync state it records nothing: once every
+card is resolved, the editor **commits** the review, which pairs each resolved card's final content with the
+upstream proposal and replaces its placeholder with records. Only the final content counts: content equal to the
+proposal is inherited (later upstream edits apply), different content is kept against upstream (row 9 on the next
+upstream change), and an emptied region is a decided deletion. A card that was resolved but never committed has no
+markers; the next rollout puts its old records back, so the page converges when it equals upstream and gets a card
+again otherwise. Commit is defined by da-merge
+([Commit](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#commit)) and runs in the editor (da-live);
+the rollouts don't resolve or commit.
+
+## Migration
+
+Pages rolled out before `syncstate` keep working
+([Migration](https://github.com/adobe/da-tools/blob/main/da-merge/README.md#migration)):
+- A `rolloutbase` row for this page is read as records with base = memo for every unit: every difference is
+  undecided, and its first cards have no base content. The `rolloutbaseversion` row is no longer read.
+- `rejectedhashes` become decided deletions where they match one unit, and a hash that matched is dropped from the
+  row. `acceptedhashes` are not carried over.
+- Every write of a `syncstate` removes `rolloutbase` and `acceptedhashes`. **Set sync point** treats a page with
+  `rolloutbase` as already set.
+- An older editor that resolves a card on a page with a sync state writes review hashes instead of committing: the
+  next rollout offers the region again, with its rejections kept. No content is lost.
 
 ## Set sync point
 
@@ -335,13 +376,14 @@ upstream edits made after that moment and keep every existing local difference.
 - **Library plugin (per page)**: choose "Set sync point (no content change)" and the regions, then **Set sync point**.
   Each region shows the result.
 - Pages that already have a baseline, missing or empty pages, sheets and pages with an unresolved review are skipped.
-  The page itself is saved as it is, with only the `rolloutbase` row added (upstream is converted to the editor
+  The page itself is saved as it is, with only the `syncstate` row added (upstream is converted to the editor
   form to compute it). Full HTML documents stay whole, `<head>` included.
   Each page that is set gets a version labelled "Sync point set". Placeholders are filled for each locale, as in a
   rollout.
 - **Run it right after the import, before anyone edits the upstream pages.** Upstream edits made before setting it are
   treated as already handled and never roll out. For chains (global → region → locale), set the sync point on every
   level before editing any of them.
-- A version of the source is saved or reused for it, as for a rollout, and its id is stored in `rolloutbaseversion`.
-- Undo: delete the `rolloutbase` row (and `rolloutbaseversion`); the next smart rollout is a merge review again. (The "Sync point set"
+- A version of the source is saved or reused for it, as for a rollout (`sourceVersion`), and its id is stored in the
+  sync state.
+- Undo: delete the `syncstate` row; the next smart rollout is a merge review again. (The "Sync point set"
   version already contains the baseline, so restoring it does not undo it.)

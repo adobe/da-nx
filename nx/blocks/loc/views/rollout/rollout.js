@@ -31,8 +31,10 @@ const renderPageList = (note, paths) => (paths?.length ? html`
   <ul class="review-list">${renderPageItems(paths)}</ul>` : nothing);
 
 const localeLabels = (locale, syncCounts) => [
-  locale.skipped && `${locale.skipped} not applied (kept local)`,
+  locale.keptLocal && `${locale.keptLocal} kept local (upstream changed)`,
+  locale.unmarkable && `${locale.unmarkable} ${locale.unmarkable === 1 ? 'needs' : 'need'} manual review`,
   locale.unchanged && `${locale.unchanged} unchanged`,
+  locale.incomplete && `${locale.incomplete} incomplete`,
   locale.review?.length && `${locale.review.length} ${locale.review.length === 1 ? 'needs' : 'need'} review`,
   syncCounts && syncSummary(syncCounts),
 ].filter(Boolean);

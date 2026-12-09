@@ -223,12 +223,18 @@ export async function rolloutLang(conf) {
   lang.locales.forEach((locale) => {
     const localeSaved = saved.filter((url) => url.root === locale.code);
     locale.saved = localeSaved.length;
-    const skipped = localeSaved.reduce((sum, url) => sum + (url.skipped || 0), 0);
-    if (skipped) locale.skipped = skipped;
-    else delete locale.skipped;
+    const keptLocal = localeSaved.reduce((sum, url) => sum + (url.keptLocal || 0), 0);
+    if (keptLocal) locale.keptLocal = keptLocal;
+    else delete locale.keptLocal;
+    const unmarkable = localeSaved.reduce((sum, url) => sum + (url.unmarkable || 0), 0);
+    if (unmarkable) locale.unmarkable = unmarkable;
+    else delete locale.unmarkable;
     const unchanged = localeSaved.filter((url) => url.outcome === 'unchanged').length;
     if (unchanged) locale.unchanged = unchanged;
     else delete locale.unchanged;
+    const incomplete = localeSaved.filter((url) => url.outcome === 'incomplete').length;
+    if (incomplete) locale.incomplete = incomplete;
+    else delete locale.incomplete;
     const review = localeSaved.filter((url) => url.outcome === 'review').map((url) => url.destination);
     if (review.length) locale.review = review;
     else delete locale.review;

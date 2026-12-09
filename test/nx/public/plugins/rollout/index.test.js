@@ -48,7 +48,8 @@ const conf = (behavior) => ({
       mergeCopy: sinon.stub().resolves({ ok: true }),
       overwriteCopy: sinon.stub().resolves({ ok: true }),
       smartOverwriteCopy: sinon.stub().callsFake(async (prefix) => {
-        prefix.skipped = 1;
+        prefix.keptLocal = 1;
+        prefix.unmarkable = 2;
         return { ok: true };
       }),
       markInSync: sinon.stub().callsFake(async (prefix) => {
@@ -67,7 +68,8 @@ const conf = (behavior) => ({
       expect(fns.smartOverwriteCopy.calledOnceWith(prefix, 'Proj')).to.be.true;
       expect(fns.mergeCopy.called).to.be.false;
       expect(prefix.root).to.equal('/apac');
-      expect(prefix.skipped).to.equal(1);
+      expect(prefix.keptLocal).to.equal(1);
+      expect(prefix.unmarkable).to.equal(2);
     });
 
     it('asks plain merge and overwrite to record the smart-overwrite baseline', async () => {
@@ -125,12 +127,13 @@ const conf = (behavior) => ({
     it('clears notes from a previous rollout', async () => {
       const fns = copyFns();
       const prefix = {
-        path: '/apac', skipped: 2, outcome: 'review', reordered: true,
+        path: '/apac', keptLocal: 2, unmarkable: 1, outcome: 'review', reordered: true,
       };
       await fn({
         prefix, behavior: 'overwrite', label: 'Proj', copy: fns,
       });
-      expect(prefix).to.not.have.property('skipped');
+      expect(prefix).to.not.have.property('keptLocal');
+      expect(prefix).to.not.have.property('unmarkable');
       expect(prefix).to.not.have.property('outcome');
       expect(prefix).to.not.have.property('reordered');
     });

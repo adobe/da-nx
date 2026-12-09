@@ -2,12 +2,14 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { createCopy } from '../../nx/public/loc/copy.js';
 import { createVersionStore } from '../../nx/public/loc/versions.js';
+import { engine } from '../../nx/public/loc/da-merge.js';
 
 const ORIGIN = 'https://admin.da.live';
 const SOURCE = '/org/site/en/page.html';
 const CONFIG = { config: { data: [{ key: 'rollout.conflict.behavior', value: 'merge, smart-overwrite' }] } };
 const toPage = (main, metadata = '') => `<body><header></header><main><div>${main}</div></main>${metadata}<footer></footer></body>`;
 const rowOf = (html, key) => html.match(new RegExp(`<div>${key}</div><div>([^<]*)</div>`))?.[1];
+const versionsOf = (html) => decodeURIComponent(rowOf(html, 'syncstate')?.split('|')[2]);
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -136,7 +138,7 @@ describe('baseline versions', () => {
       const admin = createAdmin({ source: toPage('<p>A</p>') });
       admin.addVersion('v1', admin.source);
       await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
-      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+      expect(versionsOf(admin.saves[dest()])).to.equal('file-guid/v1.html');
       expect(admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`)).to.have.length(0);
     });
 
@@ -147,7 +149,7 @@ describe('baseline versions', () => {
       await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
       expect(url.status).to.equal('success');
       expect(admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`)).to.have.length(1);
-      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v2.html');
+      expect(versionsOf(admin.saves[dest()])).to.equal('file-guid/v2.html');
     });
 
     it('lists and creates once for several destinations of one source', async () => {
@@ -157,7 +159,7 @@ describe('baseline versions', () => {
       expect(admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`)).to.have.length(1);
       expect(admin.lists).to.equal(2);
       ['fr', 'de', 'es'].forEach((lang) => {
-        expect(rowOf(admin.saves[dest(lang)], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+        expect(versionsOf(admin.saves[dest(lang)])).to.equal('file-guid/v1.html');
       });
     });
 
@@ -168,8 +170,8 @@ describe('baseline versions', () => {
       await copy.overwriteCopy(first, 'Proj', { recordBaseline: true });
       await copy.overwriteCopy(urlFor('de'), 'Proj', { recordBaseline: true });
       expect(first.status).to.equal('success');
-      expect(admin.saves[dest()]).to.include('rolloutbase');
-      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+      expect(admin.saves[dest()]).to.include('syncstate');
+      expect(admin.saves[dest()]).to.not.include('file-guid');
       expect(admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`)).to.have.length(1);
       expect(warn.called).to.equal(false);
     });
@@ -179,7 +181,7 @@ describe('baseline versions', () => {
       const url = urlFor();
       await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
       expect(url.status).to.equal('success');
-      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+      expect(admin.saves[dest()]).to.not.include('file-guid');
       expect(admin.posts.filter((p) => p.path === `/versionsource${SOURCE}`)).to.have.length(0);
       expect(warn.calledOnce).to.equal(true);
     });
@@ -190,11 +192,11 @@ describe('baseline versions', () => {
       const copy = make(admin);
       const url = urlFor('fr', { sourceContent: admin.source });
       await copy.smartOverwriteCopy(url, 'Proj');
-      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+      expect(versionsOf(admin.saves[dest()])).to.equal('file-guid/v1.html');
       const marked = createAdmin({ source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') } });
       marked.addVersion('v9', marked.source);
       await make(marked).markInSync(urlFor());
-      expect(rowOf(marked.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v9.html');
+      expect(versionsOf(marked.saves[dest()])).to.equal('file-guid/v9.html');
     });
 
     it('does not create a version for a set sync point preview', async () => {
@@ -215,7 +217,7 @@ describe('baseline versions', () => {
       const saved = admin.saves[dest()];
       expect(saved).to.include('<da-diff-base');
       expect(saved).to.match(/<da-diff-base[^>]*><p>B<\/p><\/da-diff-base>/);
-      expect(rowOf(saved, 'rolloutbaseversion')).to.equal('file-guid/v2.html');
+      expect(versionsOf(saved)).to.equal('file-guid/v1.html,file-guid/v2.html');
       expect(admin.versionReads.some((p) => p.endsWith('/v1.html'))).to.equal(true);
     });
 
@@ -255,7 +257,7 @@ describe('baseline versions', () => {
       await make(admin).markInSync(url);
       expect(url.sync).to.equal('marked');
       expect(admin.saves[dest()]).to.include('A local edited');
-      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v2.html');
+      expect(versionsOf(admin.saves[dest()])).to.equal('file-guid/v2.html');
     });
 
     it('keeps an edit made while set sync point finds no usable version', async () => {
@@ -263,7 +265,7 @@ describe('baseline versions', () => {
       editDuringList(admin, dest(), toPage('<p>A local edited</p>'));
       await make(admin).markInSync(urlFor());
       expect(admin.saves[dest()]).to.include('A local edited');
-      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+      expect(admin.saves[dest()]).to.not.include('file-guid');
     });
 
     it('keeps an edit made while a smart rollout resolves the version', async () => {
@@ -406,8 +408,8 @@ describe('baseline versions', () => {
       expect(sourcePosts(admin)).to.have.length(0);
       expect(admin.lists).to.equal(0);
       ['fr', 'de'].forEach((lang) => {
-        expect(admin.saves[dest(lang)]).to.include('rolloutbase');
-        expect(admin.saves[dest(lang)]).to.not.include('rolloutbaseversion');
+        expect(admin.saves[dest(lang)]).to.include('syncstate');
+        expect(admin.saves[dest(lang)]).to.not.include('file-guid');
       });
     });
 
@@ -418,17 +420,17 @@ describe('baseline versions', () => {
       expect(url.status).to.equal('success');
       expect(sourcePosts(admin)).to.have.length(0);
       expect(admin.lists).to.equal(0);
-      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+      expect(admin.saves[dest()]).to.not.include('file-guid');
     });
 
     it('removes a previous version row when an expanded source is recorded', async () => {
       const admin = createAdmin({ source: toPage('<p>A</p>') });
       const copy = make(admin);
       await copy.overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
-      expect(rowOf(admin.saves[dest()], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+      expect(versionsOf(admin.saves[dest()])).to.equal('file-guid/v1.html');
       await copy.overwriteCopy(urlFor('fr', { sourceContent: expanded('fr') }), 'Proj', { recordBaseline: true });
-      expect(admin.saves[dest()]).to.include('rolloutbase');
-      expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+      expect(admin.saves[dest()]).to.include('syncstate');
+      expect(admin.saves[dest()]).to.not.include('file-guid');
     });
 
     [503, 403, 'reject'].forEach((rawFail) => {
@@ -448,8 +450,8 @@ describe('baseline versions', () => {
           expect(result.ok).to.equal(true);
           expect(url.status).to.equal('success');
           expect(admin.saves[dest()]).to.include('A fr');
-          expect(admin.saves[dest()]).to.include('rolloutbase');
-          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          expect(admin.saves[dest()]).to.include('syncstate');
+          expect(admin.saves[dest()]).to.not.include('file-guid');
           noVersionCalls(admin);
         });
 
@@ -460,7 +462,7 @@ describe('baseline versions', () => {
           const url = urlFor('fr', { sourceHtml: expanded('fr') });
           await make(admin).smartOverwriteCopy(url, 'Proj');
           expect(url.status).to.equal('success');
-          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          expect(admin.saves[dest()]).to.not.include('file-guid');
           noVersionCalls(admin);
         });
 
@@ -470,7 +472,7 @@ describe('baseline versions', () => {
           const url = urlFor('fr', { sourceContent: expanded('fr') });
           await make(admin).overwriteCopy(url, 'Proj', { recordBaseline: true });
           expect(url.status).to.equal('success');
-          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          expect(admin.saves[dest()]).to.not.include('file-guid');
         });
 
         it('still sets the sync point without version tracking', async () => {
@@ -481,8 +483,8 @@ describe('baseline versions', () => {
           await make(admin).markInSync(url);
           expect(url.status).to.equal('success');
           expect(url.sync).to.equal('marked');
-          expect(admin.saves[dest()]).to.include('rolloutbase');
-          expect(admin.saves[dest()]).to.not.include('rolloutbaseversion');
+          expect(admin.saves[dest()]).to.include('syncstate');
+          expect(admin.saves[dest()]).to.not.include('file-guid');
           noVersionCalls(admin);
         });
       });
@@ -506,8 +508,41 @@ describe('baseline versions', () => {
       )));
       expect(sourcePosts(admin)).to.have.length(1);
       ['fr', 'de', 'es'].forEach((lang) => {
-        expect(rowOf(admin.saves[dest(lang)], 'rolloutbaseversion')).to.equal('file-guid/v1.html');
+        expect(versionsOf(admin.saves[dest(lang)])).to.equal('file-guid/v1.html');
       });
+    });
+  });
+
+  describe('engine options', () => {
+    it('passes the source version and a lazy version loader, and no baseline version', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>') });
+      admin.addVersion('v1', admin.source);
+      const applyCopy = sinon.spy(engine, 'applyCopy');
+      await make(admin).overwriteCopy(urlFor(), 'Proj', { recordBaseline: true });
+      const [options] = applyCopy.firstCall.args;
+      expect(options.sourceVersion).to.equal('file-guid/v1.html');
+      expect(options).to.not.have.any.keys('baselineVersion', 'loadBaselineHtml');
+      const reads = admin.versionReads.length;
+      expect(await options.loadVersionHtml('file-guid/v1.html')).to.equal(admin.source);
+      expect(await options.loadVersionHtml('file-guid/v1.html')).to.equal(admin.source);
+      expect(admin.versionReads.slice(reads)).to.deep.equal(['/versionsource/org/site/file-guid/v1.html']);
+    });
+
+    it('passes no version options for a prepared source', async () => {
+      const admin = createAdmin({ source: toPage('<p>A {{name}}</p>') });
+      const applyCopy = sinon.spy(engine, 'applyCopy');
+      await make(admin).overwriteCopy(urlFor('fr', { sourceContent: toPage('<p>A fr</p>') }), 'Proj', { recordBaseline: true });
+      expect(applyCopy.firstCall.args[0]).to.not.have.any.keys('sourceVersion', 'loadVersionHtml');
+    });
+
+    it('passes the source version to set sync point', async () => {
+      const admin = createAdmin({ source: toPage('<p>A</p>'), destinations: { [dest()]: toPage('<p>A local</p>') } });
+      admin.addVersion('v1', admin.source);
+      const markInSync = sinon.spy(engine, 'markInSync');
+      await make(admin).markInSync(urlFor());
+      expect(markInSync.firstCall.args[0]).to.not.have.property('sourceVersion');
+      expect(markInSync.secondCall.args[0].sourceVersion).to.equal('file-guid/v1.html');
+      expect(markInSync.secondCall.args[0]).to.not.have.property('baselineVersion');
     });
   });
 

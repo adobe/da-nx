@@ -18,7 +18,7 @@ function lossMessage(url, side) {
   if (side === 'source') return 'The source content has content that the editor cannot keep. Fix the source page, then copy or translate it again.';
   return `${LOSS} Open the source and the destination in the editor, save them, then copy again.`;
 }
-const SMART_OUTCOMES = { unchanged: 'unchanged', 'needs-review': 'review' };
+const SMART_OUTCOMES = { unchanged: 'unchanged', 'needs-review': 'review', incomplete: 'incomplete' };
 
 function saveDaSource({
   url, body, contentType, fetch,
@@ -205,7 +205,7 @@ export function createCopy({
       && isHtmlPath(url.destination) && isPagePath(url.source)
       && !isSnapshotPath(url.destination) && !isSnapshotPath(url.source)
       && await isRawSource(url, source);
-    const baselineVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
+    const sourceVersion = tracksVersion ? await versionStore.ensure(url.source, source) : null;
     const targetText = behavior === 'overwrite' ? null : await readText(url.destination);
     if (smart && targetText !== null && !targetText.trim()) {
       throw new Error('Unexpected destination content');
@@ -221,21 +221,17 @@ export function createCopy({
     }
     const loads = new Map();
     let loaded = false;
-    const loadPrevious = (previous) => {
-      if (!loads.has(previous)) {
+    const loadVersionHtml = (id) => {
+      if (!loads.has(id)) {
         loaded = true;
-        loads.set(previous, versionStore.read(url.source, previous));
+        loads.set(id, versionStore.read(url.source, id));
       }
-      return loads.get(previous);
+      return loads.get(id);
     };
-    const versionOptions = (page) => {
-      if (!tracksVersion) return {};
-      const previous = page ? engine.readBaselineVersion(page, url.destination) : null;
-      return {
-        ...(baselineVersion ? { baselineVersion } : {}),
-        ...(previous ? { loadBaselineHtml: () => loadPrevious(previous) } : {}),
-      };
-    };
+    const versionOptions = tracksVersion ? {
+      ...(sourceVersion ? { sourceVersion } : {}),
+      loadVersionHtml,
+    } : {};
     const run = (page) => engine.applyCopy({
       source,
       target: page,
@@ -247,7 +243,7 @@ export function createCopy({
       recordBaseline,
       labels: { local: labels?.labelLocal, upstream: labels?.labelUpstream },
       normalizeImages: url.normalizeImages,
-      ...versionOptions(page),
+      ...versionOptions,
     });
     let current = target;
     let result = await run(current);
@@ -372,7 +368,8 @@ export function createCopy({
       const response = await saveResult(url, title, result);
       if (!response.ok) return fail(url, responseError(response, 'Save'));
       const { report } = result;
-      url.skipped = report.skipped;
+      url.keptLocal = report.counts.keptLocal;
+      url.unmarkable = report.counts.unmarkable;
       const outcome = SMART_OUTCOMES[report.outcome];
       if (outcome) url.outcome = outcome;
       if (report.reordered) url.reordered = true;
@@ -407,14 +404,14 @@ export function createCopy({
       if (result.sync === 'marked') {
         const tracksVersion = isPagePath(url.source) && !isSnapshotPath(url.source)
           && await isRawSource(url, source);
-        const baselineVersion = tracksVersion
+        const sourceVersion = tracksVersion
           ? await versionStore.ensure(url.source, source)
           : null;
         const latest = await readText(url.destination);
         result = await engine.markInSync({
           ...markOptions,
           target: latest,
-          ...(baselineVersion ? { baselineVersion } : {}),
+          ...(sourceVersion ? { sourceVersion } : {}),
         });
       }
       if (result.sync !== 'marked') {
