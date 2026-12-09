@@ -56,7 +56,7 @@ describe('loc GLaaS images', () => {
       const result = await saveTranslatedImageToDaSource({
         org, site, langCode: 'de', glaasName: '/media_1a2b3c.png', blob: TRANSLATED,
       });
-      expect(result.url).to.equal('./media_9f8e7d.png');
+      expect(result.url).to.equal('./media_9f8e7d.png#loc-source=media_1a2b3c.png');
       expect(calls.map(({ method, url }) => `${method} ${url}`)).to.deep.equal([
         `POST ${AEM_API}/${org}/sites/${site}/media/translated-images/de/media_1a2b3c.png`,
       ]);
@@ -81,8 +81,8 @@ describe('loc GLaaS images', () => {
         },
         htmlAssetName: '/page.html',
       });
-      expect(result.text).to.include('src="./media_9f8e7d.png"');
-      expect(result.text).not.to.include('media_1a2b3c');
+      expect(result.text).to.include('src="./media_9f8e7d.png#loc-source=media_1a2b3c.png"');
+      expect(result.text).not.to.include('src="./media_1a2b3c.png"');
       expect(calls.filter(({ url }) => url.startsWith(DA_ADMIN) || url.includes('content.da.live')))
         .to.deep.equal([]);
     });
