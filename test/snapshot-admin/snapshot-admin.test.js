@@ -6,6 +6,7 @@ import { setConfig } from '../../nx2/scripts/nx.js';
 // imported. A dynamic import keeps that ordering guaranteed.
 await setConfig({ hostnames: [] });
 await import('../../nx/blocks/snapshot-admin/snapshot-admin.js');
+const { setOrgSite } = await import('../../nx/blocks/snapshot-admin/utils/utils.js');
 
 function mockManifestResponse() {
   return new Response(JSON.stringify({
@@ -155,6 +156,14 @@ describe('NxSnapshotAdmin', () => {
       expect(el._snapshots[0].open).to.equal(true);
       expect(el._snapshots[0].name).to.be.undefined;
       expect(el._snapshots[1].name).to.equal('existing');
+    });
+
+    it('Gives the new snapshot the org and site its list was loaded for', () => {
+      setOrgSite('new-org', 'new-site');
+      el._snapshots = [{ org: 'new-org', site: 'new-site', name: 'existing' }];
+      el.handleNew();
+      expect(el._snapshots[0].org).to.equal('new-org');
+      expect(el._snapshots[0].site).to.equal('new-site');
     });
   });
 
