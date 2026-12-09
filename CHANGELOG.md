@@ -1,3 +1,10 @@
+# [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+
+### Features
+
+* **sdk:** compare explicit DA source paths ([e1415c0](https://github.com/adobe/da-nx/commit/e1415c0683776632be438e50bdef1d6010ab6916))
+
 # [1.74.0](https://github.com/adobe/da-nx/compare/v1.73.3...v1.74.0) (2026-12-09)
 
 
