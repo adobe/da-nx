@@ -217,7 +217,7 @@ describe('baseline versions', () => {
       const saved = admin.saves[dest()];
       expect(saved).to.include('<da-diff-base');
       expect(saved).to.match(/<da-diff-base[^>]*><p>B<\/p><\/da-diff-base>/);
-      expect(versionsOf(saved)).to.equal('file-guid/v1.html,file-guid/v2.html');
+      expect(versionsOf(saved)).to.equal('file-guid/v2.html,file-guid/v1.html');
       expect(admin.versionReads.some((p) => p.endsWith('/v1.html'))).to.equal(true);
     });
 
