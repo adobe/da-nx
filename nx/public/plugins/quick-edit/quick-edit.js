@@ -33,6 +33,7 @@ import { installClickForwarding } from './src/click-forwarding.js';
 import { setupToolbarShortcut } from './src/toolbar-shortcut.js';
 import { replaceChanges } from './src/reload.js';
 import { setupDropListeners, handleDropTarget } from './src/drop.js';
+import { withFragmentTracking } from './src/fragments.js';
 
 import { loadStyle } from '../../../scripts/nexter.js';
 
@@ -312,10 +313,10 @@ export default async function loadQuickEdit(payload, reloadCallback, {
   const detail = payload?.detail ?? payload ?? {};
   const params = new URLSearchParams(window.location.search);
   if (params.get('controller') === 'parent') {
-    setupParentController(reloadCallback, { partialReload });
+    setupParentController(withFragmentTracking(reloadCallback), { partialReload });
   } else if (isStandaloneShell(window.location.href)) {
     setupStandaloneShell(detail);
   } else {
-    setupIframeController(detail, reloadCallback, { partialReload });
+    setupIframeController(detail, withFragmentTracking(reloadCallback), { partialReload });
   }
 }
