@@ -27,7 +27,7 @@ export async function setupPanels({ org, repo }) {
       getContent: async () => loadChat({ context: getContext() }),
       onShow: async (aside, _, options) => {
         const chat = aside.querySelector('nx-chat-ao');
-        // loadChat() returns null when chat is switched off for the site.
+        // No chat element when loading failed or the chat was removed.
         if (!chat) return;
         chat.context = getContext();
         await chat.updateComplete;

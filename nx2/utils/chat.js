@@ -1,5 +1,5 @@
 import { hashChange } from './utils.js';
-import { resolveHarness, isEwChatDisabled, HARNESS } from './ewFlags.js';
+import { resolveHarness } from './ewFlags.js';
 
 export const CHAT_EVENT = {
   // Chat -> document: notifications chat dispatches when something happened.
@@ -21,23 +21,50 @@ export function skillsAppHref({ org, site, tab } = {}) {
   return url.href;
 }
 
-function currentContext(context) {
-  if (context) return context;
-  let state;
-  const unsubscribe = hashChange.subscribe((s) => { state = s; });
-  unsubscribe();
-  return state ?? {};
+// Dev override, not persisted: ?nx-chat-ao=true forces AO for this load regardless
+// of the org/site's `ew.coworker` flag. Anything else falls through to the flag.
+const AO_CHAT_KEY = 'nx-chat-ao';
+
+async function resolveAoChatConfig(context) {
+  const query = new URLSearchParams(window.location.search).get(AO_CHAT_KEY);
+
+  let state = context;
+  if (!state) {
+    const unsubscribe = hashChange.subscribe((s) => { state = s; });
+    unsubscribe();
+  }
+
+  const { org, site } = state ?? {};
+  const key = org && site ? `${org}/${site}` : null;
+  if (!org || !site) {
+    return {
+      useAoChat: query === 'true',
+      key,
+      harness: 'legacy',
+    };
+  }
+
+  const harness = await resolveHarness({ org, site });
+  return {
+    useAoChat: query === 'true' || harness !== 'legacy',
+    key,
+    harness,
+  };
 }
 
-// Every site gets nx-chat-ao (Coworker or CMA); returns null when chat is
-// switched off for the site (ew.disableChat).
+export async function useAoChat() {
+  const { useAoChat: enabled } = await resolveAoChatConfig();
+  return enabled;
+}
+
 export async function loadChat({ context } = {}) {
-  const { org, site } = currentContext(context);
-  if (org && site && await isEwChatDisabled({ org, site })) return null;
-  const key = org && site ? `${org}/${site}` : null;
-  const harness = key ? await resolveHarness({ org, site }) : HARNESS.CMA;
-  await import('../blocks/chat-ao/chat-ao.js');
-  const chat = document.createElement('nx-chat-ao');
-  chat.harnessConfig = { key, harness };
-  return chat;
+  const { useAoChat: enabled, key, harness } = await resolveAoChatConfig(context);
+  if (enabled) {
+    await import('../blocks/chat-ao/chat-ao.js');
+    const chat = document.createElement('nx-chat-ao');
+    chat.harnessConfig = { key, harness };
+    return chat;
+  }
+  await import('../blocks/chat/chat.js');
+  return document.createElement('nx-chat');
 }

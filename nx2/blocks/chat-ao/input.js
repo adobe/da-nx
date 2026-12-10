@@ -103,10 +103,13 @@ export default class NxAoInput extends LitElement {
       const key = `${context.org}/${context.site}`;
       const supplied = this._harnessConfig;
       let { harness } = supplied && (!supplied.key || supplied.key === key) ? supplied : {};
-      const { org, site } = context;
-      const { resolveHarness, isEwChatDisabled } = await import('../../utils/ewFlags.js');
-      if (org && site && await isEwChatDisabled({ org, site })) return;
-      if (harness === undefined) harness = await resolveHarness({ org, site });
+      if (harness === undefined) {
+        // No fresh pre-resolved config supplied; resolve via the shared helper
+        // (flag + entitlement, re-verified server-side).
+        const { org, site } = context;
+        const { resolveHarness } = await import('../../utils/ewFlags.js');
+        harness = await resolveHarness({ org, site });
+      }
       if (!this.isConnected || this._sessionRequest !== request || !this._standalone) return;
       this.harness = harness;
       this._session = getAoSession({
@@ -203,13 +206,7 @@ export default class NxAoInput extends LitElement {
   async _submitWhenReady({ request, sessionRequest, documentKey }) {
     await this._sessionReady;
     const session = this._session;
-    if (!session) {
-      // No session (e.g. chat switched off for the site): drop the queued send.
-      if (this._promptRequest === request) this._promptRequest = undefined;
-      if (this._pendingAutoSend?.request === request) this._pendingAutoSend = undefined;
-      return;
-    }
-    await session.ready;
+    await session?.ready;
     if (!this.isConnected || this._promptRequest !== request
       || this._sessionRequest !== sessionRequest || this._session !== session
       || this._documentKey !== documentKey

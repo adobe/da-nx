@@ -308,7 +308,7 @@ describe('nx2 fullscreen shell', () => {
     expect(prompt.secondCall.args[0]).to.equal('Second');
   });
 
-  it('reopening a chat panel without a chat element (loadChat returned null) does not throw', async () => {
+  it('reopening a chat panel without a chat element does not throw', async () => {
     const errors = [];
     const onRejection = (event) => {
       errors.push(event.reason);

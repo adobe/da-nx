@@ -243,33 +243,3 @@ describe('standalone AO input', () => {
     }
   });
 });
-
-describe('standalone AO input on a site with chat switched off', () => {
-  let savedFetch;
-  let chatInput;
-
-  beforeEach(() => {
-    savedFetch = window.fetch;
-    window.fetch = async () => new Response(JSON.stringify({
-      flags: { data: [{ key: 'ew.disableChat', value: 'true' }] },
-    }), { status: 200 });
-  });
-
-  afterEach(() => {
-    chatInput?.remove();
-    window.fetch = savedFetch;
-  });
-
-  it('joins no session and drops a queued auto-send instead of keeping it pending', async () => {
-    chatInput = document.createElement('nx-ao-input');
-    document.body.append(chatInput);
-    chatInput.context = { org: 'off-org', site: 'off-site' };
-    await chatInput.updateComplete;
-    await chatInput.setPrompt('hello', { autoSend: true });
-    await chatInput._sessionReady;
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    expect(chatInput._session).to.equal(undefined);
-    expect(chatInput._pendingAutoSend).to.equal(undefined);
-    expect(chatInput.hasAttribute('data-access-unavailable')).to.equal(true);
-  });
-});

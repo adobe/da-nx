@@ -78,10 +78,6 @@ export default class NxChatAo extends LitElement {
     this._applyHarnessConfig(value);
   }
 
-  get harnessConfig() {
-    return { key: this._harnessConfigKey, harness: this._harness };
-  }
-
   async setPrompt(text, { autoSend = false } = {}) {
     const request = {};
     const context = this._context;
@@ -180,7 +176,9 @@ export default class NxChatAo extends LitElement {
     if (this._configKey !== key) return;
     this._prompts = prompts ?? [];
     if (this._harnessConfigKey !== key) {
-      // Resolve the harness for this org/site (coworker | cma).
+      // Resolve the harness for this org/site (legacy | coworker | cma) via
+      // the shared resolver. CMA needs the flag + entitlement, both re-verified
+      // server-side by the bridge.
       const harness = await resolveHarness({ org, site });
       if (this._configKey !== key) return;
       this._applyHarnessConfig({ key, harness });
