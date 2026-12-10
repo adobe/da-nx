@@ -318,6 +318,11 @@
   margin-top: var(--s2-spacing-75);
 }
 
+/* Offsets the nx-btn-sm inline padding so the icon aligns with the body text. */
+.ui-artifact-pe-modal-copy {
+  margin-inline-start: -10px;
+}
+
 .ui-artifact-pe-modal-chat-actions {
   display: flex;
   flex-wrap: wrap;
