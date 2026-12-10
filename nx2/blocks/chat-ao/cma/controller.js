@@ -16,7 +16,6 @@ import { AO_FRAME } from '../ao-constants.js';
 import { getOrgId } from '../utils/uploads.js';
 import { resolveChatBases } from '../utils/endpoints.js';
 import { fetchSkills } from '../utils/skills.js';
-import { HARNESS } from '../../../utils/ewFlags.js';
 
 // Maps the CMA bridge's terse AUTH-reject messages to tester-facing copy;
 // leaves any other backend error untouched.
@@ -62,11 +61,11 @@ export default class CmaChatController extends BaseChatController {
 
   // eslint-disable-next-line class-methods-use-this
   get harness() {
-    return HARNESS.CMA;
+    return 'cma';
   }
 
   _fetchSkills() {
-    return fetchSkills({ ...(this._context ?? {}), harness: HARNESS.CMA });
+    return fetchSkills({ ...(this._context ?? {}), harness: 'cma' });
   }
 
   async _uploadAttachment({ fileName, mediaType, dataBase64 }) {

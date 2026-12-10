@@ -1,4 +1,4 @@
-import { getManifestId as getConfiguredManifestId, HARNESS } from '../../../utils/ewFlags.js';
+import { getManifestId as getConfiguredManifestId } from '../../../utils/ewFlags.js';
 import { AO_MANIFEST_ID } from '../ao-constants.js';
 import { aoContext } from './uploads.js';
 
@@ -50,7 +50,7 @@ export async function resolveManifestId({
   if (configManifest) return { manifestId: configManifest, debugMode: true };
 
   // The resolved manifest is a Coworker (AO) user setting; CMA never asks AO.
-  const resolvedManifest = harness === HARNESS.CMA ? null : await fetchResolvedManifestId();
+  const resolvedManifest = harness === 'cma' ? null : await fetchResolvedManifestId();
   if (resolvedManifest) return { manifestId: resolvedManifest, debugMode: false };
 
   return { manifestId: AO_MANIFEST_ID, debugMode: false };
