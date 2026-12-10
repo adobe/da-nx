@@ -232,12 +232,13 @@ describe('help and feedback menu', () => {
     }
   });
 
-  it('opens a single whats-new modal and clears its indicator on close', async () => {
+  it('shows a New badge and clears it when the single whats-new modal closes', async () => {
     el._hasUnseen = true;
     await el.updateComplete;
     const menu = el.shadowRoot.querySelector('nx-menu');
     await menu.updateComplete;
-    expect(menu.shadowRoot.querySelector('.menu-item-status-dot')).to.exist;
+    expect(menu.shadowRoot.querySelector('[data-id="whatsnew"] .menu-item-badge')?.textContent)
+      .to.equal('New');
     await import('../../../../nx2/blocks/whatsnew/whatsnew-dialog.js');
     const loadContent = sinon.spy(customElements.get('nx-whatsnew-dialog').prototype, '_loadContent');
     await el._handleSelect({ detail: { id: 'whatsnew' } });
@@ -251,7 +252,7 @@ describe('help and feedback menu', () => {
     await el.updateComplete;
     expect(el._hasUnseen).to.equal(false);
     await menu.updateComplete;
-    expect(menu.shadowRoot.querySelector('.menu-item-status-dot')).to.be.null;
+    expect(menu.shadowRoot.querySelector('.menu-item-badge')).to.be.null;
   });
 
   it('opens legal notices in the shared modal', async () => {
