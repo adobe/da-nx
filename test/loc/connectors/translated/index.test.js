@@ -112,11 +112,11 @@ describe('translated connector', () => {
       const fields = serviceOptions.filter((option) => !option.fetch)
         .map(({ key, type }) => ({ key, type }));
       expect(fields).to.deep.equal([
+        { key: 'orderId', type: 'text' },
+        { key: 'orderGroup', type: 'text' },
         { key: 'instructions', type: 'textarea' },
         { key: 'references', type: 'text' },
         { key: 'screenshot', type: 'text' },
-        { key: 'orderId', type: 'text' },
-        { key: 'orderGroup', type: 'text' },
         { key: 'purchaseOrder', type: 'text' },
         { key: 'costCenter', type: 'text' },
       ]);
@@ -127,6 +127,12 @@ describe('translated connector', () => {
       expect(required).to.deep.equal(['orderId', 'orderGroup']);
       serviceOptions.filter((option) => option.required)
         .forEach(({ label }) => expect(label).to.not.contain('optional'));
+    });
+
+    it('lists the service type and required fields before optional ones', () => {
+      const keys = serviceOptions.map(({ key }) => key);
+      expect(keys.slice(0, 3)).to.deep.equal(['serviceType', 'orderId', 'orderGroup']);
+      serviceOptions.slice(3).forEach(({ required }) => expect(required).to.not.equal(true));
     });
   });
 

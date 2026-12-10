@@ -335,6 +335,12 @@ export const serviceOptions = [
     },
   },
   {
+    key: 'orderId', label: 'Order ID', type: 'text', required: true, placeholder: 'e.g. My new standard order',
+  },
+  {
+    key: 'orderGroup', label: 'Order group ID', type: 'text', required: true, placeholder: 'e.g. App mobile',
+  },
+  {
     key: 'instructions',
     label: 'Instructions text (optional)',
     type: 'textarea',
@@ -345,12 +351,6 @@ export const serviceOptions = [
   },
   {
     key: 'screenshot', label: 'Screenshot URL (optional)', type: 'text', placeholder: 'https://',
-  },
-  {
-    key: 'orderId', label: 'Order ID', type: 'text', required: true, placeholder: 'e.g. My new standard order',
-  },
-  {
-    key: 'orderGroup', label: 'Order group ID', type: 'text', required: true, placeholder: 'e.g. App mobile',
   },
   {
     key: 'purchaseOrder', label: 'Purchase Order (optional)', type: 'text', placeholder: '#123456',
