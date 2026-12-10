@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import CmaChatController from '../../../../nx2/blocks/chat-ao/cma/controller.js';
+import '../../../../nx2/blocks/chat-ao/chat-ao.js';
 import { CMA_BRIDGE_WS_BASE, CMA_BRIDGE_HTTP_BASE } from '../../../../nx2/blocks/chat-ao/cma/constants.js';
 import { resetMockIms, setMockIms } from '../../mocks/ims.js';
 
@@ -220,5 +221,41 @@ describe('cma-controller never calls Agent Orchestrator', () => {
 
   it('reports its harness, which the shared manifest resolution uses', () => {
     expect(new CmaChatController({ onUpdate: () => {} }).harness).to.equal('cma');
+  });
+});
+
+describe('nx-chat-ao manifest prefetch by harness', () => {
+  let savedFetch;
+  let urls;
+  beforeEach(() => {
+    reset();
+    setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'dma_tartan' } }] });
+    savedFetch = window.fetch;
+    urls = [];
+    window.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ manifest_id: null }), { status: 200 });
+    };
+  });
+  afterEach(() => {
+    window.fetch = savedFetch;
+    reset();
+  });
+
+  const applyHarness = async (harness) => {
+    const chat = document.createElement('nx-chat-ao');
+    chat._initController = () => {};
+    chat._applyHarnessConfig({ key: 'o/s', harness });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  };
+
+  it('does not ask Agent Orchestrator for the manifest override on CMA', async () => {
+    await applyHarness('cma');
+    expect(urls.some((u) => u.includes('/overrides/user/resolved'))).to.equal(false);
+  });
+
+  it('still warms the manifest override on Coworker', async () => {
+    await applyHarness('coworker');
+    expect(urls.some((u) => u.includes('/overrides/user/resolved'))).to.equal(true);
   });
 });

@@ -89,7 +89,9 @@ export default class BaseChatController {
     return uploadAttachment(attachment);
   }
 
-  _loadCachedSkills() { return loadCachedSkills(); }
+  _loadCachedSkills() {
+    return loadCachedSkills({ ...(this._context ?? {}), harness: this.harness });
+  }
 
   // A2UI component catalog advertised on a new session's first USER_INPUT.
   // Harnesses that don't render AO artifacts leave it undefined.

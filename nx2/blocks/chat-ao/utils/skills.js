@@ -6,8 +6,12 @@ import { HARNESS } from '../../../utils/ewFlags.js';
 
 const SKILLS_CACHE_PREFIX = 'da-chat-ao-skills';
 
-function getSkillsCacheKey(tenantId) {
-  return tenantId ? `${SKILLS_CACHE_PREFIX}--${tenantId}` : null;
+// CMA lists include the site's skills, so they are cached per site.
+function getSkillsCacheKey(tenantId, { org, site, harness } = {}) {
+  if (!tenantId) return null;
+  const base = `${SKILLS_CACHE_PREFIX}--${tenantId}`;
+  if (harness !== HARNESS.CMA) return base;
+  return org && site ? `${base}--cma--${org}/${site}` : `${base}--cma`;
 }
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9_-]{1,60}$/i;
@@ -52,10 +56,10 @@ function parseSkillsListResponse(json) {
     .map((s) => ({ name: s?.name, description: pickDescription(s ?? {}) })));
 }
 
-export async function loadCachedSkills() {
+export async function loadCachedSkills(scope = {}) {
   try {
     const { projectedProductContext } = await loadIms();
-    const key = getSkillsCacheKey(getOrgId(projectedProductContext));
+    const key = getSkillsCacheKey(getOrgId(projectedProductContext), scope);
     if (!key) return null;
     const raw = localStorage.getItem(key);
     const skills = raw ? JSON.parse(raw) : null;
@@ -65,9 +69,9 @@ export async function loadCachedSkills() {
   }
 }
 
-function saveCachedSkills(skills, tenantId) {
+function saveCachedSkills(skills, tenantId, scope) {
   try {
-    const key = getSkillsCacheKey(tenantId);
+    const key = getSkillsCacheKey(tenantId, scope);
     if (key) localStorage.setItem(key, JSON.stringify(skills));
   } catch {
     // localStorage can throw (quota, private mode)
@@ -94,7 +98,7 @@ export async function fetchSkills({ org, site, harness } = {}) {
     const resp = await fetch(`${httpBase}/api/v1/skills?manifest_id=${manifestId}`, { headers: skillsHeaders });
     if (!resp.ok) return null;
     const skills = parseSkillsListResponse(await resp.json());
-    if (skills) saveCachedSkills(skills, tenantId);
+    if (skills) saveCachedSkills(skills, tenantId, { org, site, harness });
     return skills;
   } catch {
     return null;

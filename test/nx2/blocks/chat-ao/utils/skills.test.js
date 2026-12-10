@@ -127,6 +127,22 @@ describe('fetchSkills', () => {
     expect(lastCall().headers['x-site']).to.equal(undefined);
   });
 
+  it('on the CMA harness, caches per site and apart from the Coworker list', async () => {
+    const siteA = { org: 'o', site: 'a', harness: 'cma' };
+    const keyA = `${cacheKey('org1')}--cma--o/a`;
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'siteSkill' }] }) });
+    try {
+      await fetchSkills(siteA);
+      expect(JSON.parse(localStorage.getItem(keyA))).to.deep.equal([{ name: 'siteSkill', description: '' }]);
+      expect(localStorage.getItem(cacheKey('org1'))).to.equal(null);
+      expect(await loadCachedSkills(siteA)).to.deep.equal([{ name: 'siteSkill', description: '' }]);
+      expect(await loadCachedSkills({ org: 'o', site: 'b', harness: 'cma' })).to.equal(null);
+      expect(await loadCachedSkills({ org: 'o', site: 'a' })).to.equal(null);
+    } finally {
+      localStorage.removeItem(keyA);
+    }
+  });
+
   it('on the CMA harness, makes no Agent Orchestrator call', async () => {
     installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
 

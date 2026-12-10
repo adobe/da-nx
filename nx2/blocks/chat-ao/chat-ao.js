@@ -14,7 +14,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle, hashChange } from '../../utils/utils.js';
 import { openProfileMenu } from '../../utils/profile.js';
 import { loadSiteConfig } from '../chat/utils/api.js';
-import { resolveHarness } from '../../utils/ewFlags.js';
+import { resolveHarness, HARNESS } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
 import { fetchResolvedManifestId } from './utils/manifest.js';
 import {
@@ -162,6 +162,8 @@ export default class NxChatAo extends LitElement {
   _applyHarnessConfig({ key = null, harness = 'coworker' } = {}) {
     this._harnessConfigKey = key;
     this._harness = harness;
+    // Warms the Coworker manifest override; CMA never calls Agent Orchestrator.
+    if (harness !== HARNESS.CMA) fetchResolvedManifestId();
     this._flagsReady = true;
     this._initController();
   }
@@ -302,7 +304,6 @@ export default class NxChatAo extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    fetchResolvedManifestId();
     this._loadCoworkerNav();
     this.shadowRoot.adoptedStyleSheets = [
       styles, buttonStyle, spinnerStyle, artifactStyle, chatStatusStyle,
