@@ -285,7 +285,11 @@ export const source = {
     }
     const nextToken = resp?.headers?.get?.('da-continuation-token') || null;
     const { permissions } = resp || {};
-    if (!resp?.ok) return { ok: false, items: [], continuationToken: nextToken, permissions };
+    if (!resp?.ok) {
+      return {
+        ok: false, items: [], continuationToken: nextToken, permissions, status: resp?.status,
+      };
+    }
     let raw;
     try {
       raw = await resp.json();
@@ -491,7 +495,7 @@ export const source = {
   deleteFolder: withArgs(({
     org, site, path, continuationToken,
   }) => source.delete({
-    org, site, path: `${path}/`, continuationToken,
+    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken,
   })),
 
   copyFolder: withArgs(async ({
@@ -529,7 +533,20 @@ export const versions = {
   list: withArgs(async ({ org, site, path }) => {
     const hlx6 = await isHlx6(org, site);
     if (hlx6) {
-      return daFetch({ url: `${AEM_API}/${org}/sites/${site}/source${path}/.versions` });
+      const url = `${AEM_API}/${org}/sites/${site}/source${path}`;
+      const [versionResp, auditResp] = await Promise.all([
+        daFetch({ url: `${url}/.versions` }),
+        daFetch({ url: `${url}/.history` }),
+      ]);
+      if (!versionResp.ok) return versionResp;
+      if (!auditResp.ok) return auditResp;
+      const [snapshots, { entries, truncated }] = await Promise.all([
+        versionResp.json(),
+        auditResp.json(),
+      ]);
+      const resp = adaptJsonResponse(versionResp, hlx6ToDaVersions({ snapshots, entries }));
+      resp.truncated = truncated;
+      return resp;
     }
     // Legacy DA uses a separate /versionlist endpoint for listing.
     return daFetch({ url: `${DA_ADMIN}/versionlist/${org}/${site}${path}` });
@@ -842,6 +859,21 @@ function adaptJsonResponse(resp, obj) {
   return adapted;
 }
 
+function hlx6ToDaVersions({ snapshots, entries }) {
+  const byId = new Map(snapshots.map((entry) => [entry.version, entry]));
+  const history = entries.map(({ users = [], ...entry }) => {
+    const version = byId.get(entry.snapshot);
+    return { ...version, ...entry, users: users.map((email) => ({ email })) };
+  });
+  const versionIds = new Set(history.map((entry) => entry.version));
+  // Snapshots may predate audit logging or have no journal entry after a best-effort write.
+  return [...history, ...snapshots.filter((entry) => !versionIds.has(entry.version))]
+    .sort((a, b) => (
+      (b.timestamp ?? Date.parse(b['version-date']))
+      - (a.timestamp ?? Date.parse(a['version-date']))
+    ));
+}
+
 function jsonOpts(method, payload) {
   return {
     method,
@@ -851,13 +883,14 @@ function jsonOpts(method, payload) {
 }
 
 // Dispatcher for AEM ops that accept path as string or array.
-// Array of length >= 2 routes to the bulk /* endpoint with { paths, delete? }.
+// Array of length >= 2 sends { paths, delete? } to the bulk endpoint.
 // `forceUpdate` is bulk-only (server ignores it on single-path).
 async function callPath({
   api, org, site, path, method, includeDelete = false, forceUpdate,
 }) {
   if (Array.isArray(path) && path.length >= 2) {
-    const url = await getAemApiPath(api, org, site, '/*');
+    const baseHref = await getAemApiPath(api, org, site);
+    const url = `${baseHref}${baseHref.startsWith(`${AEM_API}/`) ? '/' : '/*'}`;
     const payload = { paths: path };
     if (includeDelete) payload.delete = true;
     if (forceUpdate) payload.forceUpdate = true;
