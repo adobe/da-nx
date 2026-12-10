@@ -1,3 +1,10 @@
+# [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
+
+
+### Features
+
+* expand feedback into a help and feedback menu ([#1056](https://github.com/adobe/da-nx/issues/1056)) ([203ea3f](https://github.com/adobe/da-nx/commit/203ea3f30f6c341d558c6159afe4839e67738ab7))
+
 ## [1.75.1](https://github.com/adobe/da-nx/compare/v1.75.0...v1.75.1) (2026-12-09)
 
 
