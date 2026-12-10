@@ -51,6 +51,16 @@ Add `autofocus` to the element that should receive focus when the dialog opens.
 </nx-dialog>
 ```
 
+### Close button
+
+Set `closable` to render an icon close button (`nx-action-btn-icon`) in the top-right corner of the panel, next to the title. It calls `close()`, so it fires the same `close` event as Escape and backdrop clicks, and it is inert while `busy`. Without a title, the button overlaps the top-right of the body: leave room for it in your content.
+
+```html
+<nx-dialog title="Page evaluation" closable>
+  <p>…</p>
+</nx-dialog>
+```
+
 ### Busy state
 
 Set `busy` to `true` while an async operation is in progress. The dialog body becomes inert and backdrop/Escape dismissal is blocked until `busy` is cleared.
@@ -70,6 +80,7 @@ dialog.busy = false;
 | `title`              | `String`  | —       | Heading text rendered above the body. Omit for a headingless dialog. |
 | `persistent`         | `Boolean` | `false` | Prevents closing on backdrop click or Escape.                        |
 | `busy`               | `Boolean` | `false` | Inerts the dialog body. Implicitly enables `persistent` behavior.    |
+| `closable`           | `Boolean` | `false` | Renders a close button in the top-right corner of the panel.         |
 
 ### Methods
 
@@ -116,6 +127,7 @@ nx-dialog.wide {
 | Part    | Description                                |
 | ------- | ------------------------------------------ |
 | `panel` | Dialog panel containing all rendered slots. |
+| `close` | Close button, rendered when `closable`.     |
 
 ### Full-bleed body
 

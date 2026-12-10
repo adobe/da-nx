@@ -79,3 +79,34 @@ describe('nx-dialog sizing', () => {
     expect(getComputedStyle(actions).display).to.equal('flex');
   });
 });
+
+describe('nx-dialog close button', () => {
+  afterEach(() => {
+    document.querySelectorAll('nx-dialog').forEach((el) => el.remove());
+  });
+
+  it('renders no close button unless closable', async () => {
+    const dialog = document.createElement('nx-dialog');
+    document.body.append(dialog);
+    await dialog.updateComplete;
+
+    expect(dialog.shadowRoot.querySelector('.close')).to.be.null;
+  });
+
+  it('closes and fires close from the close button when closable', async () => {
+    const dialog = document.createElement('nx-dialog');
+    dialog.closable = true;
+    dialog.title = 'Title';
+    document.body.append(dialog);
+    await dialog.updateComplete;
+    let closed = 0;
+    dialog.addEventListener('close', () => { closed += 1; });
+
+    const close = dialog.shadowRoot.querySelector('.close');
+    expect(close.getAttribute('aria-label')).to.equal('Close');
+    close.click();
+
+    expect(closed).to.equal(1);
+    expect(dialog.shadowRoot.querySelector('dialog').open).to.be.false;
+  });
+});
