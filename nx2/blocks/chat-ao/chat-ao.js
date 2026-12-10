@@ -78,6 +78,10 @@ export default class NxChatAo extends LitElement {
     this._applyHarnessConfig(value);
   }
 
+  get harnessConfig() {
+    return { key: this._harnessConfigKey, harness: this._harness };
+  }
+
   async setPrompt(text, { autoSend = false } = {}) {
     const request = {};
     const context = this._context;

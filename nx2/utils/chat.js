@@ -1,5 +1,5 @@
 import { hashChange } from './utils.js';
-import { resolveHarness, isEwChatDisabled } from './ewFlags.js';
+import { resolveHarness, isEwChatDisabled, HARNESS } from './ewFlags.js';
 
 export const CHAT_EVENT = {
   // Chat -> document: notifications chat dispatches when something happened.
@@ -35,7 +35,7 @@ export async function loadChat({ context } = {}) {
   const { org, site } = currentContext(context);
   if (org && site && await isEwChatDisabled({ org, site })) return null;
   const key = org && site ? `${org}/${site}` : null;
-  const harness = key ? await resolveHarness({ org, site }) : 'cma';
+  const harness = key ? await resolveHarness({ org, site }) : HARNESS.CMA;
   await import('../blocks/chat-ao/chat-ao.js');
   const chat = document.createElement('nx-chat-ao');
   chat.harnessConfig = { key, harness };

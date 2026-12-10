@@ -174,10 +174,12 @@ export async function getCoworkerConfig({ org, site }) {
   };
 }
 
+export const HARNESS = Object.freeze({ COWORKER: 'coworker', CMA: 'cma' });
+
 // Coworker only for ew.coworker === 'true'; every other site uses CMA.
 export async function resolveHarness({ org, site }) {
   const value = (await getEWFlags({ org, site }))['ew.coworker'];
-  return value === 'true' ? 'coworker' : 'cma';
+  return value === 'true' ? HARNESS.COWORKER : HARNESS.CMA;
 }
 
 export async function isCoworkerEnabled({ org, site }) {

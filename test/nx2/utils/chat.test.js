@@ -58,7 +58,7 @@ describe('loadChat', () => {
       await withUrl(`#/table-org${i}/table-site${i}`, '', async () => {
         const chat = await loadChat();
         expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
-        expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: `table-org${i}/table-site${i}`, harness: row.harness });
+        expect(chat.harnessConfig).to.deep.equal({ key: `table-org${i}/table-site${i}`, harness: row.harness });
       });
     });
   });
@@ -67,7 +67,7 @@ describe('loadChat', () => {
     window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } });
     await withUrl('', '', async () => {
       const chat = await loadChat({ context: { org: 'ctx-org', site: 'ctx-site' } });
-      expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: 'ctx-org/ctx-site', harness: 'coworker' });
+      expect(chat.harnessConfig).to.deep.equal({ key: 'ctx-org/ctx-site', harness: 'coworker' });
     });
   });
 
@@ -86,7 +86,7 @@ describe('loadChat', () => {
     };
     await withUrl('', '', async () => {
       const chat = await loadChat();
-      expect({ key: chat._harnessConfigKey, harness: chat._harness }).to.deep.equal({ key: null, harness: 'cma' });
+      expect(chat.harnessConfig).to.deep.equal({ key: null, harness: 'cma' });
     });
     expect(fetchCalled).to.equal(false);
   });

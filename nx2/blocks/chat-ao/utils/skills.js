@@ -2,6 +2,7 @@ import { loadIms } from '../../../utils/ims.js';
 import { getOrgId, aoContext } from './uploads.js';
 import { resolveManifestId } from './manifest.js';
 import { resolveChatBases } from './endpoints.js';
+import { HARNESS } from '../../../utils/ewFlags.js';
 
 const SKILLS_CACHE_PREFIX = 'da-chat-ao-skills';
 
@@ -81,7 +82,7 @@ export async function fetchSkills({ org, site, harness } = {}) {
     const {
       headers, tenantId, userId, projectedProductContext,
     } = await aoContext();
-    const isCma = harness === 'cma';
+    const isCma = harness === HARNESS.CMA;
     const { httpBase } = resolveChatBases({ harness, projectedProductContext });
     // The bridge lists a site's DA skills only when it knows the site.
     const skillsHeaders = {

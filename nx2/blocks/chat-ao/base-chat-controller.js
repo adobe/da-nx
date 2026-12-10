@@ -618,7 +618,9 @@ export default class BaseChatController {
 
   _resolveManifest(search = window.location.search) {
     const { org, site } = this._context ?? {};
-    return resolveManifestId({ org, site, search });
+    return resolveManifestId({
+      org, site, harness: this.harness, search,
+    });
   }
 
   async sendMessage(message, items = [], attachments = []) {

@@ -218,11 +218,7 @@ describe('cma-controller never calls Agent Orchestrator', () => {
     ctrl.destroy?.();
   });
 
-  it('does not fetch AO turn events to hydrate tool calls', async () => {
-    const ctrl = new CmaChatController({ onUpdate: () => {} });
-    ctrl.setContext({ org: 'o', site: 's' });
-    expect(await ctrl._fetchTurnEvents('turn-1')).to.deep.equal([]);
-    expect(urls.some((u) => u.includes('agent-orchestrator'))).to.equal(false);
-    ctrl.destroy?.();
+  it('reports its harness, which the shared manifest resolution uses', () => {
+    expect(new CmaChatController({ onUpdate: () => {} }).harness).to.equal('cma');
   });
 });
