@@ -89,9 +89,7 @@ export default class BaseChatController {
     return uploadAttachment(attachment);
   }
 
-  _loadCachedSkills() {
-    return loadCachedSkills({ ...(this._context ?? {}), harness: this.harness });
-  }
+  _loadCachedSkills() { return loadCachedSkills(); }
 
   // A2UI component catalog advertised on a new session's first USER_INPUT.
   // Harnesses that don't render AO artifacts leave it undefined.
@@ -620,9 +618,7 @@ export default class BaseChatController {
 
   _resolveManifest(search = window.location.search) {
     const { org, site } = this._context ?? {};
-    return resolveManifestId({
-      org, site, harness: this.harness, search,
-    });
+    return resolveManifestId({ org, site, search });
   }
 
   async sendMessage(message, items = [], attachments = []) {

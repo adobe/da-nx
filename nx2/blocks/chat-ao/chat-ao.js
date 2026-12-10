@@ -16,7 +16,6 @@ import { openProfileMenu } from '../../utils/profile.js';
 import { loadSiteConfig } from '../chat/utils/api.js';
 import { resolveHarness } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
-import { fetchResolvedManifestId } from './utils/manifest.js';
 import {
   COWORKER_SKILLS_PATH, ENTERPRISE_CONTEXT_PATH, getCoworkerHref, loadCoworkerNav,
 } from './utils/coworker-nav.js';
@@ -162,8 +161,6 @@ export default class NxChatAo extends LitElement {
   _applyHarnessConfig({ key = null, harness = 'coworker' } = {}) {
     this._harnessConfigKey = key;
     this._harness = harness;
-    // Warms the Coworker manifest override; CMA never calls Agent Orchestrator.
-    if (harness !== 'cma') fetchResolvedManifestId();
     this._flagsReady = true;
     this._initController();
   }

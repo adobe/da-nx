@@ -127,26 +127,25 @@ describe('fetchSkills', () => {
     expect(lastCall().headers['x-site']).to.equal(undefined);
   });
 
-  it('on the CMA harness, caches per site and apart from the Coworker list', async () => {
-    const siteA = { org: 'o', site: 'a', harness: 'cma' };
+  it('caches under the given scope, apart from the unscoped list', async () => {
     const keyA = `${cacheKey('org1')}--cma--o/a`;
     installFetch({ body: JSON.stringify({ skills: [{ name: 'siteSkill' }] }) });
     try {
-      await fetchSkills(siteA);
+      await fetchSkills({ manifestId: AO_MANIFEST_ID, cacheScope: 'cma--o/a' });
       expect(JSON.parse(localStorage.getItem(keyA))).to.deep.equal([{ name: 'siteSkill', description: '' }]);
       expect(localStorage.getItem(cacheKey('org1'))).to.equal(null);
-      expect(await loadCachedSkills(siteA)).to.deep.equal([{ name: 'siteSkill', description: '' }]);
-      expect(await loadCachedSkills({ org: 'o', site: 'b', harness: 'cma' })).to.equal(null);
-      expect(await loadCachedSkills({ org: 'o', site: 'a' })).to.equal(null);
+      expect(await loadCachedSkills('cma--o/a')).to.deep.equal([{ name: 'siteSkill', description: '' }]);
+      expect(await loadCachedSkills('cma--o/b')).to.equal(null);
+      expect(await loadCachedSkills()).to.equal(null);
     } finally {
       localStorage.removeItem(keyA);
     }
   });
 
-  it('on the CMA harness, makes no Agent Orchestrator call', async () => {
+  it('with a given manifest id, makes no Agent Orchestrator call', async () => {
     installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
 
-    await fetchSkills({ harness: 'cma' });
+    await fetchSkills({ harness: 'cma', manifestId: AO_MANIFEST_ID });
 
     expect(calls.some((c) => c.url.includes('agent-orchestrator'))).to.equal(false);
     expect(lastCall().url).to.include(`/api/v1/skills?manifest_id=${AO_MANIFEST_ID}`);

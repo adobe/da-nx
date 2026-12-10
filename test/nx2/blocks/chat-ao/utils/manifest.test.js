@@ -1,5 +1,7 @@
 import { expect } from '@esm-bundle/chai';
-import { fetchResolvedManifestId, resolveManifestId } from '../../../../../nx2/blocks/chat-ao/utils/manifest.js';
+import {
+  fetchResolvedManifestId, resolveManifestId, resolveExplicitManifestId,
+} from '../../../../../nx2/blocks/chat-ao/utils/manifest.js';
 import { AO_MANIFEST_ID } from '../../../../../nx2/blocks/chat-ao/ao-constants.js';
 import { AO_HTTP_BASE } from '../../../../../nx2/blocks/chat-ao/coworker/constants.js';
 import { resetMockIms, setMockIms } from '../../../mocks/ims.js';
@@ -166,7 +168,7 @@ describe('resolveManifestId', () => {
     expect(result).to.deep.equal({ manifestId: AO_MANIFEST_ID, debugMode: false });
   });
 
-  it('never asks AO for the resolved manifest on the CMA harness', async () => {
+  it('resolveExplicitManifestId returns null without a query or config override, and asks no AO', async () => {
     installRoutedFetch({ resolved: 'aem-aia' });
     const seen = [];
     const routed = window.fetch;
@@ -175,18 +177,14 @@ describe('resolveManifestId', () => {
       return routed(url, opts);
     };
 
-    const result = await resolveManifestId({ harness: 'cma', search: '' });
-
-    expect(result).to.deep.equal({ manifestId: AO_MANIFEST_ID, debugMode: false });
+    expect(await resolveExplicitManifestId({ search: '' })).to.equal(null);
     expect(seen.some((u) => u.includes('/overrides/user/resolved'))).to.equal(false);
   });
 
-  it('still honors a configured manifest on the CMA harness', async () => {
+  it('resolveExplicitManifestId returns the configured manifest', async () => {
     installRoutedFetch({ resolved: 'aem-aia', configManifest: 'staging-manifest' });
 
-    const result = await resolveManifestId({
-      org: 'adobe', site: 'da-live', harness: 'cma', search: '',
-    });
+    const result = await resolveExplicitManifestId({ org: 'adobe', site: 'da-live', search: '' });
 
     expect(result).to.deep.equal({ manifestId: 'staging-manifest', debugMode: true });
   });

@@ -5,12 +5,10 @@ import { resolveChatBases } from './endpoints.js';
 
 const SKILLS_CACHE_PREFIX = 'da-chat-ao-skills';
 
-// CMA lists include the site's skills, so they are cached per site.
-function getSkillsCacheKey(tenantId, { org, site, harness } = {}) {
+// scope separates lists that differ within a tenant (e.g. per site).
+function getSkillsCacheKey(tenantId, scope) {
   if (!tenantId) return null;
-  const base = `${SKILLS_CACHE_PREFIX}--${tenantId}`;
-  if (harness !== 'cma') return base;
-  return org && site ? `${base}--cma--${org}/${site}` : `${base}--cma`;
+  return scope ? `${SKILLS_CACHE_PREFIX}--${tenantId}--${scope}` : `${SKILLS_CACHE_PREFIX}--${tenantId}`;
 }
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9_-]{1,60}$/i;
@@ -55,7 +53,7 @@ function parseSkillsListResponse(json) {
     .map((s) => ({ name: s?.name, description: pickDescription(s ?? {}) })));
 }
 
-export async function loadCachedSkills(scope = {}) {
+export async function loadCachedSkills(scope) {
   try {
     const { projectedProductContext } = await loadIms();
     const key = getSkillsCacheKey(getOrgId(projectedProductContext), scope);
@@ -80,7 +78,9 @@ function saveCachedSkills(skills, tenantId, scope) {
 // Best-effort catalog lookup; returns null on error, leaving the cache intact.
 // With the CMA harness, skills route to the bridge (needs explicit x-user-id)
 // instead of Agent Orchestrator.
-export async function fetchSkills({ org, site, harness } = {}) {
+export async function fetchSkills({
+  org, site, harness, manifestId: explicitManifestId, cacheScope,
+} = {}) {
   try {
     const {
       headers, tenantId, userId, projectedProductContext,
@@ -93,11 +93,11 @@ export async function fetchSkills({ org, site, harness } = {}) {
       ...(isCma && userId && { 'x-user-id': userId }),
       ...(isCma && org && site && { 'x-site': `${org}/${site}` }),
     };
-    const { manifestId } = await resolveManifestId({ org, site, harness });
+    const manifestId = explicitManifestId ?? (await resolveManifestId({ org, site })).manifestId;
     const resp = await fetch(`${httpBase}/api/v1/skills?manifest_id=${manifestId}`, { headers: skillsHeaders });
     if (!resp.ok) return null;
     const skills = parseSkillsListResponse(await resp.json());
-    if (skills) saveCachedSkills(skills, tenantId, { org, site, harness });
+    if (skills) saveCachedSkills(skills, tenantId, cacheScope);
     return skills;
   } catch {
     return null;

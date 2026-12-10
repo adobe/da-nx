@@ -40,8 +40,9 @@ export async function fetchResolvedManifestId() {
 
 // See docs/chat-ao-component.md#manifest-override. debugMode is true only
 // for the two explicit override tiers, not AO's own resolution or the default.
-export async function resolveManifestId({
-  org, site, harness, search = window.location.search,
+// The two explicit override tiers only (query, then site config); null when neither is set.
+export async function resolveExplicitManifestId({
+  org, site, search = window.location.search,
 } = {}) {
   const queryManifest = new URLSearchParams(search).get(MANIFEST_QUERY_PARAM);
   if (queryManifest) return { manifestId: queryManifest, debugMode: true };
@@ -49,9 +50,17 @@ export async function resolveManifestId({
   const configManifest = (org && site) ? await getConfiguredManifestId({ org, site }) : null;
   if (configManifest) return { manifestId: configManifest, debugMode: true };
 
-  // The resolved manifest is a Coworker (AO) user setting; CMA never asks AO.
-  const resolvedManifest = harness === 'cma' ? null : await fetchResolvedManifestId();
+  return null;
+}
+
+export const DEFAULT_MANIFEST = Object.freeze({ manifestId: AO_MANIFEST_ID, debugMode: false });
+
+export async function resolveManifestId({ org, site, search = window.location.search } = {}) {
+  const explicit = await resolveExplicitManifestId({ org, site, search });
+  if (explicit) return explicit;
+
+  const resolvedManifest = await fetchResolvedManifestId();
   if (resolvedManifest) return { manifestId: resolvedManifest, debugMode: false };
 
-  return { manifestId: AO_MANIFEST_ID, debugMode: false };
+  return DEFAULT_MANIFEST;
 }
