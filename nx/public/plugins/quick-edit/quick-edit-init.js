@@ -1,4 +1,5 @@
 import loadQuickEdit, { claimBootstrap } from './quick-edit.js';
+import { trackFragments, installFragmentFetch } from './src/fragments.js';
 
 export function prepare(body, search) {
   const params = new URLSearchParams(search);
@@ -112,7 +113,12 @@ export function getReloadPipeline({ utils, compat }) {
   return { loadPage: asFunction(compat?.loadPage) };
 }
 
-export function createReload(reloadEditable) {
+export function createReload(decorate) {
+  installFragmentFetch();
+  const reloadEditable = (main) => {
+    trackFragments(main);
+    return decorate(main);
+  };
   return async (doc, { type, el } = {}) => {
     if (type) {
       if (!el) return undefined;

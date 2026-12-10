@@ -1,0 +1,73 @@
+const PLAIN_SUFFIX = '.plain.html';
+
+const pending = new Map();
+let fetchInstalled = false;
+
+export function fragmentPath(href) {
+  if (!href) return null;
+  try {
+    return new URL(href, window.location.href).pathname.replace(/(\.plain)?\.html$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function queue(href, index) {
+  const path = fragmentPath(href);
+  if (!path || index == null) return;
+  if (!pending.has(path)) pending.set(path, []);
+  pending.get(path).push(index);
+}
+
+const isFragmentLink = (a) => a.closest('.fragment') || a.getAttribute('href')?.includes('/fragments/');
+
+// ponytail: same path twice is matched by fetch order, which follows decoration order.
+export function trackFragments(main) {
+  pending.clear();
+  main.querySelectorAll('.fragment[data-block-index]').forEach((block) => {
+    const href = block.querySelector('a')?.getAttribute('href') || block.textContent.trim();
+    queue(href, block.getAttribute('data-block-index'));
+  });
+  main.querySelectorAll('[data-prose-index] a[href*="/fragments/"]').forEach((a) => {
+    if (a.closest('[data-block-index]')) return;
+    queue(a.getAttribute('href'), a.closest('[data-prose-index]').getAttribute('data-prose-index'));
+  });
+}
+
+export function tagFragmentHtml({ html, index, path }) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  [...tpl.content.children].flatMap((section) => [...section.children]).forEach((el) => {
+    el.setAttribute('data-block-index', index);
+    el.setAttribute('data-fragment', path);
+  });
+  tpl.content.querySelectorAll('a[href]').forEach((a) => {
+    if (isFragmentLink(a)) queue(a.getAttribute('href'), index);
+  });
+  return tpl.innerHTML;
+}
+
+function takeTracked(input) {
+  const url = input instanceof Request ? input.url : String(input);
+  const { pathname } = new URL(url, window.location.href);
+  if (!pathname.endsWith(PLAIN_SUFFIX)) return null;
+  const path = pathname.slice(0, -PLAIN_SUFFIX.length);
+  const index = pending.get(path)?.shift();
+  return index == null ? null : { index, path };
+}
+
+export function installFragmentFetch() {
+  if (fetchInstalled) return;
+  fetchInstalled = true;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const tracked = takeTracked(input);
+    if (!tracked) return realFetch(input, init);
+    const resp = await realFetch(input, { ...init, cache: 'no-store' });
+    if (!resp.ok) return resp;
+    const headers = new Headers(resp.headers);
+    headers.delete('content-length');
+    const body = tagFragmentHtml({ html: await resp.text(), ...tracked });
+    return new Response(body, { status: resp.status, statusText: resp.statusText, headers });
+  };
+}
