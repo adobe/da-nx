@@ -456,8 +456,3 @@ export function etcFetch(href, api, options) {
   const opts = options || {};
   return fetch(url, opts);
 }
-
-// Preview.da.live URL helper
-export function getLivePreviewUrl(owner, repo) {
-  return `https://main--${repo}--${owner}${Domains.PREVIEW_DA_LIVE}`;
-}
