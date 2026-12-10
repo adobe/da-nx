@@ -97,7 +97,7 @@ describe('schema editor utils', () => {
         const loading = loadSchemas(org, site);
         await clock.tickAsync(9999);
         expect(reads()).to.equal(24);
-        await clock.tickAsync(1);
+        await clock.tickAsync(2001);
         const schemas = await loading;
 
         expect(reads()).to.equal(30);
@@ -117,7 +117,7 @@ describe('schema editor utils', () => {
         const waits = [];
 
         const loading = loadSchemas(org, site, { onWait: (seconds) => waits.push(seconds) });
-        await clock.tickAsync(29999);
+        await clock.tickAsync(30399);
         expect(callsTo(`${folder}/faqs.html`)).to.equal(1);
         await clock.tickAsync(1);
         const schemas = await loading;
@@ -140,7 +140,7 @@ describe('schema editor utils', () => {
         const waits = [];
 
         const loading = loadSchemas(org, site, { onWait: (seconds) => waits.push(seconds) });
-        await clock.tickAsync(59999);
+        await clock.tickAsync(60399);
         expect(callsTo(`${folder}/faqs.html`)).to.equal(1);
         await clock.tickAsync(1);
         const schemas = await loading;
@@ -165,7 +165,7 @@ describe('schema editor utils', () => {
         });
 
         const loading = loadSchemas(org, site);
-        await clock.tickAsync(119999);
+        await clock.tickAsync(120799);
         expect(callsTo(`${folder}/slides.html`)).to.equal(2);
         await clock.tickAsync(1);
         const schemas = await loading;
@@ -191,7 +191,7 @@ describe('schema editor utils', () => {
         const loading = loadSchemas(org, site);
         await clock.tickAsync(59999);
         expect(callsTo(`${folder}/`)).to.equal(1);
-        await clock.tickAsync(1);
+        await clock.tickAsync(401);
         const schemas = await loading;
 
         expect(schemas).to.deep.equal({ faqs: { status: 'loaded', schema: SCHEMA } });

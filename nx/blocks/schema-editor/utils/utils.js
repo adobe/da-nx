@@ -2,7 +2,7 @@ import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
 import {
   source, asText, daFetch, fromPath, isHlx6,
 } from '../../../../nx2/utils/api.js';
-import { createLimiter, withPauses } from './pace.js';
+import { getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
 
 // CodeMirror
 import {
@@ -51,15 +51,14 @@ async function storeFor(org, site) {
   return (await isHlx6(org, site).catch(() => false)) ? source : daSource;
 }
 
-// A read counts twice (preflight and GET): 25 reads use half of the API's 100 per 10 s.
-const WINDOW_MS = 10000;
-const SITE_READS = 25;
-const limiters = {};
+// A browser read of a new URL counts twice: the preflight and the GET.
+const READ_COST = 2;
 
-function readerFor(store, sitePrefix, onWait) {
-  if (store !== source) return (task) => task();
-  limiters[sitePrefix] ??= createLimiter({ budget: SITE_READS, windowMs: WINDOW_MS });
-  return (task) => withPauses(task, { limit: limiters[sitePrefix], onWait });
+async function readerFor({ store, org, site, onWait }) {
+  const limit = store === source ? await getSiteLimiter({ org, site }) : undefined;
+  if (!limit) return (task) => task();
+  const onPause = (ms) => onWait?.(Math.ceil(ms / 1000));
+  return (task) => withRetry(task, { limit, cost: READ_COST, onPause });
 }
 
 const toSchemaHtml = (jsonStr) => `<body><header></header><main><div><pre><code>${jsonStr}</code></pre></div></main><footer></footer></body>`;
@@ -96,7 +95,7 @@ export async function loadSchemas(org, site, { onWait } = {}) {
   const orgPrefix = `/${org}`;
   const sitePrefix = site ? `${orgPrefix}/${site}` : orgPrefix;
   const store = await storeFor(org, site);
-  const read = readerFor(store, sitePrefix, onWait);
+  const read = await readerFor({ store, org, site, onWait });
 
   let list = await read(() => listSchemas(store, sitePrefix));
   if (!list.ok && store === source) {

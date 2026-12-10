@@ -201,7 +201,7 @@ describe('schema editor', () => {
       const loading = el.handleDetail({ detail: { org, site } });
       await clock.tickAsync(1);
       expect(el._alert.message).to.equal('The site is busy. Loading the schemas again in 60 s.');
-      await clock.tickAsync(60000);
+      await clock.tickAsync(60400);
       await loading;
 
       expect(el._alert.message).to.equal('Select a schema to edit.');
@@ -229,7 +229,7 @@ describe('schema editor', () => {
       const slow = el.handleDetail({ detail: { org, site: slowSite } });
       await clock.tickAsync(1);
       await el.handleDetail({ detail: { org, site: fastSite } });
-      await clock.tickAsync(60000);
+      await clock.tickAsync(60400);
       await slow;
 
       expect(el._site).to.equal(fastSite);
