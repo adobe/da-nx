@@ -6,7 +6,6 @@ import CoworkerChatController from '../../../../nx2/blocks/chat-ao/coworker/cont
 import CmaChatController from '../../../../nx2/blocks/chat-ao/cma/controller.js';
 import { AO_EVENT, AO_FRAME } from '../../../../nx2/blocks/chat-ao/ao-constants.js';
 import { setMockIms, resetMockIms } from '../../mocks/ims.js';
-import { REQUIRED_SERVICE_CODES } from '../../../../nx2/utils/entitlement.js';
 
 await setConfig({ hostnames: [] });
 await import('../../../../nx2/blocks/chat-ao/chat-ao.js');
@@ -984,11 +983,8 @@ describe('standalone input and full AO chat sharing', () => {
         flags: { data: [{ key: 'ew.coworker', value: 'cma' }] },
       })));
     };
-    // ew.coworker=cma alone isn't enough - the fallback resolution path (no
-    // pre-supplied harnessConfig) also requires real IMS entitlement, same
-    // as chat-ao.js's own flag+entitlement resolution.
     setMockIms({
-      projectedProductContext: [{ prodCtx: { owningEntity: `configured-${org}`, serviceCode: REQUIRED_SERVICE_CODES[0] } }],
+      projectedProductContext: [{ prodCtx: { owningEntity: `configured-${org}`, serviceCode: 'dma_tartan' } }],
     });
     const context = { org: `configured-${org}` };
     const standalone = await mount({ standalone: true, resolveHarness: true, context });

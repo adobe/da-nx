@@ -1,5 +1,10 @@
 # nx-chat
 
+> **Legacy.** `loadChat()` no longer mounts `nx-chat`: every site gets
+> [`nx-chat-ao`](./chat-ao-component.md) (Coworker or CMA). This page stays
+> for the shared sections it documents (e.g. setting a prompt
+> programmatically) until the block is removed.
+
 A self-contained, reusable chat block. Designed to be mounted by Browse and Edit views without either knowing about the other.
 
 ## How to mount

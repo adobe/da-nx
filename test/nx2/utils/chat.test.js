@@ -1,7 +1,6 @@
 import { expect } from '@esm-bundle/chai';
-import { useAoChat, loadChat } from '../../../nx2/utils/chat.js';
+import { loadChat } from '../../../nx2/utils/chat.js';
 import { resetMockIms, setMockIms } from '../mocks/ims.js';
-import { REQUIRED_SERVICE_CODES } from '../../../nx2/utils/entitlement.js';
 
 // isHlx6's upgrade probe reads resp.headers.get(...) before daConfig ever reads
 // the body, so every mocked fetch here needs a real headers.get, not just json().
@@ -27,12 +26,6 @@ function withUrl(hash, search, fn) {
   }
 }
 
-describe('useAoChat', () => {
-  it('is always true: the legacy da-agent chat is retired', async () => {
-    expect(await useAoChat()).to.equal(true);
-  });
-});
-
 describe('loadChat', () => {
   let savedFetch;
   beforeEach(() => {
@@ -57,7 +50,7 @@ describe('loadChat', () => {
     it(row.name, async () => {
       if (row.entitled) {
         setMockIms({
-          projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: REQUIRED_SERVICE_CODES[0] } }],
+          projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'dma_tartan' } }],
         });
       }
       const data = row.value ? [{ key: 'ew.coworker', value: row.value }] : [];

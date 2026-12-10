@@ -29,12 +29,8 @@ function currentContext(context) {
   return state ?? {};
 }
 
-// The legacy da-agent chat is retired; every site gets nx-chat-ao.
-export async function useAoChat() {
-  return true;
-}
-
-// Returns null when chat is switched off for the site (ew.disableChat).
+// Every site gets nx-chat-ao (Coworker or CMA); returns null when chat is
+// switched off for the site (ew.disableChat).
 export async function loadChat({ context } = {}) {
   const { org, site } = currentContext(context);
   if (org && site && await isEwChatDisabled({ org, site })) return null;

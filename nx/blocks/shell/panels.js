@@ -26,7 +26,9 @@ export async function setupPanels({ org, repo }) {
       width: '400px',
       getContent: async () => loadChat({ context: getContext() }),
       onShow: async (aside, _, options) => {
-        const chat = aside.querySelector('nx-chat, nx-chat-ao');
+        const chat = aside.querySelector('nx-chat-ao');
+        // loadChat() returns null when chat is switched off for the site.
+        if (!chat) return;
         chat.context = getContext();
         await chat.updateComplete;
         if (!chatEnabled || !aside.isConnected) return;

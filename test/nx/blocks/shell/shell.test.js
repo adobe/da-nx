@@ -308,6 +308,29 @@ describe('nx2 fullscreen shell', () => {
     expect(prompt.secondCall.args[0]).to.equal('Second');
   });
 
+  it('reopening a chat panel without a chat element (loadChat returned null) does not throw', async () => {
+    const errors = [];
+    const onRejection = (event) => {
+      errors.push(event.reason);
+      event.preventDefault();
+    };
+    window.addEventListener('unhandledrejection', onRejection);
+    try {
+      const { port } = await connectApp();
+      port.postMessage({ action: 'showPanel', details: 'chat' });
+      await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
+      const aside = document.querySelector('aside.panel[data-section="chat"]');
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { detail: { section: 'chat' } }));
+      aside.querySelector('nx-chat-ao').remove();
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
+      await waitFor(() => !aside.hidden);
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(errors).to.deep.equal([]);
+    } finally {
+      window.removeEventListener('unhandledrejection', onRejection);
+    }
+  });
+
   it('removes open chat and blocks SDK commands after navigating to a disabled site', async () => {
     configs.set('/config/adobe/navigation-disabled/', {
       body: { flags: { data: [{ key: 'ew.disableChat', value: 'true' }] } },

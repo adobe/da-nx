@@ -1,22 +1,28 @@
 # nx-chat-ao
 
-An AO-only (Agent Orchestrator) chat block — a separate element from `nx-chat`
-(see [`chat-ui-component.md`](./chat-ui-component.md) for the da-agent client),
-not a variant of it. Built clean against AO's real wire protocol rather than
-ported from da-agent's client, since the two backends' interaction models
-(episodes, questions, permission requests) differ enough that sharing a
-controller would mean branching throughout instead of a clean implementation
-per backend. Which client loads for a given org/site is decided by
-`loadChat()` in `nx2/utils/chat.js` (the `ew.coworker` flag, or the
-`?nx-chat-ao=true` dev override).
+The chat block for every org/site. It runs one of two harnesses:
 
-Because either element can be mounted for a given org/site, `nx-chat-ao`
-exposes `setPrompt(text, { autoSend? })` with the same signature as
-`nx-chat`'s, and listens for the same `CHAT_EVENT.SET_PROMPT` document event
-(see [chat-ui-component.md § Setting a prompt programmatically](./chat-ui-component.md#setting-a-prompt-programmatically))
-so callers — including the `PANEL_EVENT.OPEN`/DA SDK `actions.setPrompt`
-paths documented there — don't need to know which element they got, and
-don't need to query for it either.
+- **Coworker** (Agent Orchestrator) when the site's `ew.coworker` flag is
+  `true`;
+- **CMA** for every other site (`cma`, `false`, any other value, or no flag).
+
+There is no client-side entitlement check; the CMA backend decides access.
+The legacy da-agent client (`nx-chat`, see [`chat-ui-component.md`](./chat-ui-component.md))
+is no longer mounted.
+
+`loadChat({ context })` in `nx2/utils/chat.js` creates the element:
+
+- it returns `nx-chat-ao` with its harness already resolved for the org/site
+  (from `context`, else the current hash);
+- it returns **`null`** when chat is switched off for the site
+  (`ew.disableChat`), so callers must handle `null` (the panel skips empty
+  content; `nx/blocks/shell/panels.js` returns early).
+
+`nx-chat-ao` exposes `setPrompt(text, { autoSend? })` and listens for the
+`CHAT_EVENT.SET_PROMPT` document event (see
+[chat-ui-component.md § Setting a prompt programmatically](./chat-ui-component.md#setting-a-prompt-programmatically)),
+so callers, including the `PANEL_EVENT.OPEN`/DA SDK `actions.setPrompt`
+paths documented there, don't need to query for the element.
 
 Automatic prompts wait for the selected harness and session to initialize,
 including restored episode history. This applies to both Coworker and CMA,
@@ -845,14 +851,15 @@ hard-restrict what it will answer.
 `sendMessage` (`base-chat-controller.js`) always sends `manifestId` on `USER_INPUT`,
 resolved by `_resolveManifest()`:
 
-- `?nx-chat-ao-manifest=<name>` in the URL uses that manifest id directly —
-  a dev override, not persisted, mirroring `?nx-chat-ao=true` in
-  `nx2/utils/chat.js#useAoChat`. Named for the manifest itself, since the
-  query value _is_ the manifest to use, not a boolean that could imply other
-  unrelated things.
+- `?nx-chat-ao-manifest=<name>` in the URL uses that manifest id directly
+  (a dev override, not persisted).
 - Otherwise, a site-configured `ew.coworkerManifest` flag (`getManifestId`,
   `nx2/utils/ewFlags.js`) is used as-is in place of the default.
-- With neither set, `manifestId` is the default (`AO_MANIFEST_ID`,
+- Otherwise, on **Coworker**, the user's AO-resolved manifest
+  (`GET /api/v1/overrides/user/resolved`, cached per tenant and user). **CMA
+  never asks AO**: the CMA controller passes `harness: 'cma'`, which skips
+  this tier.
+- With none of these, `manifestId` is the default (`AO_MANIFEST_ID`,
   `experience-workspace`).
 
 ## AO wire-protocol notes
