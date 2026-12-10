@@ -53,7 +53,7 @@ export function setupContentEditableListeners(ctx) {
 }
 
 function replaceImage({ ctx, img, file }) {
-  if (ctx.readOnly || !file?.type.startsWith('image/')) return;
+  if (ctx.readOnly || ctx.disableLocalUpload || !file?.type.startsWith('image/')) return;
   const picture = img.closest('picture');
   const proseIndex = imageSelectPayload(img)?.proseIndex;
   const imageVersion = img.getAttribute('data-image-version');
@@ -103,7 +103,8 @@ export function setupImageDropListeners(ctx, dom = document) {
 
   images.forEach((img) => {
     const picture = img.closest('picture');
-    const accepts = (event) => !ctx.readOnly && !!event.dataTransfer?.types.includes('Files');
+    const accepts = (event) => !ctx.readOnly && !ctx.disableLocalUpload
+      && !!event.dataTransfer?.types.includes('Files');
     const hasTarget = () => Number.isSafeInteger(imageSelectPayload(img)?.proseIndex)
       && img.hasAttribute('data-image-version');
 
