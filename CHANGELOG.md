@@ -1,3 +1,17 @@
+## [1.76.2](https://github.com/adobe/da-nx/compare/v1.76.1...v1.76.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **nx2:** preview and publish Helix 6 structured content as JSON ([#1100](https://github.com/adobe/da-nx/issues/1100)) ([8be3b58](https://github.com/adobe/da-nx/commit/8be3b58067e0972edcb0dce4c94b4f65f6853c21))
+
+## [1.76.1](https://github.com/adobe/da-nx/compare/v1.76.0...v1.76.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* replace dot with badge on whats new ([#1123](https://github.com/adobe/da-nx/issues/1123)) ([8f5d752](https://github.com/adobe/da-nx/commit/8f5d7520bd2040870bfabf0408c20d2c512217a1))
+
 # [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
 
 
