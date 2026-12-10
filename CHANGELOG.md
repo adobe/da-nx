@@ -1,3 +1,25 @@
+## [1.76.3](https://github.com/adobe/da-nx/compare/v1.76.2...v1.76.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **chat:** align copy suggestion with popup content ([6b0271f](https://github.com/adobe/da-nx/commit/6b0271f709bcb07fb8d4b1b0d93a2f118c005928))
+* **chat:** use shared buttons in page evaluation card and add dialog close button ([f8c6309](https://github.com/adobe/da-nx/commit/f8c630909447ef14c10dff2cf65e0c59c569c995)), closes [#860](https://github.com/adobe/da-nx/issues/860)
+
+## [1.76.2](https://github.com/adobe/da-nx/compare/v1.76.1...v1.76.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **nx2:** preview and publish Helix 6 structured content as JSON ([#1100](https://github.com/adobe/da-nx/issues/1100)) ([8be3b58](https://github.com/adobe/da-nx/commit/8be3b58067e0972edcb0dce4c94b4f65f6853c21))
+
+## [1.76.1](https://github.com/adobe/da-nx/compare/v1.76.0...v1.76.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* replace dot with badge on whats new ([#1123](https://github.com/adobe/da-nx/issues/1123)) ([8f5d752](https://github.com/adobe/da-nx/commit/8f5d7520bd2040870bfabf0408c20d2c512217a1))
+
 # [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
 
 
