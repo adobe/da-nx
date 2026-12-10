@@ -1,3 +1,38 @@
+# [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
+
+
+### Features
+
+* expand feedback into a help and feedback menu ([#1056](https://github.com/adobe/da-nx/issues/1056)) ([203ea3f](https://github.com/adobe/da-nx/commit/203ea3f30f6c341d558c6159afe4839e67738ab7))
+
+## [1.75.1](https://github.com/adobe/da-nx/compare/v1.75.0...v1.75.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** delete a helix 6 site root without a double slash ([#1117](https://github.com/adobe/da-nx/issues/1117)) ([72582ad](https://github.com/adobe/da-nx/commit/72582ad9ab0879246ba2d3ce6bf370568bc0c570))
+
+# [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+
+### Features
+
+* **sdk:** compare explicit DA source paths ([e1415c0](https://github.com/adobe/da-nx/commit/e1415c0683776632be438e50bdef1d6010ab6916))
+
+# [1.74.0](https://github.com/adobe/da-nx/compare/v1.73.3...v1.74.0) (2026-12-09)
+
+
+### Features
+
+* support aem.assets.disableLocalUpload for AEM Assets only sites ([#1105](https://github.com/adobe/da-nx/issues/1105)) ([689c8ba](https://github.com/adobe/da-nx/commit/689c8ba17a04b254c33b9f909801297ba44cc29e)), closes [adobe/da-live#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.73.3](https://github.com/adobe/da-nx/compare/v1.73.2...v1.73.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* pace helix 6 source requests per site and report failed lists in the nx2 tree crawl ([#1106](https://github.com/adobe/da-nx/issues/1106)) ([00d7c84](https://github.com/adobe/da-nx/commit/00d7c84e76755c658d31c674ac2fe2fcfd746418))
+
 ## [1.73.2](https://github.com/adobe/da-nx/compare/v1.73.1...v1.73.2) (2026-12-09)
 
 
