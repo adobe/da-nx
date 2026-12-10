@@ -76,11 +76,24 @@ export const AEM_API = 'https://api.aem.live';
  * @param {string} [ref] - Branch/ref (defaults to 'main')
  * @returns {string} The live-preview origin
  */
+/**
+ * True when the value can only ever be one host label component (no dots,
+ * slashes, or other characters that could change the parsed host).
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export const isValidSiteIdentifier = (value) => typeof value === 'string' && /^[a-z0-9_-]+$/i.test(value);
+
 export function getLivePreviewUrl(org, repo, ref = 'main') {
+  if (![org, repo, ref].every(isValidSiteIdentifier)) throw new Error('Invalid site context');
   let domain = DA_PREVIEW.replace(/^https?:\/\//, '');
   if (window.location.origin === 'https://da.page') domain = domain.replace('.live', '.page');
   const protocol = domain.startsWith('localhost') ? 'http' : 'https';
-  return `${protocol}://${ref}--${repo}--${org}.${domain}`;
+  const host = `${ref}--${repo}--${org}.${domain}`;
+  // Defense in depth: the parsed host must be exactly the one we built.
+  const url = new URL(`${protocol}://${host}`);
+  if (url.host !== host.toLowerCase()) throw new Error('Invalid site context');
+  return url.origin;
 }
 
 /**

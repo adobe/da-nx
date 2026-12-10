@@ -6,7 +6,7 @@
 import { IMS_ORIGIN, loadIms } from '../../../nx2/utils/ims.js';
 import { getConfig, loadStyle } from '../../../nx2/scripts/nx.js';
 import { DA_ORIGIN } from '../../public/utils/constants.js';
-import { getLivePreviewUrl, livePreviewLogin } from '../../utils/utils.js';
+import { getLivePreviewUrl, livePreviewLogin, isValidSiteIdentifier } from '../../utils/utils.js';
 
 const IMS_DETAILS = await loadIms();
 
@@ -60,15 +60,19 @@ function getUrl(usePreview) {
   } = getParts();
   if (ref === 'local') return `http://localhost:3000/${path}.html${search}${hash}`;
   if (usePreview) return `${getLivePreviewUrl(org, repo, ref)}/${path}.html${search}${hash}`;
-  return `https://${ref}--${repo}--${org}.aem.live/${path}.html${search}${hash}`;
+  const host = `${ref}--${repo}--${org}.aem.live`;
+  const url = new URL(`https://${host}/${path}.html${search}${hash}`);
+  if (url.host !== host.toLowerCase()) throw new Error('Invalid site context');
+  return url.href;
 }
 
 /**
  * Handles iframe load event and sets up message channel communication
  * @param {Object} event - Load event object
  * @param {HTMLIFrameElement} event.target - The loaded iframe element
+ * @param {string} appOrigin - Origin the iframe was loaded from; the token is only sent there
  */
-function handleLoad({ target }, panels) {
+function handleLoad({ target }, panels, appOrigin) {
   const channel = new MessageChannel();
   const { port1, port2 } = channel;
   const connection = panels?.connect(port1);
@@ -94,7 +98,7 @@ function handleLoad({ target }, panels) {
         email: IMS_DETAILS.email,
         context: getParts(),
         ...(panels && { capabilities: panels.capabilities }),
-      }, '*', [port2]);
+      }, appOrigin, [port2]);
     } catch (error) {
       getConfig().log(error);
     }
@@ -116,12 +120,14 @@ async function createIframe(el, panels) {
   const usePreview = ref !== 'local' && await livePreviewLogin(org, repo, ref, IMS_DETAILS);
   const iframe = document.createElement('iframe');
   iframe.setAttribute('allow', 'clipboard-write *');
+  const src = getUrl(usePreview);
+  const appOrigin = new URL(src).origin;
   let disconnect;
   iframe.addEventListener('load', (event) => {
     disconnect?.();
-    disconnect = handleLoad(event, panels);
+    disconnect = handleLoad(event, panels, appOrigin);
   });
-  iframe.src = getUrl(usePreview);
+  iframe.src = src;
   el.append(iframe);
 }
 
@@ -199,6 +205,11 @@ async function showDisclaimer(el, panels) {
  */
 export default async function init(el) {
   const { org, repo, ref } = getParts();
+  // These become host labels; anything else could send the app and the token elsewhere.
+  if (![org, repo, ref].every(isValidSiteIdentifier)) {
+    el.textContent = 'Invalid app URL.';
+    return;
+  }
   let panels;
   if (getConfig().nxBase) {
     const style = await loadStyle(import.meta.url);
