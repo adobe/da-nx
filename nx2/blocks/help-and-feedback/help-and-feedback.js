@@ -132,7 +132,7 @@ export default class NxHelpAndFeedback extends LitElement {
       !item.divider && getAction(item) === 'whatsnew'
         ? {
           ...item,
-          trailing: this._hasUnseen ? { type: 'dot', color: 'var(--s2-blue-900)' } : undefined,
+          trailing: this._hasUnseen ? { type: 'badge', label: 'New' } : undefined,
         }
         : item
     ));
