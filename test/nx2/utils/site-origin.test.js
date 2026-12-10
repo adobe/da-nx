@@ -16,7 +16,7 @@ describe('site-origin', () => {
     expect(getSiteOrigin({ org: 'org', site: 'site', domain: 'preview.da.live' }))
       .to.equal('https://main--site--org.preview.da.live');
     expect(getSiteOrigin({ org: 'Org', site: 'site', ref: 'Feat-1', domain: 'aem.live' }))
-      .to.equal('https://feat-1--site--org.aem.live');
+      .to.equal('https://Feat-1--site--Org.aem.live');
     expect(getSiteOrigin({ org: 'org', site: 'site', domain: 'localhost:8000' }))
       .to.equal('http://main--site--org.localhost:8000');
   });

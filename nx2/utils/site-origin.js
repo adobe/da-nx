@@ -24,10 +24,9 @@ export function getSiteOrigin({ org, site, ref = 'main', domain }) {
   if (![org, site, ref].every(isValidSiteIdentifier)) throw new Error('Invalid site context');
   const protocol = domain.startsWith('localhost') ? 'http' : 'https';
   const host = `${ref}--${site}--${org}.${domain}`;
-  const url = new URL(`${protocol}://${host}`);
   // Defense in depth: the parsed host must be exactly the one we built.
-  if (url.host !== host.toLowerCase()) throw new Error('Invalid site context');
-  return url.origin;
+  if (new URL(`${protocol}://${host}`).host !== host.toLowerCase()) throw new Error('Invalid site context');
+  return `${protocol}://${host}`;
 }
 
 /**
