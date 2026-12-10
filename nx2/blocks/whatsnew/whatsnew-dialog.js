@@ -140,11 +140,8 @@ class NxWhatsNewDialog extends LitElement {
   render() {
     if (!this._entries) return nothing;
     return html`
-      <nx-dialog class="wn-dialog" @close=${this._onClose}>
+      <nx-dialog class="wn-dialog" closable @close=${this._onClose}>
         <div class="wn-body">
-          <button type="button" class="wn-close nx-action-btn-icon" aria-label="Close" @click=${this.close}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><use href="${codeBase}/img/icons/s2-icon-close-20-n.svg#icon"></use></svg>
-          </button>
           <nav class="wn-toc" aria-label="What's new sections">
             <div class="wn-toc-scroll">
               <h2 class="wn-toc-title" tabindex="-1" autofocus>What's new</h2>
