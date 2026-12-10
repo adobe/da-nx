@@ -78,6 +78,9 @@ function handleLoad({ target }, panels) {
     if (e.data.action === 'setTitle') {
       document.title = e.data.details;
     }
+    if (e.data.action === 'setHash') {
+      window.location.hash = e.data.details;
+    }
     connection?.onMessage(e.data);
   };
 
