@@ -1,7 +1,110 @@
 import { expect } from '@esm-bundle/chai';
-import { sortMediaData, deduplicateMediaByHash } from '../../../nx/blocks/media-library/core/utils.js';
+import sinon from 'sinon';
+import {
+  checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl,
+  sortMediaData, deduplicateMediaByHash,
+} from '../../../nx/blocks/media-library/core/utils.js';
 
 describe('utils', () => {
+  describe('preview image access', () => {
+    let fetchStub;
+
+    beforeEach(() => {
+      fetchStub = sinon.stub(window, 'fetch');
+    });
+
+    afterEach(() => {
+      fetchStub.restore();
+    });
+
+    it('checks only images belonging to the current site', () => {
+      expect(getSitePreviewImageUrl({
+        url: 'https://main--site--org.aem.page/image.png',
+      }, 'org', 'site')).to.equal('https://main--site--org.aem.page/image.png');
+      expect(getSitePreviewImageUrl({ url: '/image.png' }, 'org', 'site'))
+        .to.equal('https://main--site--org.aem.page/image.png');
+      expect(getSitePreviewImageUrl({
+        url: 'https://example.com/media_test.png',
+      }, 'org', 'site')).to.equal(null);
+      expect(getSitePreviewImageUrl({
+        url: 'https://main--site--org.aem.page/document.pdf',
+      }, 'org', 'site')).to.equal(null);
+    });
+
+    it('distinguishes denied previews, missing images, and inconclusive checks', async () => {
+      fetchStub.onCall(0).resolves(new Response(null, { status: 401 }));
+      fetchStub.onCall(1).resolves(new Response(null, { status: 403 }));
+      fetchStub.onCall(2).resolves(new Response(null, { status: 404 }));
+      fetchStub.onCall(3).resolves(new Response(null, { status: 503 }));
+      fetchStub.onCall(4).rejects(new TypeError('Network unavailable'));
+      fetchStub.onCall(5).resolves(new Response(null, { status: 200 }));
+      const href = 'https://main--site--org.preview.da.live/media_test.png';
+
+      expect(await checkPreviewImage(href)).to.deep.equal({ authFailed: true, status: 401 });
+      expect(await checkPreviewImage(href)).to.deep.equal({ authFailed: true, status: 403 });
+      expect(await checkPreviewImage(href)).to.deep.equal({ ok: false, status: 404 });
+      expect(await checkPreviewImage(href)).to.include({ status: 503 });
+      expect(await checkPreviewImage(href)).to.include({ status: 0 });
+      expect(await checkPreviewImage(href)).to.deep.equal({ ok: true, status: 200 });
+      expect(fetchStub.firstCall.args[1]).to.include({ credentials: 'include', cache: 'no-store' });
+    });
+  });
+
+  describe('checkSiteImageAccess', () => {
+    let fetchStub;
+    const href = 'https://main--site--org.aem.page/image.png';
+
+    beforeEach(() => {
+      fetchStub = sinon.stub(window, 'fetch');
+    });
+
+    afterEach(() => {
+      fetchStub.restore();
+    });
+
+    it('checks the actual image without cookies and accepts public redirects', async () => {
+      const response = new Response(null, { status: 200 });
+      Object.defineProperty(response, 'redirected', { value: true });
+      Object.defineProperty(response, 'url', { value: 'https://main--site--org.aem.page/other/image.png' });
+      fetchStub.resolves(response);
+      expect(await checkSiteImageAccess(href)).to.deep.equal({ requiresAuth: false, status: 200 });
+      expect(fetchStub.firstCall.args[0]).to.equal(href);
+      expect(fetchStub.firstCall.args[1]).to.include({
+        method: 'HEAD', cache: 'no-store', credentials: 'omit',
+      });
+    });
+
+    it('uses the proxy when a protected response cannot be read due to CORS', async () => {
+      fetchStub.onFirstCall().rejects(new TypeError('CORS'));
+      fetchStub.onSecondCall().resolves(new Response(null, { status: 401 }));
+      expect(await checkSiteImageAccess(href)).to.deep.equal({ requiresAuth: true, status: 401 });
+      expect(fetchStub.secondCall.args[0]).to.include(encodeURIComponent(href));
+      expect(fetchStub.secondCall.args[1].credentials).to.equal('omit');
+    });
+
+    it('distinguishes missing images and inconclusive responses from denied access', async () => {
+      fetchStub.onCall(0).resolves(new Response(null, { status: 404 }));
+      fetchStub.onCall(1).resolves(new Response(null, { status: 503 }));
+      fetchStub.onCall(2).resolves(new Response(null, {
+        status: 200, headers: { 'content-type': 'text/html' },
+      }));
+      fetchStub.onCall(3).rejects(new TypeError('network'));
+      fetchStub.onCall(4).rejects(new TypeError('network'));
+      expect(await checkSiteImageAccess(href)).to.deep.equal({ missing: true, status: 404 });
+      expect(await checkSiteImageAccess(href)).to.include({ status: 503, error: 'Failed to verify authentication.' });
+      expect(await checkSiteImageAccess(href)).to.have.property('error');
+      expect(await checkSiteImageAccess(href)).to.include({ status: 0, error: 'Failed to verify authentication.' });
+    });
+
+    it('does not classify a proxy redirect to another endpoint as public', async () => {
+      fetchStub.onFirstCall().rejects(new TypeError('CORS'));
+      const response = new Response(null, { status: 200 });
+      Object.defineProperty(response, 'url', { value: 'https://da-etc.adobeaem.workers.dev/login' });
+      fetchStub.onSecondCall().resolves(response);
+      expect(await checkSiteImageAccess(href)).to.include({ status: 0, error: 'Failed to verify authentication.' });
+    });
+  });
+
   describe('sortMediaData', () => {
     it('sorts by modifiedTimestamp descending (newest first)', () => {
       const data = [

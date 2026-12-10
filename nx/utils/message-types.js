@@ -6,7 +6,8 @@
 // context (why a message exists, which host implementations wire it up).
 export const MESSAGE_TYPES = Object.freeze({
   // Host <-> iframe: handshake
-  INIT: 'init', // { config: { mountpoint }, location: { pathname } }
+  // config.disableLocalUpload: refuse native image file drops (AEM Assets only)
+  INIT: 'init', // { config: { mountpoint, canWrite, disableLocalUpload }, location: { pathname } }
   READY: 'ready', // no payload
 
   // Host -> iframe
