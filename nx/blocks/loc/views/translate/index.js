@@ -318,6 +318,8 @@ export async function sendAllForTranslation(conf, connector) {
   return connector.sendAllLanguages(removeWaitingLanguagesFromConf(conf));
 }
 
+const MAX_DEPENDENT_ATTEMPTS = 3;
+
 /**
  * Submits a single dependent (`waitingFor`) language for translation, once
  * its source language has been fully saved. Fetches the source language's
@@ -332,6 +334,9 @@ export async function sendAllForTranslation(conf, connector) {
  *  place (`translation.status`, and `waitingFor` is deleted). Both are
  *  restored if the connector reports an error or throws and leaves the
  *  language `not started` or `error` without setting `submissionFailed`.
+ *  Failed sends are counted in `translation.attempts`; after
+ *  `MAX_DEPENDENT_ATTEMPTS` the language is marked `error` with
+ *  `submissionFailed` instead of being resent.
  * @param {Object[]} originalUrls - The project's full supplied urls.
  * @param {string} [sourceLocation] - The project's default source
  *  location, the fallback prefix when a url is under no configured source.
@@ -366,13 +371,17 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
 
   const { sendMessage, saveState } = conf.actions;
   let failed = false;
+  let lastError;
 
   // Connectors persist the options they are given; keep the project's own source language.
   const originalSource = conf.options['source.language'];
   const actions = {
     ...conf.actions,
     sendMessage: (message) => {
-      if (message?.type === 'error') failed = true;
+      if (message?.type === 'error') {
+        failed = true;
+        lastError = message.text;
+      }
       sendMessage(message);
     },
     saveState: (props, saveOptions) => {
@@ -401,10 +410,22 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
 
   // Retry a failed submission on the next status check, unless the connector marked it terminal.
   const { status, submissionFailed } = lang.translation;
-  if (failed && ['not started', 'error'].includes(status) && !submissionFailed) {
-    lang.translation.status = 'waiting';
-    lang.waitingFor = waitingFor;
+  if (!failed || !['not started', 'error'].includes(status) || submissionFailed) return;
+
+  const attempts = (lang.translation.attempts ?? 0) + 1;
+  if (attempts >= MAX_DEPENDENT_ATTEMPTS) {
+    lang.translation = {
+      ...lang.translation, attempts, status: 'error', submissionFailed: true,
+    };
+    sendMessage({
+      text: `${lastError} Stopped after ${attempts} attempts. Resubmit ${lang.name} in a new project.`,
+      type: 'error',
+    });
+    return;
   }
+  lang.translation.attempts = attempts;
+  lang.translation.status = 'waiting';
+  lang.waitingFor = waitingFor;
 }
 
 export async function checkWaitingLanguages(conf, connector, originalUrls, originalSourceLocation) {

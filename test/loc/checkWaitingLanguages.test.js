@@ -85,6 +85,105 @@ describe('checkWaitingLanguages', () => {
     expect(lang.translation.status).to.equal('waiting');
     expect(lang.waitingFor).to.equal(FRENCH);
     expect(sendMessage.calledWithMatch({ type: 'error', text: 'Unsupported code' })).to.equal(true);
+    expect(lang.translation.attempts).to.equal(1);
+  });
+
+  it('stops resending a failing dependent language after three attempts', async () => {
+    const { conf, connector, lang, sendMessage } = makeConf({
+      sendAllLanguages: async ({ actions }) => {
+        actions.sendMessage({ text: 'Unsupported code.', type: 'error' });
+      },
+    });
+
+    for (let i = 0; i < 5; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await checkWaitingLanguages(conf, connector, URLS, '/en');
+    }
+
+    expect(connector.sendAllLanguages.callCount).to.equal(3);
+    expect(lang.translation).to.include({ status: 'error', submissionFailed: true, attempts: 3 });
+    expect(lang.waitingFor).to.equal(undefined);
+    expect(sendMessage.lastCall.args[0]).to.deep.equal({
+      text: 'Unsupported code. Stopped after 3 attempts. Resubmit French Canada in a new project.',
+      type: 'error',
+    });
+  });
+
+  it('sends a dependent language that succeeds after an earlier failure', async () => {
+    let calls = 0;
+    const { conf, connector, lang } = makeConf({
+      sendAllLanguages: async ({ langs, actions }) => {
+        calls += 1;
+        if (calls === 1) actions.sendMessage({ text: 'Busy', type: 'error' });
+        else langs[0].translation.status = 'created';
+      },
+    });
+
+    await checkWaitingLanguages(conf, connector, URLS, '/en');
+    await checkWaitingLanguages(conf, connector, URLS, '/en');
+
+    expect(connector.sendAllLanguages.callCount).to.equal(2);
+    expect(lang.translation.status).to.equal('created');
+    expect(lang.translation.submissionFailed).to.equal(undefined);
+  });
+
+  it('does not resend a dependent language Lilt rejects as unsupported', async () => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    let fileId = 0;
+    let translateRequests = 0;
+    globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/integrations/lilt/status')) return json({ connected: true });
+      if (u.includes('/v2/memories')) return json([{ id: 11, srclang: 'fr', trglang: 'fr' }]);
+      if (u.includes('/v2/files') && opts.method === 'POST') {
+        fileId += 1;
+        return json({ id: fileId });
+      }
+      if (u.includes('/v2/translate/file') && opts.method === 'POST') {
+        translateRequests += 1;
+        return json({ message: 'Unsupported source/target language pair fr-FR -> fr-CA' }, 400);
+      }
+      if (u.includes('/.da/translate')) return json({ config: { data: [] } });
+      return new Response('<p>hello</p>', { status: 200 });
+    });
+    const { conf, lang, sendMessage } = makeConf();
+    conf.options.service = { org: 'org', site: 'lilt-unsupported' };
+    conf.service = conf.options.service;
+    const lilt = await import('../../nx/blocks/loc/connectors/lilt/index.js');
+
+    await checkWaitingLanguages(conf, lilt, URLS, '/en');
+    await checkWaitingLanguages(conf, lilt, URLS, '/en');
+
+    expect(translateRequests).to.equal(1);
+    expect(lang.translation).to.include({ status: 'error', submissionFailed: true });
+    expect(lang.waitingFor).to.equal(undefined);
+    expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('Unsupported source/target language pair') })).to.equal(true);
+    expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('Resubmit French Canada in a new project.') })).to.equal(true);
+  });
+
+  it('restores waiting when a Lilt translate request conflicts', async () => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/integrations/lilt/status')) return json({ connected: true });
+      if (u.includes('/v2/memories')) return json([{ id: 11, srclang: 'fr', trglang: 'fr' }]);
+      if (u.includes('/v2/files') && opts.method === 'POST') return json({ id: 1 });
+      if (u.includes('/v2/translate/file') && opts.method === 'POST') {
+        return json({ message: 'Conflict' }, 409);
+      }
+      if (u.includes('/.da/translate')) return json({ config: { data: [] } });
+      return new Response('<p>hello</p>', { status: 200 });
+    });
+    const { conf, lang } = makeConf();
+    conf.options.service = { org: 'org', site: 'lilt-conflict' };
+    conf.service = conf.options.service;
+    const lilt = await import('../../nx/blocks/loc/connectors/lilt/index.js');
+
+    await checkWaitingLanguages(conf, lilt, URLS, '/en');
+
+    expect(lang.translation.status).to.equal('waiting');
+    expect(lang.translation.submissionFailed).to.equal(undefined);
+    expect(lang.waitingFor).to.equal(FRENCH);
   });
 
   it('restores waiting when a Lionbridge upload fails', async () => {
@@ -151,6 +250,43 @@ describe('checkWaitingLanguages', () => {
     expect(lang.translation.submissionFailed).to.equal(true);
     expect(lang.waitingFor).to.equal(undefined);
     expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('Error uploading') })).to.equal(true);
+  });
+
+  it('does not resubmit a Lilt AI language after only some files started', async () => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    let fileId = 0;
+    let translateRequests = 0;
+    globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/integrations/lilt/status')) return json({ connected: true });
+      if (u.includes('/v2/memories')) return json([{ id: 11, srclang: 'fr', trglang: 'fr' }]);
+      if (u.includes('/v2/files') && opts.method === 'POST') {
+        fileId += 1;
+        return json({ id: fileId });
+      }
+      if (u.includes('/v2/translate/file') && opts.method === 'POST') {
+        translateRequests += 1;
+        return json([{ fileId: 1, id: 101 }]);
+      }
+      if (u.includes('/.da/translate')) return json({ config: { data: [] } });
+      return new Response('<p>hello</p>', { status: 200 });
+    });
+    const { conf, lang, sendMessage } = makeConf();
+    conf.options.service = { org: 'org', site: 'lilt-partial' };
+    conf.service = conf.options.service;
+    const urls = [{ suppliedPath: '/en/page' }, { suppliedPath: '/en/other' }];
+    conf.urls = urls;
+    conf.langs[0].translation.saved = urls.length;
+    const lilt = await import('../../nx/blocks/loc/connectors/lilt/index.js');
+
+    await checkWaitingLanguages(conf, lilt, urls, '/en');
+    await checkWaitingLanguages(conf, lilt, urls, '/en');
+
+    expect(translateRequests).to.equal(1);
+    expect(lang.translation.status).to.equal('error');
+    expect(lang.translation.submissionFailed).to.equal(true);
+    expect(lang.waitingFor).to.equal(undefined);
+    expect(sendMessage.calledWithMatch({ type: 'error', text: sinon.match('only 1 of 2') })).to.equal(true);
   });
 
   it('does not retry a Trados project whose start may have succeeded', async () => {
