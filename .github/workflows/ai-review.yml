@@ -1,0 +1,50 @@
+name: AI Review
+
+# Claude and Codex review each pull request, read the lint and test results of the head and
+# the base, and leave a verdict (the `review` check), a summary comment and line comments.
+# https://github.com/adobe/helix-shared-workflows/blob/main/docs/ai-review.md
+#
+# The check is advisory until it is added to a ruleset. Drafts, Renovate's pull requests
+# and pull requests from forks (which get no secrets on pull_request) are not reviewed.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-review:
+    # branches of this repository only
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+    uses: adobe/helix-shared-workflows/.github/workflows/ai-review.yml@5761ca262daf0b661b7796831b7ab8b2fd8fd350 # v1.3.2
+    secrets:
+      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    with:
+      node-version: '24'
+      # web-test-runner writes coverage/lcov.info, which the reviewers get
+      test: npm run lint && npm test && node --test '.github/scripts/*.test.mjs'
+      review-prompt: >-
+        da-nx (Nexter) is a shell and framework for AEM Edge Delivery Services that
+        da.live and other Adobe sites import over HTTPS, not as an npm package, so every
+        merge to main ships to them. Anything in nx/public is a public SDK that partners and
+        customers use, so it must stay backwards compatible. A change there that breaks an
+        existing caller is a defect. AGENTS.md has the repository's rules (lazy loading,
+        reusing what nx/ and nx2/ already have, the quick-edit message protocol, the style
+        guide, keeping da-live's config editor in sync, conventional commits); check the
+        change against them. The test command lints (`npm run lint`), runs the unit tests
+        in test/ with web-test-runner and the tests of .github/scripts. The apps need an
+        Adobe IMS sign-in, so they can't be checked running here; rely on the tests and the
+        code.
