@@ -70,6 +70,33 @@ describe('lazy AO session controllers', () => {
     expect(skillLoads).to.equal(1);
   });
 
+  ['cma', 'coworker'].forEach((harness) => {
+    it(`relays activity callbacks from the lazy ${harness} controller to subscribed views`, async () => {
+      const owner = document.createElement('nx-ao-input');
+      const session = getAoSession({ context, owner, harness });
+      subscribe(session, owner);
+      await session.ready;
+      const received = [[], []];
+      received.forEach((events) => {
+        releases.push(session.subscribe(document.createElement('nx-chat-ao'), {
+          onUpdate: () => {},
+          onTurnStarted: (detail) => events.push(['started', detail]),
+          onTurnProgress: (detail) => events.push(['progress', detail]),
+          onTurnCompleted: (detail) => events.push(['completed', detail]),
+        }));
+      });
+      const started = { turnId: 'turn-1' };
+      const progress = { ...started, pages: [{ path: '/about', status: 'working' }] };
+      const completed = { ...started, status: 'completed' };
+      session.controller._onTurnStartedCallback(started);
+      session.controller._onTurnProgressCallback(progress);
+      session.controller._onTurnCompletedCallback(completed);
+      received.forEach((events) => expect(events).to.deep.equal([
+        ['started', started], ['progress', progress], ['completed', completed],
+      ]));
+    });
+  });
+
   it('does not construct or initialize a controller when its last owner leaves during import', async () => {
     const owner = document.createElement('nx-chat-ao');
     const session = getAoSession({ context, owner });
