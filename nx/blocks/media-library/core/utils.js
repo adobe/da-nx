@@ -1,7 +1,8 @@
 import { Domains, DA_ETC_ORIGIN } from './constants.js';
 import {
-  etcFetch, getLivePreviewUrl, isDeliveryStandaloneUrl, convertToAemPage, resolveMediaUrl,
+  etcFetch, isDeliveryStandaloneUrl, convertToAemPage, resolveMediaUrl,
 } from './urls.js';
+import { previewLogin } from '../../../../nx2/utils/site-origin.js';
 import { isImage } from './media.js';
 import { ErrorCodes, logMediaLibraryError } from './errors.js';
 import { getMessage } from './messages.js';
@@ -129,13 +130,10 @@ async function requestPreviewLogin(owner, repo) {
     const { initIms } = await import('./ims-adapter.js');
     const imsDetails = await initIms();
     const { accessToken } = imsDetails || {};
-    const url = `${getLivePreviewUrl(owner, repo)}/gimme_cookie`;
-
     debugLog('Requesting preview login', { owner, repo, tokenAvailable: !!accessToken?.token });
 
-    const response = await fetch(url, {
-      credentials: 'include',
-      headers: { Authorization: `Bearer ${accessToken?.token}` },
+    const response = await previewLogin({
+      org: owner, site: repo, domain: Domains.PREVIEW_DA_LIVE.slice(1), token: accessToken?.token,
     });
 
     if (!response.ok) {
