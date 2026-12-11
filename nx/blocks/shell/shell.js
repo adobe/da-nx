@@ -4,6 +4,7 @@
  */
 
 import { IMS_ORIGIN, loadIms } from '../../../nx2/utils/ims.js';
+import { getOrgId } from '../../../nx2/utils/ims-org.js';
 import { getConfig, loadStyle } from '../../../nx2/scripts/nx.js';
 import { DA_ORIGIN } from '../../public/utils/constants.js';
 import { getLivePreviewUrl, livePreviewLogin } from '../../utils/utils.js';
@@ -92,10 +93,12 @@ function handleLoad({ target }, panels, appOrigin) {
     try {
       await panels?.ready();
       if (disconnected || !target.isConnected) return;
+      const imsOrg = getOrgId(IMS_DETAILS.projectedProductContext);
       target.contentWindow.postMessage({
         ready: true,
         token: IMS_DETAILS.accessToken?.token,
         email: IMS_DETAILS.email,
+        ...(imsOrg && { imsOrg }),
         context: getParts(),
         ...(panels && { capabilities: panels.capabilities }),
       }, appOrigin, [port2]);

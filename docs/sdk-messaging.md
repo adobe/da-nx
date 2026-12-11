@@ -18,6 +18,20 @@ This sets `#/org/site/page` without changing the host's origin, pathname, or que
 parameters. Pass an empty string to clear the hash. It works with both nx1 and nx2
 hosts and does not require chat or panels.
 
+## IMS org
+
+Hosts that send `token` in the ready handshake also send `imsOrg`, the IMS org ID
+of the signed-in user (for example `0123456789ABCDEF01234567@AdobeOrg`), so apps
+can call org-scoped Adobe APIs (`x-gw-ims-org-id`) without asking the user:
+
+```js
+const { token, imsOrg } = await DA_SDK;
+```
+
+It is the org Coworker uses: the first `projectedProductContext` entry with an
+`owningEntity` (`nx2/utils/ims-org.js`). The field is omitted when the org is
+unknown or the host is older, so keep a fallback. The host doesn't store or log it.
+
 ## Fullscreen app chat
 
 With `?nxver=2`, the existing `nx-shell` block can open a docked chat without
