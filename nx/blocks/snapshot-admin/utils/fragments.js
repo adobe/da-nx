@@ -1,5 +1,6 @@
 /* eslint-disable no-continue */
 import { source } from '../../../../nx2/utils/api.js';
+import { getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
 import { appendHtmlUnlessExtension } from './utils.js';
 
 const FRAGMENT_SELECTOR = 'a[href*="/fragments/"], .fragment a';
@@ -36,10 +37,17 @@ function toPathname(href) {
   }
 }
 
-export async function findFragments(resources, org, site) {
+export async function findFragments(resources, org, site, { limit, onPause, signal } = {}) {
+  const siteLimit = limit ?? await getSiteLimiter({ org, site });
+  // A Helix 6 read goes straight to the API: preflight and call count as two requests.
+  const read = (path) => {
+    const task = () => source.get(`/${org}/${site}${appendHtmlUnlessExtension(path)}`);
+    return siteLimit ? withRetry(task, { limit: siteLimit, cost: 2, onPause, signal }) : task();
+  };
   const existingPaths = new Set(resources.map((res) => res.path));
   const visited = new Set();
   const discovered = [];
+  const failed = [];
 
   const queue = [...resources];
 
@@ -48,20 +56,23 @@ export async function findFragments(resources, org, site) {
 
     const results = await Promise.all(batch.map(async (res) => {
       const { path } = res;
-      if (visited.has(path)) return [];
+      if (visited.has(path)) return {};
       visited.add(path);
 
       try {
-        const resp = await source.get(`/${org}/${site}${appendHtmlUnlessExtension(path)}`);
-        if (!resp.ok) return [];
+        const resp = await read(path);
+        if (resp.status === 404) return {};
+        if (!resp.ok) return { unread: path };
         const text = await resp.text();
-        return getFragmentUrls(text);
-      } catch {
-        return [];
+        return { hrefs: getFragmentUrls(text) };
+      } catch (e) {
+        return e?.name === 'AbortError' ? {} : { unread: path };
       }
     }));
 
-    for (const hrefs of results) {
+    if (signal?.aborted) break;
+    for (const { hrefs = [], unread } of results) {
+      if (unread) failed.push(unread);
       for (const href of hrefs) {
         const pathname = toPathname(href);
         if (!pathname) continue;
@@ -76,5 +87,5 @@ export async function findFragments(resources, org, site) {
     }
   }
 
-  return discovered;
+  return { fragments: discovered, failed };
 }
