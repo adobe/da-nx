@@ -48,15 +48,33 @@
 
   summary {
     display: grid;
-    grid-template-columns: 1fr 1fr 120px 140px;
+    grid-template-columns: 18px 1fr 1fr 120px 140px;
     gap: 12px;
     align-items: center;
     padding: 16px 24px;
     cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: "";
+      width: 18px;
+      height: 18px;
+      background-color: currentcolor;
+      mask: url("/blocks/browse/img/Smock_ChevronRight_18_N.svg") center / 18px no-repeat;
+      transition: transform 0.2s ease-in-out;
+    }
 
     &:hover {
       background-color: var(--s2-gray-100);
     }
+  }
+
+  &[open] summary::before {
+    transform: rotate(90deg);
   }
 
   .group-name {

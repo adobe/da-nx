@@ -20,12 +20,22 @@ class NxLocUrlDetails extends LitElement {
     const { preview, publish } = getAemPaths(this.path);
     this._previewPath = preview;
     this._publishPath = publish;
-    this.getDetails();
+    this._controller = new AbortController();
+    this.getDetails(this._controller.signal);
   }
 
-  async getDetails() {
-    const { preview, publish } = await getAemDetails(this.path);
-    this._details = { preview, publish };
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._controller?.abort();
+  }
+
+  async getDetails(signal) {
+    try {
+      const { preview, publish } = await getAemDetails({ path: this.path, signal });
+      this._details = { preview, publish };
+    } catch {
+      if (!signal.aborted) this._details = { preview: 'Unknown', publish: 'Unknown' };
+    }
   }
 
   getFill(env) {
