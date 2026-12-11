@@ -1,3 +1,10 @@
+# [1.78.0](https://github.com/adobe/da-nx/compare/v1.77.0...v1.78.0) (2026-12-11)
+
+
+### Features
+
+* show task update in chat ([#1089](https://github.com/adobe/da-nx/issues/1089)) ([2c8ab83](https://github.com/adobe/da-nx/commit/2c8ab83c8547d765f45761c67ea29e8e20778a5b))
+
 # [1.77.0](https://github.com/adobe/da-nx/compare/v1.76.3...v1.77.0) (2026-12-11)
 
 
