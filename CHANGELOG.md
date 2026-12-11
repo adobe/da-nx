@@ -1,3 +1,10 @@
+# [1.79.0](https://github.com/adobe/da-nx/compare/v1.78.1...v1.79.0) (2026-12-11)
+
+
+### Features
+
+* **marketplace:** show by adobe badge on cards and details page ([#1132](https://github.com/adobe/da-nx/issues/1132)) ([a8637bd](https://github.com/adobe/da-nx/commit/a8637bde417b1eb21d8c4a3e53d5a5b26c40b6ad))
+
 ## [1.78.1](https://github.com/adobe/da-nx/compare/v1.78.0...v1.78.1) (2026-12-11)
 
 
