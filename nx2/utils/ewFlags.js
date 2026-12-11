@@ -174,10 +174,12 @@ export async function getCoworkerConfig({ org, site }) {
   };
 }
 
-// Coworker only for ew.coworker === 'true'; every other site uses CMA.
+// 'true': Coworker; 'false': legacy da-agent (temporary, remove after the migration); else CMA.
 export async function resolveHarness({ org, site }) {
   const value = (await getEWFlags({ org, site }))['ew.coworker'];
-  return value === 'true' ? 'coworker' : 'cma';
+  if (value === 'true') return 'coworker';
+  if (value === 'false') return 'legacy';
+  return 'cma';
 }
 
 export async function isCoworkerEnabled({ org, site }) {

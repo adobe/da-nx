@@ -70,6 +70,13 @@ describe('useAoChat', () => {
       expect(await useAoChat()).to.equal(true);
     });
   });
+
+  it('resolves false (legacy da-agent) when ew.coworker=false — the escape hatch', async () => {
+    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'false' }] } });
+    await withUrl('#/chat-org-legacy/chat-site-legacy', '', async () => {
+      expect(await useAoChat()).to.equal(false);
+    });
+  });
 });
 
 describe('loadChat — ew.coworker=cma harness selection', () => {
@@ -130,7 +137,8 @@ describe('loadChat — ew.coworker=cma harness selection', () => {
 });
 
 // The harness resolution table for the single `ew.coworker` flag:
-// 'true' is Coworker, anything else is CMA (the bridge enforces access).
+// 'true' is Coworker, 'false' is the legacy da-agent escape hatch, anything
+// else is CMA (the bridge enforces access).
 describe('loadChat — harness resolution table', () => {
   let savedFetch;
   beforeEach(() => {
@@ -153,6 +161,7 @@ describe('loadChat — harness resolution table', () => {
     { name: 'ew.coworker=true -> Coworker (AO)', value: 'true', entitled: false, tag: 'nx-chat-ao' },
     { name: 'ew.coworker=cma, entitled -> CMA (AO)', value: 'cma', entitled: true, tag: 'nx-chat-ao' },
     { name: 'ew.coworker=cma, NOT entitled -> CMA', value: 'cma', entitled: false, tag: 'nx-chat-ao' },
+    { name: 'ew.coworker=false -> legacy da-agent (escape hatch)', value: 'false', entitled: false, tag: 'nx-chat' },
   ];
 
   rows.forEach((row, i) => {
