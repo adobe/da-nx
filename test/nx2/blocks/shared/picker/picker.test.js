@@ -176,6 +176,33 @@ describe('nx-picker swatch', () => {
     el.close();
   });
 
+  describe('menu max height', () => {
+    const items = Array.from({ length: 100 }, (_, i) => ({ value: `v${i}`, label: `Option ${i}` }));
+
+    const openMenu = async (maxHeight) => {
+      const el = await createPicker({ items });
+      if (maxHeight) el.style.setProperty('--nx-picker-menu-max-height', maxHeight);
+      el.show();
+      const popover = el.shadowRoot.querySelector('nx-popover');
+      await popover.updateComplete;
+      await new Promise(requestAnimationFrame);
+      return { el, popover };
+    };
+
+    it('is not capped by default', async () => {
+      const { el, popover } = await openMenu();
+      expect(popover.getBoundingClientRect().height).to.be.greaterThan(150);
+      el.close();
+    });
+
+    it('caps the menu and scrolls when --nx-picker-menu-max-height is set', async () => {
+      const { el, popover } = await openMenu('150px');
+      expect(popover.getBoundingClientRect().height).to.be.at.most(150);
+      expect(popover.scrollHeight).to.be.greaterThan(popover.clientHeight);
+      el.close();
+    });
+  });
+
   it('keeps keyboard selection and expanded state working with described items', async () => {
     const el = await createPicker({
       items: [{ value: 'draft', label: 'Draft', description: 'Not published' }, { value: 'live', label: 'Live' }],
