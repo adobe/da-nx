@@ -75,7 +75,8 @@
   color: var(--s2-gray-700);
 }
 
-/* "By Adobe", as on the marketplace grid cards. */
+/* "By Adobe". Copied per block on purpose (also in marketplace and cards):
+   too small for a shared style. */
 .byline {
   display: inline-flex;
   align-items: center;

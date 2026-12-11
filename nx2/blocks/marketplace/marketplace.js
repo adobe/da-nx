@@ -102,12 +102,12 @@ class NxMarketplace extends LitElement {
 
   _renderByline({ owner }) {
     if (owner.toLowerCase() !== 'adobe') return nothing;
+    // Icon only on cards (UX review); the details page adds the "By Adobe" text.
     return html`
-      <span class="byline">
+      <span class="byline" role="img" aria-label="By Adobe" title="By Adobe">
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <use href="${codeBase}/img/icons/s2-icon-byadobe-20-n.svg#icon" width="100%" height="100%"></use>
         </svg>
-        <span class="byline-text">By Adobe</span>
       </span>
     `;
   }

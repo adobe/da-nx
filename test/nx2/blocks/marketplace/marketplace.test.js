@@ -455,7 +455,8 @@ describe('nx-marketplace', () => {
     await el.updateComplete;
     expect(labels()).to.deep.equal(['Try out', 'View details']);
     expect(bylines().length).to.equal(1);
-    expect(bylines()[0].textContent.trim()).to.equal('By Adobe');
+    expect(bylines()[0].getAttribute('aria-label')).to.equal('By Adobe');
+    expect(bylines()[0].textContent.trim()).to.equal('');
   });
 
   it('shows error message', async () => {
