@@ -1,12 +1,15 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../utils/utils.js';
+import { getConfig } from '../../../scripts/nx.js';
 
 const styles = await loadStyle(import.meta.url);
+const buttonStyles = await loadStyle(new URL('../../../styles/buttons.css', import.meta.url).href);
 
 class NxDialog extends LitElement {
   static properties = {
     title: { type: String },
     busy: { type: Boolean },
+    closable: { type: Boolean, reflect: true },
     _hasActions: { state: true },
   };
 
@@ -14,7 +17,7 @@ class NxDialog extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [styles];
+    this.shadowRoot.adoptedStyleSheets = [styles, buttonStyles];
   }
 
   firstUpdated() {
@@ -67,6 +70,11 @@ class NxDialog extends LitElement {
           <div class="actions" ?hidden=${!hasActions}>
             <slot name="actions" @slotchange=${this._onActionsSlotChange}></slot>
           </div>
+          ${this.closable ? html`
+            <button type="button" class="close nx-action-btn-icon" part="close" aria-label="Close" @click=${this.close}>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><use href="${getConfig().codeBase}/img/icons/s2-icon-close-20-n.svg#icon"></use></svg>
+            </button>
+          ` : nothing}
         </div>
       </dialog>
     `;

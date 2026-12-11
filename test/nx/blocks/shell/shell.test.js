@@ -204,6 +204,22 @@ describe('nx2 fullscreen shell', () => {
     expect(document.adoptedStyleSheets.some((sheet) => sheet.path?.includes('/shell/shell.css'))).to.equal(true);
   });
 
+  [
+    { hash: '/adobe/demo/selected', expected: '#/adobe/demo/selected' },
+    { hash: '', expected: '' },
+  ].forEach(({ hash, expected }) => {
+    it(`sets the host hash through the fullscreen SDK: ${hash || '(empty)'}`, async () => {
+      history.replaceState(null, '', `${window.location.href}#/adobe/demo/original`);
+      const { port } = await connectApp();
+      const { origin, pathname, search } = window.location;
+      port.postMessage({ action: 'setHash', details: hash });
+      await waitFor(() => window.location.hash === expected);
+      expect(window.location.origin).to.equal(origin);
+      expect(window.location.pathname).to.equal(pathname);
+      expect(window.location.search).to.equal(search);
+    });
+  });
+
   it('opens chat and sends the first prompt after the chat is mounted', async () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'setPrompt', details: { text: 'Hello', autoSend: true } });

@@ -128,7 +128,7 @@ describe('nx-whatsnew-dialog', () => {
     const el = createDialog();
     await waitFor(() => el.shadowRoot.querySelectorAll('.wn-card').length > 0);
 
-    el.shadowRoot.querySelector('.wn-close').click();
+    el.shadowRoot.querySelector('nx-dialog').shadowRoot.querySelector('.close').click();
 
     await waitFor(() => !el.isConnected);
     await waitFor(() => getLastSeen() === '2026-09-10');
