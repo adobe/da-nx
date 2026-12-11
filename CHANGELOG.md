@@ -1,3 +1,15 @@
+# [1.77.0](https://github.com/adobe/da-nx/compare/v1.76.3...v1.77.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **media-library:** use standard preview hosts for media ([#1128](https://github.com/adobe/da-nx/issues/1128)) ([b990501](https://github.com/adobe/da-nx/commit/b9905019a26639dd7055f9bf719e8d9047b978fa))
+
+
+### Features
+
+* **aem-assets:** add formatExternalBrief for content advisor recommendations ([#882](https://github.com/adobe/da-nx/issues/882)) ([087662a](https://github.com/adobe/da-nx/commit/087662a99c88465f47500d18faddffb08538edfd))
+
 ## [1.76.3](https://github.com/adobe/da-nx/compare/v1.76.2...v1.76.3) (2026-12-10)
 
 
