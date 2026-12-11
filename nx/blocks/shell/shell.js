@@ -6,7 +6,8 @@
 import { IMS_ORIGIN, loadIms } from '../../../nx2/utils/ims.js';
 import { getConfig, loadStyle } from '../../../nx2/scripts/nx.js';
 import { DA_ORIGIN } from '../../public/utils/constants.js';
-import { getLivePreviewUrl, livePreviewLogin, isValidSiteIdentifier } from '../../utils/utils.js';
+import { getLivePreviewUrl, livePreviewLogin } from '../../utils/utils.js';
+import { getSiteOrigin, isValidSiteIdentifier } from '../../../nx2/utils/site-origin.js';
 
 const IMS_DETAILS = await loadIms();
 
@@ -60,10 +61,9 @@ function getUrl(usePreview) {
   } = getParts();
   if (ref === 'local') return `http://localhost:3000/${path}.html${search}${hash}`;
   if (usePreview) return `${getLivePreviewUrl(org, repo, ref)}/${path}.html${search}${hash}`;
-  const host = `${ref}--${repo}--${org}.aem.live`;
-  const url = new URL(`https://${host}/${path}.html${search}${hash}`);
-  if (url.host !== host.toLowerCase()) throw new Error('Invalid site context');
-  return url.href;
+  return `${getSiteOrigin({
+    org, site: repo, ref, domain: 'aem.live',
+  })}/${path}.html${search}${hash}`;
 }
 
 /**
