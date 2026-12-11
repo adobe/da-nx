@@ -186,8 +186,37 @@
   width: 100%;
 }
 
+.items.grid .item-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2-spacing-100);
+  width: 100%;
+}
+
 .items.grid .item-actions {
-  justify-content: flex-start;
+  margin-inline-start: auto;
+}
+
+/* "By Adobe", as in the cards block's tools variant. */
+.byline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-s);
+  line-height: 1.5;
+}
+
+.byline svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Center the logo on the cap height, not on the line box. */
+.byline-text {
+  text-box: trim-both cap alphabetic;
 }
 
 @container (width < 600px) {

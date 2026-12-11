@@ -432,10 +432,12 @@ describe('nx-marketplace', () => {
     expect(root.querySelectorAll('.item').length).to.equal(2);
   });
 
-  it('orders actions per view: view details last in list, first in grid', async () => {
+  it('orders actions the same in both views and shows By Adobe on grid cards', async () => {
     restoreFetch = installFetch(() => jsonResponse({
       data: [{
-        Title: 'A', Description: 'd', 'Doc Url': 'https://example.com/a', 'Try Url': 'https://example.com/t',
+        Title: 'A', Description: 'd', 'Doc Url': 'https://example.com/a', 'Try Url': 'https://example.com/t', Owner: 'Adobe',
+      }, {
+        Title: 'B', Description: 'd', 'Try Url': 'https://example.com/b', Owner: 'Partner',
       }],
     }));
     div = document.createElement('div');
@@ -444,12 +446,16 @@ describe('nx-marketplace', () => {
 
     const el = div.firstElementChild;
     await waitForLoad(el);
-    const labels = () => [...el.shadowRoot.querySelectorAll('.item-actions a')].map((a) => a.textContent.trim());
+    const labels = () => [...el.shadowRoot.querySelectorAll('.item:first-child .item-actions a')].map((a) => a.textContent.trim());
+    const bylines = () => el.shadowRoot.querySelectorAll('.byline');
 
     expect(labels()).to.deep.equal(['Try out', 'View details']);
+    expect(bylines().length).to.equal(0);
     el._view = 'grid';
     await el.updateComplete;
-    expect(labels()).to.deep.equal(['View details', 'Try out']);
+    expect(labels()).to.deep.equal(['Try out', 'View details']);
+    expect(bylines().length).to.equal(1);
+    expect(bylines()[0].textContent.trim()).to.equal('By Adobe');
   });
 
   it('shows error message', async () => {
