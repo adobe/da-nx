@@ -143,7 +143,7 @@ export function formatLangUrls(org, site, sourceLocations, lang, urls, snapshot)
   });
 }
 
-function formatRolloutUrls(org, site, lang, urls, snapshot) {
+export function formatRolloutUrls(org, site, lang, urls, snapshot) {
   const snapshotPrefix = createSnapshotPrefix(snapshot);
   return lang.locales.reduce((acc, locale) => {
     const localeUrls = urls.map((langUrl) => {
