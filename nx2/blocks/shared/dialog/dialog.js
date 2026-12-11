@@ -52,6 +52,7 @@ class NxDialog extends LitElement {
     const hasActions = this._hasActions ?? Boolean(this.querySelector('[slot="actions"]'));
     return html`
       <dialog
+        title=""
         aria-labelledby=${titleText ? 'nx-dialog-title' : nothing}
         aria-label=${titleText ? nothing : 'Dialog'}
         @cancel=${this._onCancel}

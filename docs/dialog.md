@@ -6,6 +6,8 @@ A modal dialog. Blocks interaction with the rest of the page until dismissed. Cl
 
 Render `<nx-dialog>` conditionally — it opens itself when connected to the DOM. Remove it (or re-render with `nothing`) when the `close` event fires.
 
+The `title` labels the dialog without creating an inherited tooltip inside it. Controls can provide their own tooltips.
+
 ```js
 import "/path/to/shared/dialog/dialog.js";
 ```
