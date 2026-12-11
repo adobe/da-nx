@@ -240,10 +240,28 @@ describe('nx-marketplace', () => {
 
     const link = el.shadowRoot.querySelector('.item-actions a');
     const listPath = window.location.pathname.replace(/\/$/, '');
-    expect(link.getAttribute('href')).to.equal(`${listPath}/details#https://github.com/o/r`);
+    expect(link.getAttribute('href')).to.equal(`${listPath}/details?ext=https://github.com/o/r`);
     expect(link.hasAttribute('target')).to.equal(false);
     expect(link.hasAttribute('rel')).to.equal(false);
     expect(link.getAttribute('aria-label')).to.equal('View details: Trello');
+  });
+
+  it('keeps the current site hash on the details link', async () => {
+    const { pathname, search } = window.location;
+    window.history.replaceState(null, '', `${pathname}${search}#/org/site`);
+    restoreFetch = installFetch(() => jsonResponse({
+      data: [{ Title: 'Trello', Description: 'd', 'Doc Url': 'https://github.com/o/r' }],
+    }));
+    div = document.createElement('div');
+    document.body.append(div);
+    init(div);
+
+    const el = div.firstElementChild;
+    await waitForLoad(el);
+    window.history.replaceState(null, '', `${pathname}${search}`);
+
+    const link = el.shadowRoot.querySelector('.item-actions a');
+    expect(link.getAttribute('href')).to.match(/\/details\?ext=https:\/\/github\.com\/o\/r#\/org\/site$/);
   });
 
   it('shows empty message', async () => {
