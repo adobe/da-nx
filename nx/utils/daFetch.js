@@ -1,5 +1,18 @@
 import { DA_ORIGIN, AEM_ORIGIN } from '../public/utils/constants.js';
 
+const SOURCE_AUTHORIZATION = 'x-content-source-authorization';
+const SDK_AUTH_ORIGINS = new Set([
+  'https://admin.da.live',
+  'https://stage-admin.da.live',
+  'https://admin.da.page',
+  'https://stage-admin.da.page',
+  'https://content.da.live',
+  'https://stage-content.da.live',
+  AEM_ORIGIN,
+  'https://api.aem.live',
+  'https://helix-snapshot-scheduler-prod.adobeaem.workers.dev',
+]);
+
 let imsDetails;
 
 export function setImsDetails(token) {
@@ -17,6 +30,22 @@ export async function initIms() {
   }
 }
 
+async function fetchResponse(url, opts, signInOnUnauthorized) {
+  let resp;
+  try {
+    resp = await fetch(url, opts);
+  } catch (err) {
+    resp = new Response(null, { status: 500, statusText: err.message });
+  }
+  if (resp.status === 401 && signInOnUnauthorized) {
+    const { loadIms, handleSignIn } = await import('./ims.js');
+    await loadIms();
+    handleSignIn();
+  }
+  resp.permissions = resp.headers.get('x-da-actions')?.split('=').pop().split(',');
+  return resp;
+}
+
 export const daFetch = async (url, opts = {}) => {
   opts.headers ||= {};
   if (localStorage.getItem('nx-ims') || imsDetails) {
@@ -25,24 +54,44 @@ export const daFetch = async (url, opts = {}) => {
       opts.headers.Authorization = `Bearer ${accessToken.token}`;
 
       if (url.startsWith(AEM_ORIGIN)) {
-        opts.headers['x-content-source-authorization'] = `Bearer ${accessToken.token}`;
+        opts.headers[SOURCE_AUTHORIZATION] = `Bearer ${accessToken.token}`;
       }
     }
   }
-  let resp;
-  try {
-    resp = await fetch(url, opts);
-  } catch (err) {
-    resp = new Response(null, { status: 500, statusText: err.message });
-  }
-  if (resp.status === 401) {
-    const { loadIms, handleSignIn } = await import('./ims.js');
-    await loadIms();
-    handleSignIn();
-  }
-  resp.permissions = resp.headers.get('x-da-actions')?.split('=').pop().split(',');
-  return resp;
+  return fetchResponse(url, opts, true);
 };
+
+export async function daSdkFetch(input, options) {
+  let request;
+  try {
+    request = new Request(input, options);
+  } catch {
+    return new Response(null, { status: 500 });
+  }
+
+  const { origin, protocol } = new URL(request.url);
+  const { headers } = request;
+  const localAdmin = origin === 'http://localhost:8787' && origin === DA_ORIGIN
+    && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const trusted = (protocol === 'https:' && SDK_AUTH_ORIGINS.has(origin)) || localAdmin;
+  const aemAdmin = trusted && origin === AEM_ORIGIN;
+  if (!trusted) headers.delete('authorization');
+  if (!aemAdmin) headers.delete(SOURCE_AUTHORIZATION);
+
+  if (trusted && (imsDetails || localStorage.getItem('nx-ims'))) {
+    const ims = await initIms();
+    if (ims?.accessToken) {
+      const auth = `Bearer ${ims.accessToken.token}`;
+      headers.set('authorization', auth);
+      if (aemAdmin) headers.set(SOURCE_AUTHORIZATION, auth);
+    }
+  }
+
+  // Fetch strips Authorization on cross-origin redirects, but not the Helix source header.
+  const opts = headers.has(SOURCE_AUTHORIZATION) && request.redirect === 'follow'
+    ? { redirect: 'error' } : undefined;
+  return fetchResponse(request, opts, trusted);
+}
 
 export function replaceHtml(text, fromOrg, fromRepo, options = {}) {
   const { daMetadata = {}, replaceRelative = true } = options;
