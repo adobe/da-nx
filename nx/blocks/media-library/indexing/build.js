@@ -15,7 +15,7 @@ import {
   isFreshIndexLock,
   getIndexLockOwnerId,
   createIndexLock,
-  refreshIndexLock,
+  startIndexLockHeartbeat,
   removeIndexLock,
 } from './locks.js';
 import { checkReindexEligibility } from './index-status.js';
@@ -23,12 +23,14 @@ import { getAemSiteToken, clearCachedAemSiteToken } from './admin-api.js';
 import { sortMediaData } from '../core/utils.js';
 import { ErrorCodes, MediaLibraryError } from '../core/errors.js';
 import {
+  AEM_API_ORIGIN,
   IndexConfig,
   resolveDaOrigin,
   resolveDaEtcOrigin,
   resolveAemOrigin,
 } from '../core/constants.js';
 import { isPerfEnabled } from '../core/params.js';
+import { isHlx6 } from '../core/source.js';
 
 /**
  * Run index build in web worker
@@ -70,7 +72,9 @@ async function runWorkerBuild(
 
   // Resolve origins on main thread (has access to localStorage) and pass resolved values
   // Worker doesn't have localStorage access, so resolve here instead of in worker
-  const daOrigin = resolveDaOrigin(window.location);
+  const sourceOrigin = (await isHlx6(org, repo))
+    ? AEM_API_ORIGIN
+    : resolveDaOrigin(window.location);
   const daEtcOrigin = resolveDaEtcOrigin(window.location);
   const aemOrigin = resolveAemOrigin();
   const perfEnabled = isPerfEnabled();
@@ -170,7 +174,9 @@ async function runWorkerBuild(
         resolve(data);
       } else if (type === 'error') {
         clearTimeout(watchdogTimer);
-        const err = new Error(error.message || 'Worker error');
+        const err = error.code === ErrorCodes.RATE_LIMITED
+          ? new MediaLibraryError(error.code, error.message)
+          : new Error(error.message || 'Worker error');
         err.code = error.code;
         err.status = error.status;
         reject(err);
@@ -203,7 +209,7 @@ async function runWorkerBuild(
     ref,
     imsToken,
     siteToken,
-    daOrigin,
+    sourceOrigin,
     daEtcOrigin,
     aemOrigin,
     isPerfEnabled: perfEnabled,
@@ -248,6 +254,7 @@ export default async function buildMediaIndex(
       { lockAge, ownerId: existingLock.ownerId },
     );
   }
+  const reindexCheck = await checkReindexEligibility(sitePath, org, repo);
   if (
     existingLock.exists
     && existingLock.locked
@@ -268,12 +275,9 @@ export default async function buildMediaIndex(
     ownerId,
     mode: forceFull ? 'full' : 'incremental',
   };
-  const heartbeatTimer = setInterval(() => {
-    refreshIndexLock(sitePath, heartbeatLockData).catch(() => {});
-  }, IndexConfig.LOCK_HEARTBEAT_INTERVAL_MS);
+  const stopHeartbeat = startIndexLockHeartbeat({ sitePath, lockData: heartbeatLockData });
 
   try {
-    const reindexCheck = await checkReindexEligibility(sitePath, org, repo);
     const useIncremental = !forceFull && reindexCheck.shouldReindex;
 
     // Run build in worker (full or incremental)
@@ -288,6 +292,7 @@ export default async function buildMediaIndex(
       onProgressiveData,
     );
 
+    await stopHeartbeat();
     let lockRemoveFailed = false;
     try {
       await removeIndexLock(sitePath);
@@ -309,11 +314,10 @@ export default async function buildMediaIndex(
       lockRemoveFailed,
     };
   } catch (error) {
+    await stopHeartbeat();
     try {
       await removeIndexLock(sitePath);
     } catch { /* swallow */ }
     throw error;
-  } finally {
-    clearInterval(heartbeatTimer);
   }
 }

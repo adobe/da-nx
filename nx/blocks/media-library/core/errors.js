@@ -1,3 +1,5 @@
+import { getMessage } from './messages.js';
+
 export const ErrorCodes = Object.freeze({
   VALIDATION_SITE_PATH_MISSING: 'VALIDATION_SITE_PATH_MISSING',
   VALIDATION_SITE_NOT_FOUND: 'VALIDATION_SITE_NOT_FOUND',
@@ -43,4 +45,9 @@ export function logMediaLibraryError(code, details = {}) {
   if (safe) parts.push(safe);
   // eslint-disable-next-line no-console
   console.error(parts.join(' '));
+}
+
+export function rateLimitedError(path) {
+  logMediaLibraryError(ErrorCodes.RATE_LIMITED, { path });
+  return new MediaLibraryError(ErrorCodes.RATE_LIMITED, getMessage('SITE_BUSY'), { path });
 }

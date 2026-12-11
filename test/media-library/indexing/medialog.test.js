@@ -11,6 +11,8 @@ import {
 } from '../../../nx/blocks/media-library/indexing/medialog.js';
 import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
 import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
+import { reconcileSourceAliases } from '../../../nx/blocks/media-library/indexing/worker/source-aliases.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
@@ -101,7 +103,7 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result).to.have.lengthOf(1);
@@ -146,7 +148,7 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result.find((entry) => entry.hash === 'abc123')).to.include({
@@ -184,7 +186,7 @@ describe('medialog indexing', () => {
       try {
         const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
           imsToken: 'test',
-          daOrigin: 'https://admin.da.live',
+          sourceOrigin: 'https://admin.da.live',
           daEtcOrigin: 'https://etc.example',
         });
         expect(result[0].originalPath).to.equal(index[0].originalPath);
@@ -199,6 +201,7 @@ describe('medialog indexing', () => {
   it('allows incremental builds for existing indexes without alias-version metadata', async () => {
     const timestamp = Date.now();
     const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
+      if (url.includes('/ping/')) return new Response('');
       if (url.includes('index-meta.json')) {
         return Response.json({
           data: [{ lastFetchTime: timestamp, schemaVersion: 2, chunked: true, chunkCount: 1 }],
@@ -247,11 +250,34 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result[0].originalPath).to.equal('/media/test1.png');
       expect(result[0].displayName).to.equal('test1.png');
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('keeps source names on Helix 6 sites, whose uploads are not in the source bus', async () => {
+    const originalPath = JSON.stringify(['/media/test.png', '/media/test1.png']);
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath,
+      displayName: 'test.png',
+      doc: '',
+      type: 'image',
+    }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => Response.json([]));
+    try {
+      const changed = await reconcileSourceAliases({
+        index, org, repo, sourceOrigin: AEM_API_ORIGIN, imsToken: 'test',
+      });
+      expect(changed).to.equal(0);
+      expect(fetchStub.called).to.equal(false);
+      expect(index[0].originalPath).to.equal(originalPath);
     } finally {
       fetchStub.restore();
     }
@@ -302,7 +328,7 @@ describe('medialog indexing', () => {
       try {
         const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
           imsToken: 'test',
-          daOrigin: 'https://admin.da.live',
+          sourceOrigin: 'https://admin.da.live',
           daEtcOrigin: 'https://etc.example',
         });
         expect(result).to.have.lengthOf(1);

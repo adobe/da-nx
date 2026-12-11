@@ -3,9 +3,14 @@
  * Supports plugin mode token injection and falls back to nx2/utils/ims.js for app mode
  */
 
+import { AEM_API_ORIGIN } from './constants.js';
+import { createSitePacedFetch } from './rate-limit.js';
+
 let cachedImsDetails;
 let imsLoadPromise;
 let isRedirectingToSignIn = false;
+
+const aemApiFetch = createSitePacedFetch({ fetchFn: (url, opts) => fetch(url, opts) });
 
 export function isSignInRedirectPending() {
   return isRedirectingToSignIn;
@@ -68,8 +73,10 @@ export async function initIms() {
  * @param {Object} opts - Fetch options
  * @returns {Promise<Response>} Fetch response
  */
-export const daFetch = async (url, opts = {}) => {
+export const daFetch = async (url, opts = {}, pacing = {}) => {
   opts.headers ||= {};
+
+  const isAemApi = url.startsWith(AEM_API_ORIGIN);
 
   // Add auth header if user is authenticated
   const hasAuthSession = !!localStorage.getItem('nx-ims');
@@ -82,9 +89,10 @@ export const daFetch = async (url, opts = {}) => {
 
   let response;
   try {
-    response = await fetch(url, opts);
+    response = await (isAemApi ? aemApiFetch(url, opts, pacing) : fetch(url, opts));
   } catch (err) {
-    response = new Response(null, { status: 500, statusText: err.message });
+    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    response = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 
   // Smart 401 handling: auto-redirect for anonymous users, show error for authenticated users

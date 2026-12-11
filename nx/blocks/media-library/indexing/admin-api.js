@@ -1,12 +1,15 @@
 import { daFetch } from '../core/ims-adapter.js';
-import { DA_ADMIN } from '../../../utils/utils.js';
 import { etcFetch } from '../core/urls.js';
+import { fetchSource, saveSource, listSource } from '../core/source.js';
+import { createRateLimiter } from '../core/rate-limit.js';
 import {
   IndexFiles,
   ExternalMedia,
   DA_ETC_ORIGIN,
 } from '../core/constants.js';
-import { MediaLibraryError, ErrorCodes, logMediaLibraryError } from '../core/errors.js';
+import {
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+} from '../core/errors.js';
 import { isPerfEnabled } from '../core/params.js';
 import { getMessage } from '../core/messages.js';
 
@@ -14,30 +17,6 @@ const AEM_PAGE_MARKDOWN_RATE = 180; /* keep some headroom under the 200 RPS host
 const AEM_SITE_AUTH_DENIED = new Set([401, 403]);
 
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-function createRateLimiter(initialRate) {
-  let intervalMs = Math.ceil(1000 / initialRate);
-  let queue = Promise.resolve();
-
-  return {
-    async acquire() {
-      const gate = queue;
-      queue = queue.then(() => delay(intervalMs));
-      return gate;
-    },
-    handleResponse(res) {
-      const rate = parseFloat(res.headers.get('x-ratelimit-rate'));
-      if (rate > 0) intervalMs = Math.ceil(1000 / rate);
-    },
-    backoff(seconds) {
-      queue = queue.then(() => delay(seconds * 1000));
-    },
-    reset() {
-      queue = Promise.resolve();
-      intervalMs = Math.ceil(1000 / initialRate);
-    },
-  };
-}
 
 const aemPageMarkdownLimiter = createRateLimiter(AEM_PAGE_MARKDOWN_RATE);
 
@@ -164,7 +143,7 @@ export async function fetchPaginated(
 
 export async function loadSheet(path) {
   try {
-    const resp = await daFetch(`${DA_ADMIN}/source${path}`);
+    const resp = await fetchSource(path);
 
     if (resp.ok) {
       const data = await resp.json();
@@ -180,7 +159,7 @@ export async function loadMultiSheet(path, sheetName, options = {}) {
   const { allowMissing = false } = options;
 
   try {
-    const resp = await daFetch(`${DA_ADMIN}/source${path}`);
+    const resp = await fetchSource(path);
 
     if (resp.ok) {
       const data = await resp.json();
@@ -203,6 +182,8 @@ export async function loadMultiSheet(path, sheetName, options = {}) {
     if (resp.status === 404 && allowMissing) {
       return [];
     }
+
+    if (resp.status === 429) throw rateLimitedError(path);
 
     throw new Error(`Failed to load sheet from ${path}: HTTP ${resp.status}`);
   } catch (error) {
@@ -242,15 +223,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
               onProgressiveChunk(data, i, chunkCount);
               return { success: true, chunk: i, data, count: data.length };
             })
-            .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+            .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
         );
       }
 
       const remainingResults = await Promise.all(remainingPromises);
       const failures = remainingResults.filter((r) => !r.success);
 
+      const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+      if (busy) throw busy.error;
       if (failures.length > 0) {
-        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+        const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
         throw new Error(`Failed to load ${failures.length}/${chunkCount - 1} chunks (${failedChunks})`);
       }
 
@@ -268,15 +251,17 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
     chunkPromises.push(
       loadMultiSheet(chunkPath, sheetName)
         .then((data) => ({ success: true, chunk: i, data, count: data.length }))
-        .catch((error) => ({ success: false, chunk: i, error: error.message, count: 0 })),
+        .catch((error) => ({ success: false, chunk: i, error, count: 0 })),
     );
   }
 
   const results = await Promise.all(chunkPromises);
   const failures = results.filter((r) => !r.success);
 
+  const busy = failures.find((f) => f.error.code === ErrorCodes.RATE_LIMITED);
+  if (busy) throw busy.error;
   if (failures.length > 0) {
-    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error}`).join(', ');
+    const failedChunks = failures.map((f) => `chunk ${f.chunk}: ${f.error.message}`).join(', ');
     throw new Error(`Failed to load ${failures.length}/${chunkCount} chunks (${failedChunks})`);
   }
 
@@ -284,16 +269,13 @@ export async function loadIndexChunks(basePath, chunkCount, sheetName, onProgres
 }
 
 export async function saveSheet(data, path) {
-  const formData = await createSheet(data);
-  return daFetch(`${DA_ADMIN}/source${path}`, {
-    method: 'PUT',
-    body: formData,
-  });
+  const json = await createSheet(data);
+  return saveSource({ path, json, method: 'PUT' });
 }
 
 export async function loadSheetMeta(path) {
   try {
-    const resp = await daFetch(`${DA_ADMIN}/source${path}`);
+    const resp = await fetchSource(path);
     if (resp.ok) {
       const data = await resp.json();
       const metaData = data.data || data || null;
@@ -302,7 +284,9 @@ export async function loadSheetMeta(path) {
       }
       return metaData;
     }
-  } catch {
+    if (resp.status === 429) throw rateLimitedError(path);
+  } catch (error) {
+    if (error instanceof MediaLibraryError) throw error;
     return null;
   }
   return null;
@@ -310,11 +294,7 @@ export async function loadSheetMeta(path) {
 
 export async function saveSheetMeta(meta, path) {
   const metaArray = Array.isArray(meta) ? meta : [meta];
-  const formData = await createSheet(metaArray);
-  return daFetch(`${DA_ADMIN}/source${path}`, {
-    method: 'PUT',
-    body: formData,
-  });
+  return saveSheet(metaArray, path);
 }
 
 export async function fetchAuditLog(org, repo, ref = 'main', since = null, limit = 1000) {
@@ -878,7 +858,7 @@ export async function fetchPageMarkdown(pagePath, org, repo, ref = 'main') {
   }
 }
 
-// Lists folder contents via DA List API.
+// Lists folder contents via the DA List API or the Helix 6 source bus.
 export async function listFolder(path, org, repo) {
   // Strip org/repo prefix if present (path might be /org/repo/subfolder or just /subfolder)
   const prefix = `/${org}/${repo}`;
@@ -892,13 +872,9 @@ export async function listFolder(path, org, repo) {
   const normalizedPath = contentPath.replace(/^\//, '') || '';
   const listPath = normalizedPath ? `/${normalizedPath}` : '';
 
-  const url = `${DA_ADMIN}/list/${org}/${repo}${listPath}`;
-  const resp = await daFetch(url);
-  if (!resp.ok) {
-    return [];
-  }
-  const data = await resp.json();
-  return Array.isArray(data) ? data : (data.sources || []);
+  const { items, status } = await listSource(`/${org}/${repo}${listPath}`);
+  if (status === 429) throw rateLimitedError(path);
+  return items;
 }
 
 const MEDIA_EXTS = new Set([
@@ -1022,12 +998,14 @@ export async function checkIndex(folderPath, org, repo) {
 // Loads index meta JSON (lastFetchTime, etc.) from DA.
 export async function loadIndexMeta(path) {
   try {
-    const resp = await daFetch(`${DA_ADMIN}/source${path}`);
+    const resp = await fetchSource(path);
     if (resp.ok) {
       const data = await resp.json();
       return data.data?.[0] || data;
     }
+    if (resp.status === 429) throw rateLimitedError(path);
   } catch (error) {
+    if (error instanceof MediaLibraryError) throw error;
     // eslint-disable-next-line no-console
     console.error(`[MediaIndexer] Failed to load meta from ${path}:`, error.message);
     return null;
@@ -1037,11 +1015,8 @@ export async function loadIndexMeta(path) {
 
 // Saves index meta to DA source path.
 export async function saveIndexMeta(meta, path) {
-  const formData = await createSheet([meta]);
-  return daFetch(`${DA_ADMIN}/source${path}`, {
-    method: 'POST',
-    body: formData,
-  });
+  const json = await createSheet([meta]);
+  return saveSource({ path, json, method: 'POST' });
 }
 
 function isProtectedSiteAssetUrl(url, org, repo, ref = 'main') {

@@ -31,6 +31,7 @@ let appState = {
   indexStartTime: null,
   indexLockedByOther: false,
   indexMissing: false,
+  siteBusy: false,
 
   isValidating: false,
   isLoadingData: false,
