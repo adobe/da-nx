@@ -199,6 +199,7 @@ describe('nx2 fullscreen shell', () => {
     expect(iframe.dataset.appSrc).to.equal('http://localhost:3000/tools/open-chat/open-chat.html?nxver=2&ref=local');
     expect(message.ready).to.equal(true);
     expect(message.token).to.equal('test-token');
+    expect(message).to.not.have.property('imsOrg');
     expect(message.context.org).to.equal('adobe');
     expect(message.context.repo).to.equal('demo');
     expect(message.context.path).to.equal('tools/open-chat/open-chat');
