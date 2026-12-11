@@ -1,9 +1,10 @@
 import { expect } from '@esm-bundle/chai';
-import AoChatController from '../../../../nx2/blocks/chat-ao/ao-controller.js';
+import CoworkerChatController from '../../../../nx2/blocks/chat-ao/coworker/controller.js';
 import {
-  AO_MANIFEST_ID, AO_HTTP_BASE, AO_COMPONENT_CATALOG_URL,
-} from '../../../../nx2/blocks/chat-ao/ao-constants.js';
-import { setMockIms, resetMockIms } from '../../../../nx2/test/mocks/ims.js';
+  AO_HTTP_BASE, AO_COMPONENT_CATALOG_URL,
+} from '../../../../nx2/blocks/chat-ao/coworker/constants.js';
+import { AO_MANIFEST_ID } from '../../../../nx2/blocks/chat-ao/ao-constants.js';
+import { setMockIms, resetMockIms } from '../../mocks/ims.js';
 
 const APPLICATION = {
   id: 'da.live',
@@ -15,7 +16,7 @@ const APPLICATION = {
 function makeController() {
   const updates = [];
   const sent = [];
-  const controller = new AoChatController({ onUpdate: (u) => updates.push(u) });
+  const controller = new CoworkerChatController({ onUpdate: (u) => updates.push(u) });
   controller._ensureSocket = async () => { };
   controller._fetchEpisodeContext = async () => null;
   controller._resolveManifest = async () => ({ manifestId: AO_MANIFEST_ID, debugMode: false });
@@ -23,7 +24,103 @@ function makeController() {
   return { controller, updates, sent };
 }
 
+describe('ao-controller live tasks', () => {
+  [false, true].forEach((metadataOnly) => {
+    it(`replaces the latest snapshot with consecutive reused IDs and subjects${metadataOnly ? ' from metadata' : ' from live events'}`, () => {
+      const { controller, updates } = makeController();
+      const old = ['1', '2'].map((id) => ({
+        id, subject: 'Review the page', status: 'pending', description: `Old ${id}`,
+      }));
+      const fresh = old.map((task) => ({ ...task, description: `New ${task.id}` }));
+      const receive = (type, turnId, data) => controller._handleServerEvent({
+        type, turn_id: turnId, data,
+      });
+      const snapshots = [old, fresh.slice(0, 1), fresh];
+      snapshots.forEach((tasks, index) => {
+        const turnId = index ? 't2' : 't1';
+        const toolCallId = `create-${index}`;
+        receive('tool_call_start', turnId, {
+          tool_call_id: toolCallId, tool_name: 'task_create', arguments: { subject: old[0].subject },
+        });
+        if (!metadataOnly) receive('task_list_update', turnId, { items: tasks });
+        receive('tool_call_end', turnId, {
+          tool_call_id: toolCallId,
+          success: true,
+          ...(metadataOnly && { metadata: { type: 'task_list_update', items: tasks } }),
+        });
+        expect(updates.at(-1).tasks).to.deep.equal(tasks);
+      });
+      const completed = fresh.map((task) => ({ ...task, status: 'completed' }));
+      receive('tool_call_start', 't3', {
+        tool_call_id: 'update-latest', tool_name: 'task_update', arguments: { task_id: '2' },
+      });
+      receive('tool_call_end', 't3', {
+        tool_call_id: 'update-latest',
+        success: true,
+        metadata: { type: 'task_list_update', items: completed },
+      });
+      expect(updates.at(-1).tasks).to.deep.equal(completed);
+    });
+  });
+
+  it('handles standalone task_list_update frames without tool-call metadata', () => {
+    const { controller, updates } = makeController();
+    const task = { id: '1', subject: 'Inspect the page', status: 'pending' };
+    const receive = (items) => controller._handleServerEvent({
+      type: 'task_list_update', turn_id: 't1', data: { items },
+    });
+
+    receive([task]);
+    expect(updates.at(-1).tasks).to.deep.equal([task]);
+    receive([{ ...task, status: 'in_progress', active_form: 'Inspecting the page' }]);
+    expect(updates.at(-1).tasks[0].status).to.equal('in_progress');
+    receive([{ ...task, status: 'completed', result: 'Page inspected' }]);
+    expect(updates.at(-1).tasks[0].result).to.equal('Page inspected');
+    expect(controller._messages).to.deep.equal([]);
+    receive([]);
+    expect(updates.at(-1).tasks).to.deep.equal([]);
+  });
+
+  it('ignores malformed and interrupted live task updates', () => {
+    const { controller, updates } = makeController();
+    const tasks = [{ id: '1', subject: 'Inspect the page', status: 'pending' }];
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: tasks } });
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: null } });
+    controller._handleServerEvent({ type: 'task_list_update' });
+    controller._interrupting = true;
+    controller._handleServerEvent({ type: 'task_list_update', data: { items: [] } });
+    expect(updates).to.have.length(1);
+    expect(updates[0].tasks).to.deep.equal(tasks);
+  });
+});
+
 describe('ao-controller sendMessage', () => {
+  it('publishes authoritative task snapshots, retains them across unrelated tools, and clears on a new episode', () => {
+    const { controller, updates } = makeController();
+    const tasks = [{ id: '1', subject: 'Update the page', status: 'pending' }];
+    const finish = (metadata) => controller._handleServerEvent({
+      type: 'tool_call_end',
+      data: { tool_call_id: 'tc1', success: true, metadata },
+    });
+
+    finish({ type: 'task_list_update', items: tasks });
+    expect(updates.at(-1).tasks).to.deep.equal(tasks);
+    finish({ type: 'task_list_update', items: null });
+    finish({ type: 'another_tool', items: [] });
+    expect(updates.at(-1).tasks).to.deep.equal(tasks);
+
+    const completed = [{ ...tasks[0], status: 'completed', result: 'Page updated' }];
+    finish({ type: 'task_list_update', items: completed });
+    expect(updates.at(-1).tasks).to.deep.equal(completed);
+    finish({ type: 'task_list_update', items: [] });
+    expect(updates.at(-1).tasks).to.deep.equal([]);
+
+    finish({ type: 'task_list_update', items: tasks });
+    controller._ws.close = () => {};
+    controller.startNewEpisode();
+    expect(updates.at(-1).tasks).to.equal(undefined);
+  });
+
   it('sends USER_INPUT without waiting on any ready signal', async () => {
     const { controller, updates, sent } = makeController();
 

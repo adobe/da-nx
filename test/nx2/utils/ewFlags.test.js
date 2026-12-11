@@ -1,8 +1,9 @@
 import { expect } from '@esm-bundle/chai';
-import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
+import { HLX_ADMIN, DA_ADMIN } from '../../../nx2/utils/utils.js';
+import { fetchDaConfigs } from '../../../nx2/utils/daConfig.js';
 import {
   calls, installFetch, restoreFetch,
-} from '../../../nx2/test/mocks/fetch.js';
+} from '../mocks/fetch.js';
 import {
   getEWFlags, isEWEnabled, isEwChatDisabled, isEwChatEnabled,
   getCoworkerConfig, isCoworkerEnabled, getManifestId,
@@ -57,6 +58,42 @@ describe('getEWFlags', () => {
   it('ignores non-ew.* flags', async () => {
     installFetch({ body: JSON.stringify({ flags: { data: [{ key: 'other.flag', value: 'true' }] } }) });
     expect(await getEWFlags({ org: 'flag-org4', site: 'flag-site4' })).to.deep.equal({});
+  });
+
+  it('merges DA org flags with hlx6 site flags, site winning', async () => {
+    const org = 'flag-org-hlx6';
+    const site = 'site';
+    installFetch({
+      body: JSON.stringify({
+        flags: { data: [{ key: 'ew.enabled', value: 'false' }, { key: 'ew.disableChat', value: 'true' }] },
+      }),
+    });
+    await Promise.all(fetchDaConfigs({ org }));
+
+    restoreFetch();
+    installFetch({
+      pingHlx6: true,
+      body: JSON.stringify({ config: [], flags: [{ key: 'ew.enabled', value: 'true' }] }),
+    });
+    expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true', 'ew.disableChat': 'true' });
+    expect(calls.filter((call) => call.url.startsWith(DA_ADMIN))).to.have.lengthOf(0);
+  });
+
+  it('keeps hlx6 site flags when the DA org config request fails with a network error', async () => {
+    const org = 'flag-org-hlx6-network';
+    const site = 'site';
+    installFetch();
+    window.fetch = async (url) => {
+      const u = url.toString();
+      if (u.includes('/ping/')) {
+        return new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (u.includes('/sites/')) {
+        return new Response(JSON.stringify({ config: [], flags: [{ key: 'ew.enabled', value: 'true' }] }), { status: 200 });
+      }
+      throw new TypeError('Failed to fetch');
+    };
+    expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true' });
   });
 });
 

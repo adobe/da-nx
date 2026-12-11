@@ -4,6 +4,20 @@ Use fire-and-forget when the caller does not need to wait for the host. `openCom
 
 Wait for a response when the next step depends on completion. Request Publish waits for `saveDocument()` to return `{ ok: true }` before previewing source content, even when comparison was never opened. Comparison also attempts a save, with a read-only fallback, but its fire-and-forget command does not confirm completion to the caller. Save success does not imply preview or publication success, or prevent later edits. See [Workspace comparison actions](comparison-sdk.md) for the API details.
 
+## Fullscreen app hash
+
+Fullscreen apps hosted by `nx-shell` can update the host URL's hash, just like
+editor plugins:
+
+```js
+const { actions } = await DA_SDK;
+actions.setHash('/org/site/page');
+```
+
+This sets `#/org/site/page` without changing the host's origin, pathname, or query
+parameters. Pass an empty string to clear the hash. It works with both nx1 and nx2
+hosts and does not require chat or panels.
+
 ## Fullscreen app chat
 
 With `?nxver=2`, the existing `nx-shell` block can open a docked chat without
@@ -29,6 +43,12 @@ other registered panels are unaffected.
 The configuration check uses the target org/site from a valid `#/org/site` hash,
 falling back to the app URL's org/site when there is no target-site hash. The same
 target site is passed as chat context.
+
+On iframe initialization/reload, the nx2 shell waits for the selected site's
+chat availability check before taking the SDK context/capability snapshot.
+A superseded site check cannot initialize a newer target or an old iframe
+connection. This does not add live capability updates to an already initialized
+SDK; apps switching their canonical target still need a fresh iframe handshake.
 
 Chat uses `#/org/site/path` from the parent URL when present; otherwise it uses
 the app URL's org/repo as its site, with browse context and no content path.

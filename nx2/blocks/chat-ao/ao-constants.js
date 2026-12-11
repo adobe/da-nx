@@ -12,19 +12,7 @@
 
 import { MENU_OPTIONS } from '../shared/chat/constants.js';
 
-export const AO_WS_BASE = 'wss://agent-orchestrator-prod-va7.adobe.io';
-
-export const AO_HTTP_BASE = 'https://agent-orchestrator-prod-va7.adobe.io';
-
-// The CMA bridge (aem-sites-claudebridge) hosts the WebSocket data plane and
-// the skills REST plane for the alternate harness. See docs/chat-ao-alt-harness.md.
-export const CMA_BRIDGE_WS_BASE = 'wss://aem-sites-claudebridge-va6.adobe.io';
-
-export const CMA_BRIDGE_HTTP_BASE = 'https://aem-sites-claudebridge-va6.adobe.io';
-
 export const AO_MANIFEST_ID = 'experience-workspace';
-
-export const AO_COMPONENT_CATALOG_URL = 'https://experience.adobe.com/solutions/Adobe-dxue-coworker-ui-experience/assets/component-catalog.9d298bd1fdec9715.json';
 
 // Mirrors AO's own server-side allowlist
 export const AO_UPLOAD_EXTENSIONS = [
@@ -95,6 +83,7 @@ export const AO_EVENT = {
   TOOL_CALL_DETECTED: 'tool_call_detected',
   TOOL_CALL_START: 'tool_call_start',
   TOOL_CALL_END: 'tool_call_end',
+  TASK_LIST_UPDATE: 'task_list_update',
 };
 
 // AO's abort is async — dropped while stop() is waiting for its confirming
@@ -108,11 +97,12 @@ export const IGNORED_WHILE_INTERRUPTING = new Set([
   AO_EVENT.TOOL_CALL_DETECTED,
   AO_EVENT.TOOL_CALL_START,
   AO_EVENT.TOOL_CALL_END,
+  AO_EVENT.TASK_LIST_UPDATE,
   AO_EVENT.USER_QUESTION,
   AO_EVENT.PLAN_APPROVAL_REQUEST,
   AO_EVENT.PERMISSION_REQUEST,
 ]);
 
-// Tools with their own dedicated card on the live path (see ao-controller.js's
+// Tools with their own dedicated card on the live path (see base-chat-controller.js's
 // tool-call handlers) instead of a generic tool-call entry.
 export const DEDICATED_SUMMARY_TOOLS = new Set(['ask_user_question']);

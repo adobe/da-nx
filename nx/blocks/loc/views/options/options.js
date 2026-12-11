@@ -1,6 +1,8 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../../../nx2/utils/utils.js';
 import { fetchConfig, isSourceDetectEnabled } from '../../utils/utils.js';
+import { VIEWS } from '../../utils/steps.js';
+import { validateConfig, configErrorMessage } from '../../utils/validate-config.js';
 import {
   getAllActions,
   formatLangs,
@@ -9,6 +11,9 @@ import {
   getCustomOptions,
   filterLangsBySource,
   getProjectSource,
+  normalizeFetchResult,
+  clearDependents,
+  orderStages,
 } from './utils/utils.js';
 
 const style = await loadStyle(import.meta.url);
@@ -26,7 +31,12 @@ class NxLocOptions extends LitElement {
     _message: { state: true },
     _serviceOptions: { state: true },
     _detectedSource: { state: true },
+    _configErrors: { state: true },
   };
+
+  // Generation counter guarding loadConnectorServiceOptions against overlapping calls;
+  // not a reactive property, since it's an internal race guard, not render state.
+  _serviceOptionsGeneration = 0;
 
   connectedCallback() {
     super.connectedCallback();
@@ -44,8 +54,10 @@ class NxLocOptions extends LitElement {
   async formatOptions() {
     const { org, site } = this.project;
     const sheets = await fetchConfig(org, site);
-    if (!(sheets.config || sheets.languages)) {
-      this._message = { text: 'No config available.', type: 'error' };
+    const { errors } = await validateConfig(sheets);
+    if (errors.length) {
+      this._configErrors = errors;
+      this._message = configErrorMessage(errors);
       return;
     }
     const { config, options } = formatConfig(sheets);
@@ -116,17 +128,37 @@ class NxLocOptions extends LitElement {
     return { updates: { options, langs } };
   }
 
+  /**
+   * Handles prev/next. Back navigation always proceeds without showing errors,
+   * saving current options only when they are valid.
+   * @param {CustomEvent} e - Action event from nx-loc-actions.
+   */
   handleAction(e) {
+    if (this.serviceOptionsLoading) return;
     const { view } = e.detail;
-    const { message, updates } = this.updateOptions();
-    if (message) {
+    const isBack = view === VIEWS.options(this.project).prev.view;
+    const hasConfigErrors = !!this._configErrors?.length;
+
+    if (!isBack && hasConfigErrors) {
+      this._message = configErrorMessage(this._configErrors);
+      return;
+    }
+
+    const unsetOption = !isBack && this.unsetRequiredServiceOption;
+    if (unsetOption) {
+      this._message = { text: `Select a ${unsetOption.label.toLowerCase()} to continue.`, type: 'error' };
+      return;
+    }
+
+    const { message, updates } = hasConfigErrors ? {} : this.updateOptions();
+    if (message && !isBack) {
       this._message = message;
       return;
     }
-    const data = { view, ...updates };
+
+    const data = { view, ...(message ? {} : updates) };
     const opts = { detail: { data }, bubbles: true, composed: true };
-    const event = new CustomEvent('action', opts);
-    this.dispatchEvent(event);
+    this.dispatchEvent(new CustomEvent('action', opts));
   }
 
   handleChangeOption({ target }) {
@@ -136,77 +168,139 @@ class NxLocOptions extends LitElement {
   }
 
   handleChangeServiceOption({ target }) {
+    const { key } = target.dataset;
     const env = this._siteOptions['translation.service.all.env'];
-    this._siteConfig.service.envs[env][target.dataset.key] = target.value;
+    const envConfig = this._siteConfig.service.envs[env];
+    envConfig[key] = target.value;
+    const dependents = clearDependents({ options: this._serviceOptions ?? [], envConfig, key });
     this.updateOptions();
+    // envConfig is mutated in place, so re-render for options whose `enabledWhen` reads it.
+    this.requestUpdate();
+    if (dependents.length) this.loadConnectorServiceOptions({ keys: dependents });
+  }
+
+  get serviceOptionsLoading() {
+    return !!this._serviceOptions?.some((option) => option.items === undefined);
+  }
+
+  get unsetRequiredServiceOption() {
+    const env = this._siteOptions?.['translation.service.all.env'];
+    const envConfig = this._siteConfig?.service?.envs?.[env];
+    return this._serviceOptions?.find((option) => option.required
+      && (!option.enabledWhen || option.enabledWhen(envConfig))
+      && !String(envConfig?.[option.key] ?? '').trim());
   }
 
   /**
    * Populates any dynamic service options the active connector exposes via its optional
-   * `serviceOptions` export (see e.g. `connectors/globallink/index.js`), so values like a
+   * `serviceOptions` export (see `ServiceOption` in `./utils/utils.js`), so values like a
    * GlobalLink `projectId` can be picked from a live-fetched list instead of hand-typed
    * into the config sheet. A no-op for connectors that don't export `serviceOptions`.
-   * Re-triggered by `handleChangeOption` when the Environment field changes, since the
-   * env can affect which credentials/endpoint - and therefore which choices - apply.
+   * Options with `type: 'text' | 'textarea'` and no `fetch` render as free-text fields.
+   * A full load runs on start and when the Environment changes. A partial load (`keys`)
+   * runs when a service option changes, and refetches only the options that depend on it.
+   * Options load in `dependsOn` order, so dependents are fetched with the seeded values.
+   * A generation counter makes sure a slower, now-stale call never clobbers a newer one.
+   * @param {{keys?: string[]}} [params] - Option keys to reload; omit for a full load.
    * @returns {Promise<void>}
    */
-  async loadConnectorServiceOptions() {
+  async loadConnectorServiceOptions({ keys } = {}) {
+    const generation = this._serviceOptionsGeneration + 1;
+    this._serviceOptionsGeneration = generation;
+    const isStale = () => this._serviceOptionsGeneration !== generation;
+
     const serviceName = this._siteConfig.service.name?.toLowerCase().replaceAll(' ', '-');
     const env = this._siteOptions['translation.service.all.env'];
+    if (!serviceName) {
+      this._serviceOptions = undefined;
+      return;
+    }
+    // A service may have no per-env config of its own (e.g. Lilt, which has a single
+    // fixed upstream and resolves its key server-side) - default to an empty object
+    // rather than bailing, so its static `serviceOptions` can still render. Set on
+    // `envs` directly (not a local default) so option values seeded below persist back
+    // into `_siteConfig` for saving.
+    this._siteConfig.service.envs[env] ??= {};
     const envConfig = this._siteConfig.service.envs[env];
-    if (!serviceName || !envConfig) {
-      this._serviceOptions = undefined;
-      return;
+
+    const partial = !!(keys && this._serviceOptions);
+    let connector;
+    if (!partial) {
+      connector = await import(`../../connectors/${serviceName}/index.js`);
+      if (isStale()) return;
+      if (!connector.serviceOptions?.length) {
+        this._serviceOptions = undefined;
+        return;
+      }
+      this._serviceOptions = connector.serviceOptions.map((option) => ({ ...option }));
     }
 
-    const connector = await import(`../../connectors/${serviceName}/index.js`);
-    const { serviceOptions } = connector;
-    if (!serviceOptions?.length) {
-      this._serviceOptions = undefined;
-      return;
-    }
-
-    this._serviceOptions = serviceOptions.map((option) => ({ ...option, items: undefined }));
+    // Options left loading by a superseded partial load are picked up again here.
+    const targets = this._serviceOptions.filter(
+      (option) => !partial || keys.includes(option.key) || option.items === undefined,
+    );
+    const targetKeys = targets.map(({ key }) => key);
+    const setItems = (getItems) => {
+      this._serviceOptions = this._serviceOptions.map((option) => (
+        targetKeys.includes(option.key) ? { ...option, items: getItems(option) } : option));
+    };
+    setItems(() => undefined);
 
     const { org, site } = this.project;
-    const service = { name: this._siteConfig.service.name, ...envConfig, org, site, env };
-
-    let connected;
-    let items;
-    try {
-      connected = await connector.connect(service);
-      // The env may have changed while this round-trip was in flight - only the latest
-      // env's fetch should win.
-      if (this._siteOptions['translation.service.all.env'] !== env) return;
-
-      if (connected) {
-        items = await Promise.all(serviceOptions.map((option) => option.fetch(service)));
-        if (this._siteOptions['translation.service.all.env'] !== env) return;
-      }
-    } catch {
-      connected = false;
-    }
-
-    if (!connected) {
-      this._serviceOptions = serviceOptions.map((option) => ({ ...option, items: [] }));
-      return;
-    }
-
-    // A <sl-select> falls back to its first <option> the instant it renders, with no
-    // change event - so a service option left unset (or set to a value no longer among
-    // the fetched choices, e.g. a since-deleted project) must be seeded here to its first
-    // choice, or the visually-selected value would never reach _siteConfig (and therefore
-    // never get persisted) unless the user happened to touch the select.
-    serviceOptions.forEach((option, i) => {
-      const value = envConfig[option.key];
-      const known = items[i]?.some((item) => item.value === value);
-      if (!known) envConfig[option.key] = items[i]?.[0]?.value;
-    });
-
-    this._serviceOptions = serviceOptions.map(
-      (option, i) => ({ ...option, items: items[i] || [] }),
+    const { name } = this._siteConfig.service;
+    const buildService = () => ({ name, ...envConfig, org, site, env });
+    const resolved = Object.fromEntries(
+      targets.filter((option) => !option.fetch).map(({ key }) => [key, []]),
     );
-    this.updateOptions();
+
+    /**
+     * Fetches one stage of options and seeds each unset or stale value to its first choice
+     * (<sl-select> shows it without firing change). Incomplete listings can't prove a saved
+     * value is gone, so it is kept as a choice instead.
+     * @param {import('./utils/utils.js').ServiceOption[]} stage
+     * @returns {Promise<boolean>} false if a newer call superseded this one
+     */
+    const loadStage = async (stage) => {
+      const service = buildService();
+      const results = await Promise.all(stage.map((option) => option.fetch(service)));
+      if (isStale()) return false;
+
+      stage.forEach((option, n) => {
+        const { items, incomplete } = normalizeFetchResult(results[n]);
+        const value = envConfig[option.key];
+        const lower = String(value ?? '').toLowerCase();
+        const match = items.find((item) => String(item.value).toLowerCase() === lower);
+        const keepSaved = incomplete && value && !match;
+        resolved[option.key] = keepSaved ? [{ value, label: value }, ...items] : items;
+        if (match) {
+          envConfig[option.key] = match.value;
+          return;
+        }
+        if (keepSaved || !items.length) return;
+        envConfig[option.key] = items[0].value;
+        clearDependents({ options: this._serviceOptions, envConfig, key: option.key });
+      });
+      return true;
+    };
+
+    const loadStages = (stages) => stages.reduce(
+      (prev, stage) => prev.then((ok) => ok && loadStage(stage)),
+      Promise.resolve(true),
+    );
+
+    let loaded;
+    try {
+      loaded = partial || await connector.connect(buildService());
+      if (isStale()) return;
+      if (loaded) await loadStages(orderStages(targets.filter((option) => option.fetch)));
+      if (isStale()) return;
+    } catch {
+      if (isStale()) return;
+      loaded = false;
+    }
+
+    setItems(({ key }) => (loaded ? resolved[key] : []));
+    if (loaded) this.updateOptions();
   }
 
   handleChangeDate({ target }) {
@@ -302,7 +396,32 @@ class NxLocOptions extends LitElement {
 
   renderServiceOption(option) {
     const env = this._siteOptions['translation.service.all.env'];
-    const value = this._siteConfig.service.envs[env]?.[option.key];
+    const envConfig = this._siteConfig.service.envs[env];
+    const value = envConfig?.[option.key];
+
+    if (option.enabledWhen && !option.enabledWhen(envConfig)) {
+      return html`
+        <div class="nx-loc-fieldgroup">
+          <p>${option.label}</p>
+          <sl-select disabled><option>Not applicable</option></sl-select>
+        </div>`;
+    }
+
+    if (option.type === 'textarea') {
+      return html`
+        <div class="nx-loc-fieldgroup">
+          <p>${option.label}</p>
+          <sl-textarea data-key="${option.key}" value="${value || ''}" placeholder="${option.placeholder || ''}" @change=${this.handleChangeServiceOption}></sl-textarea>
+        </div>`;
+    }
+
+    if (option.type === 'text') {
+      return html`
+        <div class="nx-loc-fieldgroup">
+          <p>${option.label}</p>
+          <sl-input data-key="${option.key}" value="${value || ''}" placeholder="${option.placeholder || ''}" @change=${this.handleChangeServiceOption}></sl-input>
+        </div>`;
+    }
 
     if (option.items === undefined) {
       return html`
@@ -323,7 +442,7 @@ class NxLocOptions extends LitElement {
     return html`
       <div class="nx-loc-fieldgroup">
         <p>${option.label}</p>
-        <sl-select data-key="${option.key}" value="${value}" @change=${this.handleChangeServiceOption}>
+        <sl-select data-key="${option.key}" value="${value ?? ''}" @change=${this.handleChangeServiceOption}>
           ${option.items.map((item) => html`<option value="${item.value}">${item.label}</option>`)}
         </sl-select>
       </div>`;
@@ -471,12 +590,27 @@ class NxLocOptions extends LitElement {
     `;
   }
 
+  /**
+   * Renders the actions bar alone so config errors stay visible when the options can't load.
+   * @returns {import('da-lit').TemplateResult} The actions template.
+   */
+  renderConfigErrors() {
+    return html`
+      <nx-loc-actions
+        .project=${this._project}
+        .message=${this._message}
+        @action=${this.handleAction}>
+      </nx-loc-actions>`;
+  }
+
   render() {
+    if (this._configErrors?.length) return this.renderConfigErrors();
     return html`
       ${this._siteConfig && html`
         <nx-loc-actions
           .project=${this._project}
           .message=${this._message}
+          .nextDisabled=${this.serviceOptionsLoading}
           @action=${this.handleAction}>
         </nx-loc-actions>
         ${this.project.urls && this.renderDetails()}

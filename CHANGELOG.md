@@ -1,3 +1,550 @@
+# [1.79.0](https://github.com/adobe/da-nx/compare/v1.78.1...v1.79.0) (2026-12-11)
+
+
+### Features
+
+* **marketplace:** show by adobe badge on cards and details page ([#1132](https://github.com/adobe/da-nx/issues/1132)) ([a8637bd](https://github.com/adobe/da-nx/commit/a8637bde417b1eb21d8c4a3e53d5a5b26c40b6ad))
+
+## [1.78.1](https://github.com/adobe/da-nx/compare/v1.78.0...v1.78.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** validate app host and pin IMS token postMessage origin ([#1126](https://github.com/adobe/da-nx/issues/1126)) ([dea062c](https://github.com/adobe/da-nx/commit/dea062cd9bbfae14ea23b31b003b6feaee8603b3)), closes [#1127](https://github.com/adobe/da-nx/issues/1127)
+
+# [1.78.0](https://github.com/adobe/da-nx/compare/v1.77.0...v1.78.0) (2026-12-11)
+
+
+### Features
+
+* show task update in chat ([#1089](https://github.com/adobe/da-nx/issues/1089)) ([2c8ab83](https://github.com/adobe/da-nx/commit/2c8ab83c8547d765f45761c67ea29e8e20778a5b))
+
+# [1.77.0](https://github.com/adobe/da-nx/compare/v1.76.3...v1.77.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **media-library:** use standard preview hosts for media ([#1128](https://github.com/adobe/da-nx/issues/1128)) ([b990501](https://github.com/adobe/da-nx/commit/b9905019a26639dd7055f9bf719e8d9047b978fa))
+
+
+### Features
+
+* **aem-assets:** add formatExternalBrief for content advisor recommendations ([#882](https://github.com/adobe/da-nx/issues/882)) ([087662a](https://github.com/adobe/da-nx/commit/087662a99c88465f47500d18faddffb08538edfd))
+
+## [1.76.3](https://github.com/adobe/da-nx/compare/v1.76.2...v1.76.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **chat:** align copy suggestion with popup content ([6b0271f](https://github.com/adobe/da-nx/commit/6b0271f709bcb07fb8d4b1b0d93a2f118c005928))
+* **chat:** use shared buttons in page evaluation card and add dialog close button ([f8c6309](https://github.com/adobe/da-nx/commit/f8c630909447ef14c10dff2cf65e0c59c569c995)), closes [#860](https://github.com/adobe/da-nx/issues/860)
+
+## [1.76.2](https://github.com/adobe/da-nx/compare/v1.76.1...v1.76.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **nx2:** preview and publish Helix 6 structured content as JSON ([#1100](https://github.com/adobe/da-nx/issues/1100)) ([8be3b58](https://github.com/adobe/da-nx/commit/8be3b58067e0972edcb0dce4c94b4f65f6853c21))
+
+## [1.76.1](https://github.com/adobe/da-nx/compare/v1.76.0...v1.76.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* replace dot with badge on whats new ([#1123](https://github.com/adobe/da-nx/issues/1123)) ([8f5d752](https://github.com/adobe/da-nx/commit/8f5d7520bd2040870bfabf0408c20d2c512217a1))
+
+# [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
+
+
+### Features
+
+* expand feedback into a help and feedback menu ([#1056](https://github.com/adobe/da-nx/issues/1056)) ([203ea3f](https://github.com/adobe/da-nx/commit/203ea3f30f6c341d558c6159afe4839e67738ab7))
+
+## [1.75.1](https://github.com/adobe/da-nx/compare/v1.75.0...v1.75.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** delete a helix 6 site root without a double slash ([#1117](https://github.com/adobe/da-nx/issues/1117)) ([72582ad](https://github.com/adobe/da-nx/commit/72582ad9ab0879246ba2d3ce6bf370568bc0c570))
+
+# [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
+
+
+### Features
+
+* **sdk:** compare explicit DA source paths ([e1415c0](https://github.com/adobe/da-nx/commit/e1415c0683776632be438e50bdef1d6010ab6916))
+
+# [1.74.0](https://github.com/adobe/da-nx/compare/v1.73.3...v1.74.0) (2026-12-09)
+
+
+### Features
+
+* support aem.assets.disableLocalUpload for AEM Assets only sites ([#1105](https://github.com/adobe/da-nx/issues/1105)) ([689c8ba](https://github.com/adobe/da-nx/commit/689c8ba17a04b254c33b9f909801297ba44cc29e)), closes [adobe/da-live#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.73.3](https://github.com/adobe/da-nx/compare/v1.73.2...v1.73.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* pace helix 6 source requests per site and report failed lists in the nx2 tree crawl ([#1106](https://github.com/adobe/da-nx/issues/1106)) ([00d7c84](https://github.com/adobe/da-nx/commit/00d7c84e76755c658d31c674ac2fe2fcfd746418))
+
+## [1.73.2](https://github.com/adobe/da-nx/compare/v1.73.1...v1.73.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **shell:** handle setHash from fullscreen apps ([aaa1bb5](https://github.com/adobe/da-nx/commit/aaa1bb5aca550b39e4728b6482e80bf587d78317))
+
+## [1.73.1](https://github.com/adobe/da-nx/compare/v1.73.0...v1.73.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **loc:** use Smartling file status instead of job percentComplete ([#809](https://github.com/adobe/da-nx/issues/809)) ([d659f59](https://github.com/adobe/da-nx/commit/d659f59142801ec9b222c8f8ce82c3823fe40cf2))
+
+# [1.73.0](https://github.com/adobe/da-nx/compare/v1.72.1...v1.73.0) (2026-12-08)
+
+
+### Features
+
+* **loc:** add per-job Smartling project, auto-authorize, and workflow selection ([#766](https://github.com/adobe/da-nx/issues/766)) ([85248b7](https://github.com/adobe/da-nx/commit/85248b79b765a72844da80de77044fb4b7dd04a1)), closes [adobe/da-nx#765](https://github.com/adobe/da-nx/issues/765) [adobe/da-nx#764](https://github.com/adobe/da-nx/issues/764) [adobe/da-nx#763](https://github.com/adobe/da-nx/issues/763)
+
+## [1.72.1](https://github.com/adobe/da-nx/compare/v1.72.0...v1.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **media-library:** correct references, preview access, and source names ([#1104](https://github.com/adobe/da-nx/issues/1104)) ([d586a6c](https://github.com/adobe/da-nx/commit/d586a6ce78981f8f32005d9349a1d56cabc2e4b2))
+
+# [1.72.0](https://github.com/adobe/da-nx/compare/v1.71.0...v1.72.0) (2026-12-08)
+
+
+### Features
+
+* support per-pill content slots ([#1090](https://github.com/adobe/da-nx/issues/1090)) ([ecacce2](https://github.com/adobe/da-nx/commit/ecacce26a6cf4bf54d5fd9e51d627d99a4c66711))
+
+# [1.71.0](https://github.com/adobe/da-nx/compare/v1.70.0...v1.71.0) (2026-12-08)
+
+
+### Features
+
+* **marketplace:** show github readme on extension details page ([#1086](https://github.com/adobe/da-nx/issues/1086)) ([f162a28](https://github.com/adobe/da-nx/commit/f162a288d1ad7520ab1cc14c4b9829526f38a513))
+
+# [1.70.0](https://github.com/adobe/da-nx/compare/v1.69.1...v1.70.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dialog:** keep focus rings visible inside the dialog body ([de7e6e7](https://github.com/adobe/da-nx/commit/de7e6e76ff1b81b97cb421785f772867003f3bc1)), closes [adobe/da-live#1779](https://github.com/adobe/da-live/issues/1779)
+* **dialog:** limit body gutter to the panel padding ([a79c5eb](https://github.com/adobe/da-nx/commit/a79c5ebc1914f4064622998d9a6a2e8b4f49f884))
+
+
+### Features
+
+* **utils:** add a shared editor.path matcher ([#1099](https://github.com/adobe/da-nx/issues/1099)) ([fa41548](https://github.com/adobe/da-nx/commit/fa41548de11883b3fb674ad1df3bbb03c3190434))
+
+## [1.69.1](https://github.com/adobe/da-nx/compare/v1.69.0...v1.69.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump @adobe/da-sc-sdk to 0.8.0 ([#1094](https://github.com/adobe/da-nx/issues/1094)) ([1764c91](https://github.com/adobe/da-nx/commit/1764c91982e5771675c803095ad4b81c802f56b7))
+
+# [1.69.0](https://github.com/adobe/da-nx/compare/v1.68.16...v1.69.0) (2026-12-02)
+
+
+### Features
+
+* **loc:** add Translated connector ([#877](https://github.com/adobe/da-nx/issues/877)) ([8b1807f](https://github.com/adobe/da-nx/commit/8b1807fddbaaa10e5ab9e998ef87df444a92ee64))
+
+## [1.68.16](https://github.com/adobe/da-nx/compare/v1.68.15...v1.68.16) (2026-12-02)
+
+
+### Bug Fixes
+
+* **quick-edit:** read compat functions from daQuickEditCompat instead of reloading ([2518262](https://github.com/adobe/da-nx/commit/251826231efa58d179ed052ce4572c0794813eab))
+* **quick-edit:** request compat snippet for sites without exported decorators ([daa1e66](https://github.com/adobe/da-nx/commit/daa1e66eeb27bc713909977c634d9ad79407ab71))
+
+## [1.68.15](https://github.com/adobe/da-nx/compare/v1.68.14...v1.68.15) (2026-12-01)
+
+
+### Bug Fixes
+
+* use access check for coworker ([#1064](https://github.com/adobe/da-nx/issues/1064)) ([aca5601](https://github.com/adobe/da-nx/commit/aca56013b0bf11e59aa0ee01b400f46321d2b021))
+
+## [1.68.14](https://github.com/adobe/da-nx/compare/v1.68.13...v1.68.14) (2026-11-30)
+
+
+### Bug Fixes
+
+* **config:** load DA org config for hlx6 sites ([#1065](https://github.com/adobe/da-nx/issues/1065)) ([e576ec9](https://github.com/adobe/da-nx/commit/e576ec96c75053344f1338eef85ff06c53007d85))
+
+## [1.68.13](https://github.com/adobe/da-nx/compare/v1.68.12...v1.68.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* responsive card container ([#1081](https://github.com/adobe/da-nx/issues/1081)) ([2764467](https://github.com/adobe/da-nx/commit/27644670bf5c26bd10738ad9f360d1173c7e8f02))
+
+## [1.68.12](https://github.com/adobe/da-nx/compare/v1.68.11...v1.68.12) (2026-11-30)
+
+
+### Bug Fixes
+
+* name the evaluated page in preflight suggestion prompts ([#1040](https://github.com/adobe/da-nx/issues/1040)) ([d4e4c8f](https://github.com/adobe/da-nx/commit/d4e4c8fe371d2a2ef9f1b5b406f5b83ad949d98b))
+
+## [1.68.11](https://github.com/adobe/da-nx/compare/v1.68.10...v1.68.11) (2026-11-30)
+
+
+### Bug Fixes
+
+* **quick-edit:** support lib-franklin.js projects ([fd913ef](https://github.com/adobe/da-nx/commit/fd913efd9ef2858c65e7f211fb60c7b5d738b7c9))
+
+## [1.68.10](https://github.com/adobe/da-nx/compare/v1.68.9...v1.68.10) (2026-11-27)
+
+
+### Bug Fixes
+
+* extend cards block ([#1066](https://github.com/adobe/da-nx/issues/1066)) ([35f3495](https://github.com/adobe/da-nx/commit/35f349532fa57cca63e2692d7161801d9ebe8a42))
+
+## [1.68.9](https://github.com/adobe/da-nx/compare/v1.68.8...v1.68.9) (2026-11-27)
+
+
+### Bug Fixes
+
+* **quick-edit:** import the page's own scripts.js and aem.js ([1945edf](https://github.com/adobe/da-nx/commit/1945edf54a339c41fd2447b7019bc75de4e612a2))
+
+## [1.68.8](https://github.com/adobe/da-nx/compare/v1.68.7...v1.68.8) (2026-11-27)
+
+
+### Bug Fixes
+
+* **ew-actions:** refresh publish status after unpublish ([d3458ef](https://github.com/adobe/da-nx/commit/d3458ef8610da2b04caaed1bc21f76e8815a2032))
+
+## [1.68.7](https://github.com/adobe/da-nx/compare/v1.68.6...v1.68.7) (2026-11-27)
+
+
+### Bug Fixes
+
+* **chat:** align approval disclosure icon and tighten spacing ([5bc9652](https://github.com/adobe/da-nx/commit/5bc9652ec414b5aa6566771b761b083f81f10ba2))
+* **chat:** collapse approval arguments behind details ([0869134](https://github.com/adobe/da-nx/commit/0869134676d63fe890a59077b6eaab7d5dec517f))
+* **chat:** correct approval chevron direction ([655ab9d](https://github.com/adobe/da-nx/commit/655ab9d32066e544109a9c5e27250d9394701b55))
+* **chat:** preserve already formatted approval tool names ([db615cc](https://github.com/adobe/da-nx/commit/db615cc229e3dcf5d1dabbba0d29600cbc6eecff))
+* **chat:** remove excess approval details whitespace ([69e7586](https://github.com/adobe/da-nx/commit/69e758687b0b248b6d5c8ca58f7b9103d4fdc2fa))
+* **chat:** render tool approvals inline with structured details ([7b5c7cc](https://github.com/adobe/da-nx/commit/7b5c7cca0704b2d471caab80b7830bba8b8ec2d5))
+* **chat:** show human-readable tool approval names ([a6c3d1a](https://github.com/adobe/da-nx/commit/a6c3d1ad62c2264ec6d8a188d0de6a5a7eb58944))
+
+## [1.68.6](https://github.com/adobe/da-nx/compare/v1.68.5...v1.68.6) (2026-11-27)
+
+
+### Bug Fixes
+
+* **copy:** replace remaining user-facing DA references with EW ([26fd9fb](https://github.com/adobe/da-nx/commit/26fd9fbf446dacf2b6939fbb9078cbe723631c2d))
+* **copy:** spell out Experience Workspace instead of EW ([6e4e2b6](https://github.com/adobe/da-nx/commit/6e4e2b644b91ee1de3ecd54049e6eede6052177a))
+* **copy:** use EW in importer error and translation provider descriptions ([cb2f5f8](https://github.com/adobe/da-nx/commit/cb2f5f8df8e9849725c3d7db3ea0a5f521552c5f))
+* **titles:** preserve content-authored page titles ([31c4a3e](https://github.com/adobe/da-nx/commit/31c4a3e47451e38f2ea405db568039022e257eda))
+* **ui:** unify document titles as '<page> | Experience Workspace' ([0adf670](https://github.com/adobe/da-nx/commit/0adf67074a8fb2d4bfd3e15311806cd53b267475))
+
+## [1.68.5](https://github.com/adobe/da-nx/compare/v1.68.4...v1.68.5) (2026-11-26)
+
+
+### Bug Fixes
+
+* **chat-ao:** don't mark empty page evaluation sections as expandable ([#1061](https://github.com/adobe/da-nx/issues/1061)) ([aaeaac0](https://github.com/adobe/da-nx/commit/aaeaac06b050057f05bda21db05792d623a1da4d))
+
+## [1.68.4](https://github.com/adobe/da-nx/compare/v1.68.3...v1.68.4) (2026-11-26)
+
+
+### Bug Fixes
+
+* support separate logo and title in nav ([#1057](https://github.com/adobe/da-nx/issues/1057)) ([82168c3](https://github.com/adobe/da-nx/commit/82168c32e7e3f5de750fe25bf67b8fd1b6362487))
+
+## [1.68.3](https://github.com/adobe/da-nx/compare/v1.68.2...v1.68.3) (2026-11-26)
+
+
+### Bug Fixes
+
+* **deps:** bump @adobe/da-sc-sdk to 0.6.1 ([#1060](https://github.com/adobe/da-nx/issues/1060)) ([fcc9fe2](https://github.com/adobe/da-nx/commit/fcc9fe223a1a6260cec3c357817147f4fe514131))
+
+## [1.68.2](https://github.com/adobe/da-nx/compare/v1.68.1...v1.68.2) (2026-11-26)
+
+
+### Bug Fixes
+
+* **bulk:** route helix 6 preview and publish requests ([#1059](https://github.com/adobe/da-nx/issues/1059)) ([5477d85](https://github.com/adobe/da-nx/commit/5477d8544e04e96f2da321b35e8a44f81199ed8d))
+
+## [1.68.1](https://github.com/adobe/da-nx/compare/v1.68.0...v1.68.1) (2026-11-25)
+
+
+### Bug Fixes
+
+* rollback access check for co ([#1058](https://github.com/adobe/da-nx/issues/1058)) ([045311e](https://github.com/adobe/da-nx/commit/045311ef6aea9580be5d734f67175eee2f19d73b))
+
+# [1.68.0](https://github.com/adobe/da-nx/compare/v1.67.0...v1.68.0) (2026-11-25)
+
+
+### Features
+
+* **pills:** let hosts change the pill width cap via --nx-pill-max-width ([#1053](https://github.com/adobe/da-nx/issues/1053)) ([2ba66c8](https://github.com/adobe/da-nx/commit/2ba66c8b92b9539c11ec47e7819af8921999e77f))
+
+# [1.67.0](https://github.com/adobe/da-nx/compare/v1.66.2...v1.67.0) (2026-11-25)
+
+
+### Features
+
+* introduce tooltips for sidenav items ([#1048](https://github.com/adobe/da-nx/issues/1048)) ([bfd76d7](https://github.com/adobe/da-nx/commit/bfd76d76d08734e01f4adfb690b7e17e7a6ee9b2))
+
+## [1.66.2](https://github.com/adobe/da-nx/compare/v1.66.1...v1.66.2) (2026-11-25)
+
+
+### Bug Fixes
+
+* expose copy for complete assistant response ([#1051](https://github.com/adobe/da-nx/issues/1051)) ([e1a6a3b](https://github.com/adobe/da-nx/commit/e1a6a3b54ae64203293c0d7fc97f637b52ff44fb))
+
+## [1.66.1](https://github.com/adobe/da-nx/compare/v1.66.0...v1.66.1) (2026-11-25)
+
+
+### Bug Fixes
+
+* **schema-editor:** hlx6 - list, save and delete schemas ([#936](https://github.com/adobe/da-nx/issues/936)) ([ec27644](https://github.com/adobe/da-nx/commit/ec2764498b6c16d5becc315bfd3927726b72ac82))
+
+# [1.66.0](https://github.com/adobe/da-nx/compare/v1.65.0...v1.66.0) (2026-11-25)
+
+
+### Features
+
+* **marketplace:** new marketplace design and featured teaser block ([#953](https://github.com/adobe/da-nx/issues/953)) ([2515769](https://github.com/adobe/da-nx/commit/2515769db1dfda56f4300c84e393c3e67f12f59a))
+
+# [1.65.0](https://github.com/adobe/da-nx/compare/v1.64.0...v1.65.0) (2026-11-24)
+
+
+### Features
+
+* introduce coworker access check ([#1038](https://github.com/adobe/da-nx/issues/1038)) ([bb8e8f4](https://github.com/adobe/da-nx/commit/bb8e8f4c1ae1cba30a184b73e9df31b2b9cf61f7))
+
+# [1.64.0](https://github.com/adobe/da-nx/compare/v1.63.0...v1.64.0) (2026-11-24)
+
+
+### Features
+
+* introduce trailing item support for menu ([#1045](https://github.com/adobe/da-nx/issues/1045)) ([58a83f3](https://github.com/adobe/da-nx/commit/58a83f30914e97d05706d5a0a09918339cf39a9e))
+
+# [1.63.0](https://github.com/adobe/da-nx/compare/v1.62.1...v1.63.0) (2026-11-24)
+
+
+### Features
+
+* introduce shared tooltip ([#1034](https://github.com/adobe/da-nx/issues/1034)) ([80a135c](https://github.com/adobe/da-nx/commit/80a135c340923f080214e08304df6adcf7c44309))
+
+## [1.62.1](https://github.com/adobe/da-nx/compare/v1.62.0...v1.62.1) (2026-11-23)
+
+
+### Bug Fixes
+
+* **quick-edit:** scope comment marker styles so site button css cannot override them ([9f14741](https://github.com/adobe/da-nx/commit/9f147414b752ca84654e49631c21ba8fea6191d7))
+
+# [1.62.0](https://github.com/adobe/da-nx/compare/v1.61.1...v1.62.0) (2026-11-20)
+
+
+### Bug Fixes
+
+* **snapshot:** allow clearing every url in a snapshot ([66bc37b](https://github.com/adobe/da-nx/commit/66bc37be3a3a4450f3f296765d5932c4c7f80edd))
+* **snapshot:** keep page row sync and promote tooltips visible ([6b027c1](https://github.com/adobe/da-nx/commit/6b027c1f28ffdc182766580004a86ba5e5745517))
+* **snapshot:** treat failed source checks as unknown and report job failures ([3c03208](https://github.com/adobe/da-nx/commit/3c03208278e68e17ee469f65e01fb3a91dc7696c))
+* **snapshot:** use s2 arrow icons and handle copy and sdk errors ([cb762a3](https://github.com/adobe/da-nx/commit/cb762a3bdcef592e893a1d64dbd7d44df999cd98))
+
+
+### Features
+
+* **snapshot:** restyle admin to spectrum 2 and add public snapshot api ([12c70b5](https://github.com/adobe/da-nx/commit/12c70b57db6fb51477573f975f7b2e67da5f3835))
+
+## [1.61.1](https://github.com/adobe/da-nx/compare/v1.61.0...v1.61.1) (2026-11-20)
+
+
+### Bug Fixes
+
+* preserve newlines in coworker user messages ([#1041](https://github.com/adobe/da-nx/issues/1041)) ([f6a7316](https://github.com/adobe/da-nx/commit/f6a731666dea831704ba8df6aae36a2e3f385927))
+
+# [1.61.0](https://github.com/adobe/da-nx/compare/v1.60.0...v1.61.0) (2026-11-20)
+
+
+### Features
+
+* add deepL connector ([#746](https://github.com/adobe/da-nx/issues/746)) ([7181809](https://github.com/adobe/da-nx/commit/7181809a3abccdcb0463d6ccd398ca2ca80e6f7d))
+
+# [1.60.0](https://github.com/adobe/da-nx/compare/v1.59.0...v1.60.0) (2026-11-20)
+
+
+### Features
+
+* move chat question card inline ([#1033](https://github.com/adobe/da-nx/issues/1033)) ([27108ee](https://github.com/adobe/da-nx/commit/27108ee2f84b3e90e50e6ce57e1d85b1e70cbb3f))
+
+# [1.59.0](https://github.com/adobe/da-nx/compare/v1.58.1...v1.59.0) (2026-11-20)
+
+
+### Features
+
+* **siteselector:** expose selected site getter ([#1027](https://github.com/adobe/da-nx/issues/1027)) ([8d018f4](https://github.com/adobe/da-nx/commit/8d018f46f2d8ec639ad696e457ebcce6dd42a607))
+
+## [1.58.1](https://github.com/adobe/da-nx/compare/v1.58.0...v1.58.1) (2026-11-19)
+
+
+### Bug Fixes
+
+* **loc:** correctly apply DNT content rules ([#733](https://github.com/adobe/da-nx/issues/733)) ([d962deb](https://github.com/adobe/da-nx/commit/d962deb81fcdc1f14f43101575408a97c3b0aca3))
+* **loc:** show GlobalLink error details and record failed submissions ([#824](https://github.com/adobe/da-nx/issues/824)) ([eae84a0](https://github.com/adobe/da-nx/commit/eae84a0e913265451f37d0ed653cb4871d37af8d))
+
+# [1.58.0](https://github.com/adobe/da-nx/compare/v1.57.2...v1.58.0) (2026-11-19)
+
+
+### Features
+
+* **cards:** rework of /app to the new "tools" ([#978](https://github.com/adobe/da-nx/issues/978)) ([dd67797](https://github.com/adobe/da-nx/commit/dd6779732cf84523b0b90c1ae2ca11ca16cfccb5)), closes [#E5F0FE](https://github.com/adobe/da-nx/issues/E5F0FE)
+
+## [1.57.2](https://github.com/adobe/da-nx/compare/v1.57.1...v1.57.2) (2026-11-19)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** keep panel busy through scheduling and rollback ([f4f9bed](https://github.com/adobe/da-nx/commit/f4f9bed956b9c6c07c931e8f7b19dafc494ae6c5))
+* **snapshot-admin:** remove schedule on delete and surface scheduling errors ([83ed01d](https://github.com/adobe/da-nx/commit/83ed01d3fc2f8275a4ef447c3f730a6067bcc0d8))
+* **snapshot-admin:** reset scheduler input and simplify delete message ([3928f47](https://github.com/adobe/da-nx/commit/3928f47f9aae3ea3bafaa606a8be0c954035295a))
+* **versions:** include hlx6 audit history ([#1014](https://github.com/adobe/da-nx/issues/1014)) ([87d4b30](https://github.com/adobe/da-nx/commit/87d4b303d72b0069bcf41bb5c65ab4b447821f33)), closes [adobe/helix-api-service#550](https://github.com/adobe/helix-api-service/issues/550) [adobe/helix-api-service#556](https://github.com/adobe/helix-api-service/issues/556) [adobe/da-live#1450](https://github.com/adobe/da-live/issues/1450)
+
+## [1.57.1](https://github.com/adobe/da-nx/compare/v1.57.0...v1.57.1) (2026-11-18)
+
+
+### Bug Fixes
+
+* **loc:** keep smart overwrite moves out of page-only content ([938ba40](https://github.com/adobe/da-nx/commit/938ba405a26725c3f8202d0e43f2844a7affdc1f))
+
+# [1.57.0](https://github.com/adobe/da-nx/compare/v1.56.0...v1.57.0) (2026-11-18)
+
+
+### Features
+
+* **loc:** scope sheet translation exclusions by document path ([#987](https://github.com/adobe/da-nx/issues/987)) ([9b5be1d](https://github.com/adobe/da-nx/commit/9b5be1d2bc6cb5d8428178e2dedf087c8be3b890))
+
+# [1.56.0](https://github.com/adobe/da-nx/compare/v1.55.0...v1.56.0) (2026-11-18)
+
+
+### Bug Fixes
+
+* **loc:** ignore recovered Trados task failures in status checks ([#1002](https://github.com/adobe/da-nx/issues/1002)) ([eae249e](https://github.com/adobe/da-nx/commit/eae249ec146a0833adfcde5c2e512b943cc05eba))
+
+
+### Features
+
+* **loc:** validate translate config at project start ([#955](https://github.com/adobe/da-nx/issues/955)) ([b46e3b3](https://github.com/adobe/da-nx/commit/b46e3b3472e1a76c2bd7470912f83f75c3f9e9aa))
+
+# [1.55.0](https://github.com/adobe/da-nx/compare/v1.54.3...v1.55.0) (2026-11-18)
+
+
+### Features
+
+* **glaas:** integrate video caption localization and delivery tracking ([#1020](https://github.com/adobe/da-nx/issues/1020)) ([1bbe94c](https://github.com/adobe/da-nx/commit/1bbe94cf1989e9691bfa41fa0cd45213d5867a8a))
+
+## [1.54.3](https://github.com/adobe/da-nx/compare/v1.54.2...v1.54.3) (2026-11-18)
+
+
+### Bug Fixes
+
+* **shell:** await target chat readiness before SDK init ([#977](https://github.com/adobe/da-nx/issues/977)) ([f709d11](https://github.com/adobe/da-nx/commit/f709d110a4670083427d6d1e131ecaed484dca78))
+
+## [1.54.2](https://github.com/adobe/da-nx/compare/v1.54.1...v1.54.2) (2026-11-18)
+
+
+### Bug Fixes
+
+* **sdk:** retain pointer capture during extension drags ([e5489ca](https://github.com/adobe/da-nx/commit/e5489cac292ad210acbb50eaa2415716c0e51bf0))
+
+## [1.54.1](https://github.com/adobe/da-nx/compare/v1.54.0...v1.54.1) (2026-11-18)
+
+
+### Bug Fixes
+
+* **toast:** display notifications above toolbar popovers ([4196d78](https://github.com/adobe/da-nx/commit/4196d78af06a538251200886252dbd246c5c9e94))
+* **toast:** guard popover promotion in a helper ([032137a](https://github.com/adobe/da-nx/commit/032137a436b3b9f651ff484d3ac68bd33609f30d))
+
+# [1.54.0](https://github.com/adobe/da-nx/compare/v1.53.1...v1.54.0) (2026-11-18)
+
+
+### Features
+
+* **loc:** flag uncertain smart overwrite merges for review ([f753335](https://github.com/adobe/da-nx/commit/f753335721ef7ddd105d3ab8b75a5a6b9bda2588))
+
+## [1.53.1](https://github.com/adobe/da-nx/compare/v1.53.0...v1.53.1) (2026-11-17)
+
+
+### Bug Fixes
+
+* use theme-aware colors for send menu selection ([#986](https://github.com/adobe/da-nx/issues/986)) ([ed99f92](https://github.com/adobe/da-nx/commit/ed99f9243e8915198e86a1ed6e398d614295f13f))
+
+# [1.53.0](https://github.com/adobe/da-nx/compare/v1.52.10...v1.53.0) (2026-11-16)
+
+
+### Features
+
+* **glaas:** add campaign brief metadata hand-off ([#1017](https://github.com/adobe/da-nx/issues/1017)) ([1876044](https://github.com/adobe/da-nx/commit/187604494945b99d37334bca254e8955d9c70867))
+
+## [1.52.10](https://github.com/adobe/da-nx/compare/v1.52.9...v1.52.10) (2026-11-16)
+
+
+### Bug Fixes
+
+* **whatsnew:** add release notes link to dialog ([#1009](https://github.com/adobe/da-nx/issues/1009)) ([ce99f0c](https://github.com/adobe/da-nx/commit/ce99f0c74eb3a8cca6f4b951b14348d161b69718))
+
+## [1.52.9](https://github.com/adobe/da-nx/compare/v1.52.8...v1.52.9) (2026-11-16)
+
+
+### Bug Fixes
+
+* skip legacy org config for hlx6 sites ([#990](https://github.com/adobe/da-nx/issues/990)) ([f791116](https://github.com/adobe/da-nx/commit/f791116aae545d12578679f351e5cd7e9dadedd8)), closes [adobe/da-live#1446](https://github.com/adobe/da-live/issues/1446)
+
+## [1.52.8](https://github.com/adobe/da-nx/compare/v1.52.7...v1.52.8) (2026-11-16)
+
+
+### Bug Fixes
+
+* **shell:** render untrusted app details as text ([e69b9a4](https://github.com/adobe/da-nx/commit/e69b9a465ed03182996deec938182c9aaa017d89))
+
+## [1.52.7](https://github.com/adobe/da-nx/compare/v1.52.6...v1.52.7) (2026-11-16)
+
+
+### Bug Fixes
+
+* siteselector add redicts to start directly ([#982](https://github.com/adobe/da-nx/issues/982)) ([f5cce16](https://github.com/adobe/da-nx/commit/f5cce169b3bc97be961628918ed93e19fe2ff1cf))
+
+## [1.52.6](https://github.com/adobe/da-nx/compare/v1.52.5...v1.52.6) (2026-11-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** keep a toolbar-queued mark when focus returns to the editor ([eabb189](https://github.com/adobe/da-nx/commit/eabb189ab8c9583375ca04f9d02b08f652a0f30d))
+* **quick-edit:** relay the toolbar shortcut and restore editor focus ([02cbeca](https://github.com/adobe/da-nx/commit/02cbecac644b23b10db183242d670446897ca618))
+
+## [1.52.5](https://github.com/adobe/da-nx/compare/v1.52.4...v1.52.5) (2026-11-13)
+
+
+### Bug Fixes
+
+* **segmented-btn:** keep focus outline above neighbouring segments ([271ff37](https://github.com/adobe/da-nx/commit/271ff37882c92bb478051e9cc909d2f897a9396f))
+* **segmented-btn:** show visible keyboard focus ([d11e7e4](https://github.com/adobe/da-nx/commit/d11e7e4ff77bd25ac8e52dad073a4c6099002dd4))
+
+## [1.52.4](https://github.com/adobe/da-nx/compare/v1.52.3...v1.52.4) (2026-11-13)
+
+
+### Bug Fixes
+
+* **deps:** update adobe fixes ([#999](https://github.com/adobe/da-nx/issues/999)) ([7209414](https://github.com/adobe/da-nx/commit/72094144c7353a396fcb8e29a3c7a1b70f7c95ce))
+
+## [1.52.3](https://github.com/adobe/da-nx/compare/v1.52.2...v1.52.3) (2026-11-13)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** make launch section and actions keyboard accessible ([7abed52](https://github.com/adobe/da-nx/commit/7abed523a0843c6cb287cb8a1e13da1b5f1d1b0d)), closes [adobe/da-live#1539](https://github.com/adobe/da-live/issues/1539)
+
 ## [1.52.2](https://github.com/adobe/da-nx/compare/v1.52.1...v1.52.2) (2026-11-12)
 
 

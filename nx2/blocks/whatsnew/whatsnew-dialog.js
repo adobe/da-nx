@@ -1,15 +1,16 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../utils/utils.js';
-import { loadHrefSvg } from '../../utils/svg.js';
+import { getConfig } from '../../scripts/nx.js';
 import { loadEntries } from './whatsnew-parser.js';
 import { setLastSeen } from './whatsnew-storage.js';
 import '../shared/dialog/dialog.js';
 
 const style = await loadStyle(import.meta.url);
 const buttonStyle = await loadStyle(new URL('../../styles/buttons.css', import.meta.url).href);
-const closeIcon = await loadHrefSvg('/img/icons/s2-icon-close-20-n.svg');
+const { codeBase } = getConfig();
 
 const WHATSNEW_PATH = '/fragments/guides/whats-new';
+const RELEASE_NOTES_HREF = 'https://www.aem.live/docs/ew/release-notes';
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -139,11 +140,8 @@ class NxWhatsNewDialog extends LitElement {
   render() {
     if (!this._entries) return nothing;
     return html`
-      <nx-dialog class="wn-dialog" @close=${this._onClose}>
+      <nx-dialog class="wn-dialog" closable @close=${this._onClose}>
         <div class="wn-body">
-          <button type="button" class="wn-close nx-action-btn-icon" aria-label="Close" @click=${this.close}>
-            ${closeIcon}
-          </button>
           <nav class="wn-toc" aria-label="What's new sections">
             <div class="wn-toc-scroll">
               <h2 class="wn-toc-title" tabindex="-1" autofocus>What's new</h2>
@@ -162,6 +160,12 @@ class NxWhatsNewDialog extends LitElement {
                   </li>
                 `)}
               </ul>
+            </div>
+            <div class="wn-toc-footer">
+              <a class="wn-toc-link" href=${RELEASE_NOTES_HREF} target="_blank" rel="noopener">
+                Release Notes
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><use href="${codeBase}/img/icons/s2-icon-openin-20-n.svg#icon"></use></svg>
+              </a>
             </div>
           </nav>
           <div class="wn-cards-panel">

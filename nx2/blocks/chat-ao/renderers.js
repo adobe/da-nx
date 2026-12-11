@@ -13,7 +13,76 @@
 import { html, nothing } from 'da-lit';
 import { renderMarkdown } from './utils/markdown.js';
 import { renderUiArtifact } from './artifacts/index.js';
-import { renderCopyButton } from '../shared/chat/copy-button.js';
+import { getResponseCopies, renderCopyButton } from '../shared/chat/copy-button.js';
+import { renderSelectionPills } from '../shared/chat/selection-pills.js';
+import { getConfig } from '../../scripts/nx.js';
+
+const { codeBase } = getConfig();
+const CHEVRON_HREF = `${codeBase}/img/icons/s2-icon-chevronleft-10-n.svg#icon`;
+const PERMISSION_TOOL_LABELS = {
+  api_request: 'Calling API',
+  read_file: 'Reading file',
+  write_file: 'Writing file',
+  edit_file: 'Editing file',
+  delete_file: 'Deleting file',
+  bash: 'Running command',
+  web_search: 'Searching the web',
+  web_fetch: 'Fetching URL',
+};
+
+export function renderTaskList(tasks, {
+  onDismiss, expanded = true, onToggle,
+} = {}) {
+  if (!tasks?.length) return nothing;
+  const completed = tasks.filter((task) => task.status === 'completed').length;
+  return html`
+    <div class="task-list-wrap">
+      <details class="task-list" ?open=${expanded} @toggle=${(event) => onToggle?.(event.currentTarget.open)}>
+        <summary class="task-list-header" @click=${onToggle ? (event) => {
+    event.preventDefault();
+    onToggle(!expanded);
+  } : nothing}>
+          <svg class="task-list-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>
+          <span>Tasks</span>
+          <span class="task-list-count" role="status">${completed}/${tasks.length} completed</span>
+        </summary>
+        <ol>
+          ${tasks.map((task, index) => {
+    const done = task.status === 'completed';
+    const active = task.status === 'in_progress';
+    const subject = active && task.active_form ? task.active_form : task.subject;
+    const description = task.result || task.description;
+    const statusLabel = {
+      pending: 'Pending', in_progress: 'In progress', completed: 'Completed',
+    }[task.status];
+    return html`
+            <li class="task-item task-${task.status.replaceAll('_', '-')}">
+              <span class="task-status" role="img" aria-label=${statusLabel}>
+                ${active ? html`<span class="nx-loading-spinner"></span>` : nothing}
+                ${done ? html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8 3 3 5-6"></path></svg>` : nothing}
+              </span>
+              <span class="task-number">${index + 1}</span>
+              <div class="task-detail">
+                <span class="task-subject" title=${subject}>${subject}</span>
+                ${description ? html`<div class="task-result" title=${description}>${description}</div>` : nothing}
+              </div>
+            </li>
+          `;
+  })}
+        </ol>
+      </details>
+      <button
+        type="button"
+        class="task-list-close"
+        aria-label="Dismiss tasks"
+        title="Dismiss tasks"
+        @click=${onDismiss}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"></path></svg>
+      </button>
+    </div>
+  `;
+}
 
 // See docs/chat-ao-component.md#tool-call-activity for why this isn't truncated.
 function formatToolCallDetail(value) {
@@ -87,24 +156,90 @@ export function renderQuestionResponseCard({
   `;
 }
 
-export function renderAssistantMessageBody(msg, { onExpandToolCall } = {}) {
-  if (msg.toolCall) return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
+function isRoutineTaskCall(toolCall) {
+  return ['task_create', 'task_update'].includes(toolCall?.toolName)
+    && toolCall.status !== 'error';
+}
+
+export function renderAssistantMessageBody(msg, {
+  onExpandToolCall,
+} = {}) {
+  if (msg.toolCall) {
+    if (isRoutineTaskCall(msg.toolCall)) return nothing;
+    return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
+  }
   if (msg.uiArtifact) return renderUiArtifact(msg.uiArtifact);
   if (msg.questionResponse) return renderQuestionResponseCard(msg.questionResponse);
   return html`
     <div class="message-content">${renderMarkdown(msg.content)}</div>
-    ${renderCopyButton(msg.content, { streaming: msg.streaming })}
   `;
+}
+
+function renderPermissionArguments(value) {
+  let args = value;
+  if (typeof args === 'string') {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      return formatToolCallDetail(value);
+    }
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return formatToolCallDetail(value);
+  }
+  return html`
+    <dl class="permission-arguments">
+      ${Object.entries(args).map(([key, val]) => html`
+        <div class="permission-argument">
+          <dt>${key}</dt>
+          <dd>${typeof val === 'string' ? val : JSON.stringify(val, null, 2)}</dd>
+        </div>
+      `)}
+    </dl>
+  `;
+}
+
+export function renderMessages({
+  messages = [], thinking, onExpandToolCall,
+} = {}) {
+  const visibleMessages = messages.filter((msg) => (
+    msg.role !== 'assistant' || !isRoutineTaskCall(msg.toolCall)
+  ));
+  const copies = getResponseCopies({ messages: visibleMessages, thinking });
+  return visibleMessages.map((msg, index) => (msg.role === 'assistant' ? html`
+    <div class="message message-assistant">
+      ${renderAssistantMessageBody(msg, {
+    onExpandToolCall,
+  })}
+      ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
+    </div>
+  ` : html`
+    <div class="message message-user">
+      ${renderSelectionPills(msg)}
+      <div class="message-content">${msg.content}</div>
+    </div>
+  `));
 }
 
 // See docs/chat-ao-component.md#permission-requests for the nx-chat visual-parity rationale.
 function renderPermissionRow(call, decisions, onDecide) {
-  const detail = formatToolCallDetail(call.arguments);
+  const detail = renderPermissionArguments(call.arguments);
   const decided = call.toolCallId in decisions;
+  const toolName = /^[^\s]*_[^\s]*$/.test(call.toolName)
+    ? call.toolName.replace(/_+/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase())
+    : call.toolName;
+  const label = Object.hasOwn(PERMISSION_TOOL_LABELS, call.toolName)
+    ? PERMISSION_TOOL_LABELS[call.toolName]
+    : toolName;
   return html`
     <div class="permission-row">
-      <span class="permission-row-tool" title=${call.toolName}>${call.toolName}</span>
-      ${detail ? html`<span class="permission-row-detail">${detail}</span>` : nothing}
+      <span class="permission-row-tool" title=${call.toolName}>${label}</span>
+      ${detail ? html`
+        <details class="permission-row-details">
+          <summary><svg class="permission-details-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>Details</summary>
+          <div class="permission-row-detail">${detail}</div>
+        </details>
+      ` : nothing}
       ${decided ? html`
         <span class="permission-row-status permission-row-${decisions[call.toolCallId] ? 'approved' : 'rejected'}">
           ${decisions[call.toolCallId] ? 'approved' : 'rejected'}
