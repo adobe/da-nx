@@ -126,6 +126,36 @@ describe('episodes.js', () => {
       ]);
     });
 
+    it('appends each turn\'s page changes after its response, carrying page state across turns', async () => {
+      const update = (id, content) => [
+        { type: 'assistant_message', tool_calls: [{ id, name: 'da__da_update_source', arguments: JSON.stringify({ org: 'o', repo: 's', path: '/a', content }) }] },
+        { type: 'tool_result', tool_call_id: id, status: 'success', result: 'ok' },
+        { type: 'assistant_message', content: 'Updated.' },
+      ];
+      const eventsByTurn = { t1: update('u1', '<p>one</p>'), t2: update('u2', '<p>two</p>') };
+      restoreFetch();
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        const href = url.toString();
+        if (href.includes('/turns')) {
+          return new Response(JSON.stringify({
+            turns: [{ id: 't1', user_input: 'first' }, { id: 't2', user_input: 'second' }],
+          }), { status: 200 });
+        }
+        const turnId = href.match(/events\/turn\/(\w+)/)?.[1];
+        const events = eventsByTurn[turnId] ?? [];
+        return new Response(JSON.stringify({ events, has_more: false }));
+      };
+
+      const messages = await fetchEpisodeMessages('ep-1');
+
+      expect(messages.map((m) => m.content ?? m.pageChanges.turnId)).to.deep.equal([
+        'first', 'Updated.', 't1', 'second', 'Updated.', 't2',
+      ]);
+      const [, second] = messages.filter((m) => m.pageChanges);
+      expect(second.pageChanges.changes[0].before).to.include({ html: '<p>one</p>', source: 'write' });
+    });
+
     it('interleaves a turn\'s ui artifact before its text response, matching AO\'s tool-call-then-text order', async () => {
       restoreFetch();
       calls = [];
