@@ -7,7 +7,7 @@
 export const MESSAGE_TYPES = Object.freeze({
   // Host <-> iframe: handshake
   // config.disableLocalUpload: refuse native image file drops (AEM Assets only)
-  INIT: 'init', // { config: { mountpoint, canWrite, disableLocalUpload }, location: { pathname } }
+  INIT: 'init', // { config: { mountpoint: DA content or hlx6 source bus url, owner, repo, canWrite, disableLocalUpload }, location: { pathname } }
   READY: 'ready', // no payload
 
   // Host -> iframe
