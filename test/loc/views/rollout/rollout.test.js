@@ -5,15 +5,8 @@ import { setImsDetails } from '../../../../nx/utils/daFetch.js';
 import '../../../../nx/blocks/loc/views/rollout/rollout.js';
 import { getBlockHashes } from '../../../../nx/public/loc/regional-diff.js';
 
-const sheet = (rows) => ({ total: rows.length, offset: 0, limit: rows.length, data: rows });
-const CONFIG = {
-  ':names': ['en-nl', 'en-to'],
-  ':type': 'multi-sheet',
-  'en-nl': sheet([{ key: 'country', value: 'Netherlands' }]),
-  'en-to': sheet([{ key: 'country', value: 'Tonga' }, { key: 'country', value: 'dup' }]),
-};
 const SMART_SITE = { config: { data: [{ key: 'rollout.conflict.behavior', value: 'smart-overwrite' }] } };
-const SOURCE = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div></main><footer></footer></body>';
+const SOURCE = '<body><header></header><main><div><h1>Fedex Netherlands</h1></div></main><footer></footer></body>';
 
 describe('nx-loc-rollout partial rollout', () => {
   let originalFetch;
@@ -23,8 +16,12 @@ describe('nx-loc-rollout partial rollout', () => {
     originalFetch = globalThis.fetch;
     globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
       const headers = new Headers({ 'x-da-actions': 'read=true' });
-      if (opts.method && opts.method !== 'GET') return { ok: true, status: 200, headers, text: async () => '' };
-      if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
+      if (opts.method && opts.method !== 'GET') {
+        const ok = !url.includes('/en-to/');
+        return {
+          ok, status: ok ? 200 : 400, headers, text: async () => '',
+        };
+      }
       if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE };
       return { ok: false, status: 404, headers, text: async () => '' };
     });
@@ -81,7 +78,6 @@ describe('nx-loc-rollout smart overwrite', () => {
     globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
       const headers = new Headers({ 'x-da-actions': 'read=true' });
       if (opts.method && opts.method !== 'GET') return { ok: true, status: 200, headers, json: async () => ({}), text: async () => '' };
-      if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
       if (url.endsWith('/source/org/smart/.da/translate.json')) {
         return { ok: true, status: 200, headers, json: async () => SMART_SITE };
       }
@@ -155,14 +151,15 @@ describe('nx-loc-rollout smart overwrite', () => {
     .filter(({ args }) => args[1]?.method === 'POST' && args[0].includes(path));
   const postedPage = (call) => call.args[1].body.get('data').text();
 
-  it('marks locale pages in sync after a dry run, with placeholders filled for the locale', async () => {
+  it('marks locale pages in sync after a dry run, hashing the raw source', async () => {
     siteConfig = OPTED_IN;
+    sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div></main><footer></footer></body>';
     const lang = newLang();
     const el = newRollout('smart-overwrite', lang);
     expect(el.canMarkInSync).to.be.true;
 
     await el.handleMarkInSync(lang, true);
-    expect(lang.sync).to.include({ status: 'checked', 'to-mark': 1, differences: 1 });
+    expect(lang.sync).to.include({ status: 'checked', 'to-mark': 1, differences: 2 });
     expect(lang.sync.locales['/en-nl']).to.include({ 'to-mark': 1 });
     expect(lang.locales[0]).to.not.have.property('sync');
     expect(posts('/source/org/optin/en-nl/page.html')).to.have.length(0);
@@ -172,7 +169,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const body = await postedPage(posts('/source/org/optin/en-nl/page.html')[0]);
     expect(body).to.include('<h1>Fedex Netherlands</h1><p>Local</p>');
     const filled = document.implementation.createHTMLDocument();
-    filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
+    filled.body.innerHTML = '<main><div><h1>Fedex {{country}}</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
     expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
     const versions = posts('/versionsource/org/optin/en-nl/page.html');
@@ -229,7 +226,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const lang = newLang();
     const el = newRollout('smart-overwrite', lang);
     await el.handleMarkInSync(lang, true);
-    sourcePage = '<body><header></header><main><div><h1>Changed {{country}}</h1></div></main><footer></footer></body>';
+    sourcePage = '<body><header></header><main><div><h1>Changed Netherlands</h1></div></main><footer></footer></body>';
     await el.handleMarkInSync(lang, false);
     const body = await postedPage(posts('/source/org/optin/en-nl/page.html')[0]);
     const checked = document.implementation.createHTMLDocument();
@@ -299,7 +296,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const base = await getBlockHashes({ doc: synced, site: 'site', config: {} });
     const row = `<div class="da-metadata"><div><div>rolloutbase</div><div>/org/optin/en-nl/page.html|${base.join(',')}</div></div></div>`;
     destPages['/en-nl/page.html'] = `<body><header></header><main><div><h1>Fedex Netherlands</h1><p>B local</p><p>C</p></div></main>${row}<footer></footer></body>`;
-    sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1><p>C</p></div></main><footer></footer></body>';
+    sourcePage = '<body><header></header><main><div><h1>Fedex Netherlands</h1><p>C</p></div></main><footer></footer></body>';
     const lang = newLang();
     const el = newRollout('smart-overwrite', lang);
     await el.handleRolloutLang(lang);
@@ -324,7 +321,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const base = await getBlockHashes({ doc: synced, site: 'site', config: {} });
     const row = `<div class="da-metadata"><div><div>rolloutbase</div><div>/org/optin/en-nl/page.html|${base.join(',')}</div></div></div>`;
     destPages['/en-nl/page.html'] = `<body><header></header><main><div><h1>Fedex Netherlands</h1><p>B</p><p>C</p><p>D local</p></div></main>${row}<footer></footer></body>`;
-    sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1><p>D</p><p>B</p><p>C</p></div></main><footer></footer></body>';
+    sourcePage = '<body><header></header><main><div><h1>Fedex Netherlands</h1><p>D</p><p>B</p><p>C</p></div></main><footer></footer></body>';
     const lang = newLang();
     const el = newRollout('smart-overwrite', lang);
     await el.handleRolloutLang(lang);
@@ -333,7 +330,7 @@ describe('nx-loc-rollout smart overwrite', () => {
 
   it('lists source pages that left a locale without a sync point, each linking to the editor', async () => {
     siteConfig = OPTED_IN;
-    sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div>Loose</main><footer></footer></body>';
+    sourcePage = '<body><header></header><main><div><h1>Fedex Netherlands</h1></div>Loose</main><footer></footer></body>';
     const lang = newLang();
     const el = newRollout('merge', lang);
     await el.handleRolloutLang(lang);
@@ -380,6 +377,40 @@ describe('nx-loc-rollout smart overwrite', () => {
     });
   });
 
+  ['merge', 'overwrite'].forEach((behavior) => {
+    it(`copies placeholder tokens unchanged on ${behavior} rollouts`, async () => {
+      siteConfig = OPTED_IN;
+      sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div></main><footer></footer></body>';
+      const fetchStub = globalThis.fetch;
+      const placeholders = {
+        ':names': ['en-nl'],
+        ':type': 'multi-sheet',
+        'en-nl': {
+          total: 1, offset: 0, limit: 1, data: [{ key: 'country', value: 'Netherlands' }],
+        },
+      };
+      const configResponse = {
+        ok: true, status: 200, headers: new Headers(), json: async () => placeholders,
+      };
+      globalThis.fetch = sinon.stub().callsFake((url, opts) => (url.endsWith('/.da/rollout-placeholders.json')
+        ? Promise.resolve(configResponse)
+        : fetchStub(url, opts)));
+      const lang = newLang();
+      await newRollout(behavior, lang).handleRolloutLang(lang);
+      const configReads = globalThis.fetch.getCalls()
+        .filter(({ args }) => args[0].endsWith('/.da/rollout-placeholders.json'));
+      expect(configReads).to.have.length(0);
+      const body = await postedPage(fetchStub.getCalls()
+        .find(({ args }) => args[1]?.method === 'POST' && args[0].includes('/source/org/optin/en-nl/page.html')));
+      expect(body).to.include('Fedex {{country}}</h1>');
+      const raw = document.implementation.createHTMLDocument();
+      raw.body.innerHTML = '<main><div><h1>Fedex {{country}}</h1></div></main>';
+      const hashes = await getBlockHashes({ doc: raw, site: 'site', config: {} });
+      expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
+      if (behavior === 'merge') expect(body).to.include('da-diff');
+    });
+  });
+
   it('records the baseline on a plain merge rollout on an opted-in site', async () => {
     siteConfig = OPTED_IN;
     const lang = newLang();
@@ -418,7 +449,6 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
       if (url.endsWith('/source/org/smart/.da/translate.json')) {
         return { ok: true, status: 200, headers, json: async () => SMART_SITE };
       }
-      if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
       if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE };
       const dest = Object.keys(pages).find((path) => url.endsWith(path));
       if (dest) return { ok: true, status: 200, headers, text: async () => pages[dest] };

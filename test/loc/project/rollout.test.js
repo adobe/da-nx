@@ -3,16 +3,9 @@ import sinon from 'sinon';
 import { setImsDetails } from '../../../nx/utils/daFetch.js';
 import '../../../nx/blocks/loc/project/views/rollout.js';
 
-const sheet = (rows) => ({ total: rows.length, offset: 0, limit: rows.length, data: rows });
-const CONFIG = {
-  ':names': ['en-nl', 'en-to'],
-  ':type': 'multi-sheet',
-  'en-nl': sheet([{ key: 'country', value: 'Netherlands' }]),
-  'en-to': sheet([{ key: 'country', value: 'Tonga' }, { key: 'country', value: 'dup' }]),
-};
-const SOURCE = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div></main><footer></footer></body>';
+const SOURCE = '<body><header></header><main><div><h1>Fedex Netherlands</h1></div></main><footer></footer></body>';
 
-describe('legacy nx-loc-rollout with placeholder errors', () => {
+describe('legacy nx-loc-rollout with copy errors', () => {
   let originalFetch;
   let posts;
 
@@ -24,9 +17,11 @@ describe('legacy nx-loc-rollout with placeholder errors', () => {
       const headers = new Headers({ 'x-da-actions': 'read=true' });
       if (opts.method && opts.method !== 'GET') {
         posts.push(url);
-        return { ok: true, status: 200, headers, text: async () => '' };
+        const ok = !url.includes('/en-to/');
+        return {
+          ok, status: ok ? 200 : 400, headers, text: async () => '',
+        };
       }
-      if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
       if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE };
       return { ok: false, status: 404, headers, text: async () => '' };
     });
@@ -57,9 +52,9 @@ describe('legacy nx-loc-rollout with placeholder errors', () => {
     expect(lang.rolledOut).to.equal(1);
     expect(lang.rollout.status).to.equal('ready');
     expect(lang.errors).to.have.length(1);
-    expect(lang.errors[0].error).to.include('/org/site/en-to/page.html');
-    expect(posts.some((url) => url.endsWith('/source/org/site/en-nl/page.html'))).to.be.true;
-    expect(posts.some((url) => url.endsWith('/source/org/site/en-to/page.html'))).to.be.false;
+    expect(lang.errors[0].destination).to.equal('/org/site/en-to/page.html');
+    expect(lang.errors[0].error).to.equal('/org/site/en-to/page.html: Save failed (400)');
+    expect(posts.some((url) => url.endsWith('/source/org/site/en-to/page.html'))).to.be.true;
     expect(el.canRollout(lang)).to.be.true;
   });
 });
@@ -82,7 +77,6 @@ describe('legacy nx-loc-rollout on a smart-overwrite site', () => {
         const config = { data: [{ key: 'rollout.conflict.behavior', value: 'merge, smart-overwrite' }] };
         return { ok: true, status: 200, headers, json: async () => ({ config }) };
       }
-      if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
       if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE };
       return { ok: false, status: 404, headers, text: async () => '' };
     });
