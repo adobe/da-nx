@@ -42,6 +42,10 @@ describe('GLaaS multimodal save', () => {
     )).to.equal('/media_abc.jpg');
   });
 
+  it('reads the path of a relative media bus ref', () => {
+    expect(siteRelativePathFromImageUrl('./media_abc.png#width=10&height=5')).to.equal('/media_abc.png');
+  });
+
   afterEach(() => {
     sinon.restore();
     resetV2AssetCacheForTests();
@@ -203,6 +207,43 @@ describe('GLaaS multimodal save', () => {
       const result = await preserveTranslatedImagesForOverwrite({ html, destination });
 
       expect(result.text).to.include(translated);
+    });
+
+    it('keeps a preserved translated URL encoded when the destination has a raw space', async () => {
+      const html = `<picture><source srcset="${source}"><img src="${source}"></picture>`;
+      sinon.stub(daSource, 'get').resolves(new Response(
+        '<img src="https://content.da.live/adobecom/da-dc/translated-images/de/shared/hero one.png">',
+      ));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('source').getAttribute('srcset')).to.equal(translated);
+      expect(doc.querySelector('img').getAttribute('src')).to.equal(translated);
+    });
+
+    it('preserves an earlier media bus translation named by its source image', async () => {
+      const mediaTranslation = './media_bbb222.png#width=10&height=5&loc-source=media_aaa111.png';
+      const html = `<main><picture><source srcset="./media_aaa111.png#width=10&height=5">
+        <img src="./media_aaa111.png#width=10&height=5"></picture></main>`;
+      sinon.stub(daSource, 'get').resolves(new Response(`<main><img src="${mediaTranslation}"></main>`));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('img').getAttribute('src')).to.equal(mediaTranslation);
+      expect(doc.querySelector('source').getAttribute('srcset')).to.equal(mediaTranslation);
+    });
+
+    it('keeps a media bus image when the destination only has translations of other images', async () => {
+      const html = '<main><img src="./media_aaa111.png"></main>';
+      sinon.stub(daSource, 'get').resolves(new Response(
+        '<main><img src="./media_bbb222.png#loc-source=media_ccc333.png"><img src="./media_ddd444.png"></main>',
+      ));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+
+      expect(result.text).to.equal(html);
     });
 
     it('preserves translated filenames containing commas without splitting picture srcset', async () => {
@@ -374,6 +415,36 @@ describe('GLaaS multimodal save', () => {
 
       expect(modified.querySelector('img').src).to.equal(translated);
       expect(modified.querySelector('source').getAttribute('srcset')).to.equal(translated);
+    });
+
+    it('adopts the regional media bus translation for an image not translated this round', () => {
+      const translated = './media_bbb222.png#width=10&height=5&loc-source=media_aaa111.png';
+      const original = docWithMain('<img src="./media_aaa111.png#width=10&height=5">');
+      const modified = docWithMain(`<img src="${translated}">`);
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(translated);
+    });
+
+    it('propagates a fresh media bus translation over the regional one', () => {
+      const fresh = './media_ccc333.png#loc-source=media_aaa111.png';
+      const original = docWithMain(`<img src="${fresh}">`);
+      const modified = docWithMain('<img src="./media_bbb222.png#loc-source=media_aaa111.png">');
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(fresh);
+      expect(modified.querySelector('img').getAttribute('src')).to.equal(fresh);
+    });
+
+    it('does not swap unrelated media bus images', () => {
+      const original = docWithMain('<img src="./media_aaa111.png">');
+      const modified = docWithMain('<img src="./media_zzz999.png">');
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal('./media_aaa111.png');
     });
 
     it('mirrors the adopted src onto a picture source[srcset] sibling', () => {
