@@ -16,7 +16,6 @@ import { openProfileMenu } from '../../utils/profile.js';
 import { loadSiteConfig } from '../chat/utils/api.js';
 import { resolveHarness } from '../../utils/ewFlags.js';
 import { getAoSession, getSessionScope, subscribeChatEvents } from './session.js';
-import { fetchResolvedManifestId } from './utils/manifest.js';
 import {
   COWORKER_SKILLS_PATH, ENTERPRISE_CONTEXT_PATH, getCoworkerHref, loadCoworkerNav,
 } from './utils/coworker-nav.js';
@@ -302,7 +301,6 @@ export default class NxChatAo extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    fetchResolvedManifestId();
     this._loadCoworkerNav();
     this.shadowRoot.adoptedStyleSheets = [
       styles, buttonStyle, spinnerStyle, artifactStyle, chatStatusStyle,

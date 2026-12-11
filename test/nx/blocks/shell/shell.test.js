@@ -31,7 +31,7 @@ describe('nx2 fullscreen shell', () => {
 
   before(async () => {
     await setConfig();
-    await import('../../../../nx2/blocks/chat/chat.js');
+    await import('../../../../nx2/blocks/chat-ao/chat-ao.js');
   });
 
   beforeEach(async () => {
@@ -43,9 +43,10 @@ describe('nx2 fullscreen shell', () => {
     history.replaceState(null, '', '/app/adobe/demo/tools/open-chat/open-chat?nxver=2&ref=local');
     log = sinon.spy();
     await setConfig({ log });
-    const Chat = customElements.get('nx-chat');
-    sinon.stub(Chat.prototype, '_ensureController');
+    const Chat = customElements.get('nx-chat-ao');
+    sinon.stub(Chat.prototype, '_initController');
     sinon.stub(Chat.prototype, '_loadConfig');
+    sinon.stub(Chat.prototype, '_loadCoworkerNav');
     prompt = sinon.stub(Chat.prototype, 'setPrompt');
     configs = new Map();
     configs.set('/config/adobe/', {
@@ -227,7 +228,7 @@ describe('nx2 fullscreen shell', () => {
     const aside = document.querySelector('aside.panel[data-section="chat"]');
     expect(aside.hidden).to.equal(false);
     expect(prompt.firstCall.args).to.deep.equal(['Hello', { autoSend: true }]);
-    expect(aside.querySelector('nx-chat')._context).to.deep.equal({
+    expect(aside.querySelector('nx-chat-ao')._context).to.deep.equal({
       org: 'adobe', site: 'demo', path: null, view: 'browse',
     });
     expect(document.body.style.getPropertyValue('--app-frame-columns')).to.contain('400px');
@@ -286,7 +287,7 @@ describe('nx2 fullscreen shell', () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'setPrompt', details: { text: 'Target site' } });
     await waitFor(() => prompt.called);
-    const chat = document.querySelector('aside.panel nx-chat');
+    const chat = document.querySelector('aside.panel nx-chat-ao');
     expect(chat._context).to.include({
       org: 'target-org', site: 'target-site', path: 'page', view: 'browse',
     });
@@ -305,6 +306,29 @@ describe('nx2 fullscreen shell', () => {
     expect(aside.hidden).to.equal(false);
     expect(document.querySelectorAll('aside.panel').length).to.equal(1);
     expect(prompt.secondCall.args[0]).to.equal('Second');
+  });
+
+  it('reopening a chat panel without a chat element does not throw', async () => {
+    const errors = [];
+    const onRejection = (event) => {
+      errors.push(event.reason);
+      event.preventDefault();
+    };
+    window.addEventListener('unhandledrejection', onRejection);
+    try {
+      const { port } = await connectApp();
+      port.postMessage({ action: 'showPanel', details: 'chat' });
+      await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
+      const aside = document.querySelector('aside.panel[data-section="chat"]');
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { detail: { section: 'chat' } }));
+      aside.querySelector('nx-chat-ao').remove();
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
+      await waitFor(() => !aside.hidden);
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(errors).to.deep.equal([]);
+    } finally {
+      window.removeEventListener('unhandledrejection', onRejection);
+    }
   });
 
   it('removes open chat and blocks SDK commands after navigating to a disabled site', async () => {
@@ -349,7 +373,7 @@ describe('nx2 fullscreen shell', () => {
     await waitFor(() => panels.capabilities.chatTurnCompleted === 1);
     connection.onMessage({ action: 'setPrompt', details: { text: 'Enabled again' } });
     await waitFor(() => prompt.calledOnce);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'adobe', site: 'demo',
     });
   });
@@ -360,8 +384,8 @@ describe('nx2 fullscreen shell', () => {
     await waitFor(() => prompt.calledOnce);
     history.replaceState(null, '', `${window.location.href}#/adobe/navigation-enabled/page`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => document.querySelector('aside.panel:not([hidden]) nx-chat'));
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    await waitFor(() => document.querySelector('aside.panel:not([hidden]) nx-chat-ao'));
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'adobe', site: 'navigation-enabled', path: 'page',
     });
     expect(prompt.calledOnce).to.equal(true);
@@ -410,7 +434,7 @@ describe('nx2 fullscreen shell', () => {
   it('opens chat without a prompt through showPanel', async () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'showPanel', details: 'chat' });
-    await waitFor(() => document.querySelector('aside.panel nx-chat'));
+    await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
     expect(prompt.called).to.equal(false);
   });
 
@@ -503,7 +527,7 @@ describe('nx2 fullscreen shell', () => {
     expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
     port.postMessage({ action: 'setPrompt', details: { text: 'Target site' } });
     await waitFor(() => prompt.called);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'exp-workspace', site: 'frescopa', path: null, view: 'browse',
     });
   });
@@ -568,7 +592,7 @@ describe('nx2 fullscreen shell', () => {
     expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
     port.postMessage({ action: 'setPrompt', details: { text: 'Opted-in site' } });
     await waitFor(() => prompt.called);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'opted-in-org', site: 'site', path: null, view: 'browse',
     });
   });

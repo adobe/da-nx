@@ -190,3 +190,40 @@ describe('cma-controller error surfacing', () => {
     expect(last.content).to.contain('isn\'t provisioned for the alternate assistant');
   });
 });
+
+describe('cma-controller never calls Agent Orchestrator', () => {
+  let savedFetch;
+  let urls;
+  beforeEach(() => {
+    resetMockIms();
+    setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'dma_tartan' } }] });
+    savedFetch = window.fetch;
+    urls = [];
+    window.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ flags: { data: [] }, manifest_id: 'coworker-manifest' }), { status: 200 });
+    };
+  });
+  afterEach(() => {
+    window.fetch = savedFetch;
+    resetMockIms();
+  });
+
+  it('resolves the manifest without the AO user override', async () => {
+    const ctrl = new CmaChatController({ onUpdate: () => {} });
+    ctrl.setContext({ org: 'o', site: 's' });
+    const { manifestId } = await ctrl._resolveManifest('');
+    expect(manifestId).to.not.equal('coworker-manifest');
+    expect(urls.some((u) => u.includes('agent-orchestrator'))).to.equal(false);
+    ctrl.destroy?.();
+  });
+
+  it('lists skills without an AO call and caches them per site', async () => {
+    const ctrl = new CmaChatController({ onUpdate: () => {} });
+    ctrl.setContext({ org: 'o', site: 's' });
+    expect(ctrl._skillsCacheScope()).to.equal('cma--o/s');
+    await ctrl._fetchSkills();
+    expect(urls.some((u) => u.includes('agent-orchestrator'))).to.equal(false);
+    ctrl.destroy?.();
+  });
+});
