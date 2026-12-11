@@ -24,10 +24,130 @@ const AGENT_URL = new URLSearchParams(window.location.search).get('ref') === 'lo
   ? 'http://localhost:4002/chat'
   : 'https://agent.da.live/chat';
 
+const PRIOR_TURN_TOOL_OUTPUT_LIMIT = 2000;
+const PRIOR_TURN_TOOL_INPUT_STRING_LIMIT = 200;
+const PRIOR_TURN_TOOL_INPUT_MAX_DEPTH = 8;
+const PRIOR_TURN_TOOL_TOTAL_BUDGET = 16000;
+
 const isToolPart = (p) => p?.type === PART_TYPE.TOOL;
 const hasResult = (p) => p.state === TOOL_STATE.OUTPUT_AVAILABLE
   || p.state === TOOL_STATE.OUTPUT_ERROR;
 const isDecided = (p) => p.state === TOOL_STATE.APPROVED || p.state === TOOL_STATE.REJECTED;
+
+const omittedPriorTurnInput = () => ({
+  omitted: true,
+  note: 'Input from an earlier turn omitted to limit request size.',
+});
+
+const omittedPriorTurnOutput = () => ({
+  omitted: true,
+  note: 'Output from an earlier turn omitted to limit request size. The call completed.',
+});
+
+function serializedLength(value) {
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized === undefined ? 0 : serialized.length;
+  } catch {
+    return Infinity;
+  }
+}
+
+function isWithinJsonLimit(value, limit) {
+  return serializedLength(value) <= limit;
+}
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function trimPriorTurnValue(value, depth = 0, seen = new Set()) {
+  if (typeof value === 'string') {
+    return value.length > PRIOR_TURN_TOOL_INPUT_STRING_LIMIT
+      ? `[omitted: ${value.length} chars]`
+      : value;
+  }
+  const isArray = Array.isArray(value);
+  if (!isArray && !isPlainObject(value)) return value;
+  if (seen.has(value)) return '[omitted: circular]';
+  if (depth >= PRIOR_TURN_TOOL_INPUT_MAX_DEPTH) return '[omitted: max depth]';
+
+  seen.add(value);
+  try {
+    if (isArray) return value.map((item) => trimPriorTurnValue(item, depth + 1, seen));
+    return Object.fromEntries(
+      Object.entries(value).map(
+        ([key, entry]) => [key, trimPriorTurnValue(entry, depth + 1, seen)],
+      ),
+    );
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function boundedPriorTurnInput(input) {
+  if (isWithinJsonLimit(input, PRIOR_TURN_TOOL_OUTPUT_LIMIT)) return input;
+  const trimmed = trimPriorTurnValue(input);
+  return isWithinJsonLimit(trimmed, PRIOR_TURN_TOOL_OUTPUT_LIMIT)
+    ? trimmed
+    : omittedPriorTurnInput();
+}
+
+function boundedPriorTurnToolPart(part) {
+  const bounded = { ...part };
+  if (Object.hasOwn(part, 'input')) {
+    bounded.input = boundedPriorTurnInput(part.input);
+  }
+  if (Object.hasOwn(part, 'output')
+    && !isWithinJsonLimit(part.output, PRIOR_TURN_TOOL_OUTPUT_LIMIT)) {
+    bounded.output = omittedPriorTurnOutput();
+  }
+  if (typeof part.errorText === 'string'
+    && part.errorText.length > PRIOR_TURN_TOOL_OUTPUT_LIMIT) {
+    bounded.errorText = part.errorText.slice(0, PRIOR_TURN_TOOL_OUTPUT_LIMIT);
+  }
+  return bounded;
+}
+
+function isPriorTurnAssistantMessage(msg, currentTurnId) {
+  return msg?.role === ROLE.ASSISTANT
+    && Array.isArray(msg.content)
+    && Boolean(msg.turnId)
+    && msg.turnId !== currentTurnId;
+}
+
+function takePriorTurnToolPart(part, budget) {
+  if (budget.exhausted) return null;
+  const bounded = boundedPriorTurnToolPart(part);
+  const size = serializedLength(bounded);
+  if (size > budget.remaining) {
+    budget.exhausted = true;
+    return null;
+  }
+  budget.remaining -= size;
+  return bounded;
+}
+
+function boundPriorTurnMessage(msg, budget) {
+  let changed = false;
+  const keptReversed = [];
+
+  for (let i = msg.content.length - 1; i >= 0; i -= 1) {
+    const part = msg.content[i];
+    if (!isToolPart(part) || part.approvalRequired) {
+      keptReversed.push(part);
+    } else {
+      changed = true;
+      const kept = takePriorTurnToolPart(part, budget);
+      if (kept) keptReversed.push(kept);
+    }
+  }
+
+  if (!keptReversed.length) return null;
+  return changed ? { ...msg, content: keptReversed.reverse() } : msg;
+}
 
 // Convert a single v1 content part to its v2 equivalent (may drop it).
 function migratePart(part, resultsById, msg) {
@@ -383,17 +503,27 @@ export default class ChatController {
     }
   };
 
-  // Prune prior-turn non-gated tool reads to bound payload size, mirroring the
-  // old virtual-message pruning. Approval-gated tool parts are kept across turns
-  // so the agent retains the record of destructive actions it took.
+  // Retain prior-turn non-gated tool parts in bounded form so the agent keeps a
+  // record of earlier non-gated actions (such as uploads and folder listings).
+  // Allocate a session-wide char budget from newest to oldest and drop older
+  // non-gated parts once the budget is exhausted; keep current-turn and
+  // approval-gated tool parts untouched.
   _messagesForAgent() {
-    return (this._messages ?? []).flatMap((msg) => {
-      if (msg.role !== ROLE.ASSISTANT || !Array.isArray(msg.content)) return [msg];
-      if (!msg.turnId || msg.turnId === this._currentTurnId) return [msg];
-      const kept = msg.content.filter((p) => !isToolPart(p) || p.approvalRequired);
-      if (!kept.length) return [];
-      return kept.length === msg.content.length ? [msg] : [{ ...msg, content: kept }];
-    });
+    const messages = this._messages ?? [];
+    const budget = { remaining: PRIOR_TURN_TOOL_TOTAL_BUDGET, exhausted: false };
+    const keptReversed = [];
+
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (!isPriorTurnAssistantMessage(msg, this._currentTurnId)) {
+        keptReversed.push(msg);
+      } else {
+        const boundedMsg = boundPriorTurnMessage(msg, budget);
+        if (boundedMsg) keptReversed.push(boundedMsg);
+      }
+    }
+
+    return keptReversed.reverse();
   }
 
   async _stream(pageContext) {
