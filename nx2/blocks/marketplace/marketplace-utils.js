@@ -23,9 +23,10 @@ export function normalizeItem({ row, origin }) {
   const imageHref = toSafeHref({ value: row.Image, origin });
   const status = (row.Status ?? '').trim();
   const date = (row.Date ?? '').trim();
+  const owner = (row.Owner ?? '').trim();
 
   return {
-    title, description, docHref, tryHref, category, iconHref, imageHref, status, date,
+    title, description, docHref, tryHref, category, iconHref, imageHref, status, date, owner,
   };
 }
 
@@ -71,16 +72,13 @@ function getDetailsAction({ docHref, listPath }) {
   };
 }
 
-// List rows: View details last (rightmost). Grid cards: View details first.
-export function getActions({
-  docHref, tryHref, view = 'list', listPath,
-}) {
+// Try out first, View details last (rightmost) in both views.
+export function getActions({ docHref, tryHref, listPath }) {
   const details = getDetailsAction({ docHref, listPath });
   const tryOut = tryHref && {
     id: 'try', label: 'Try out', href: tryHref, external: true,
   };
-  const ordered = view === 'grid' ? [details, tryOut] : [tryOut, details];
-  return ordered.filter(Boolean);
+  return [tryOut, details].filter(Boolean);
 }
 
 async function loadMarketplace({ origin }) {
