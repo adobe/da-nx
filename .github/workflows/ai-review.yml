@@ -36,6 +36,22 @@ jobs:
       node-version: '24'
       # web-test-runner writes coverage/lcov.info, which the reviewers get
       test: npm run lint && npm test && node --test '.github/scripts/*.test.mjs'
+      browsers: true
+      # The AEM dev server serves each tree's files as da.live and other sites load them,
+      # with the style guide open: it renders the shared styles and components of nx2/
+      # without an IMS sign-in.
+      environment: |
+        nohup npx -y @adobe/aem-cli up --no-open --port "$REVIEW_PORT" \
+          --url https://main--da-nx--adobe.aem.page > "$REVIEW_ENV_DIR/server.log" 2>&1 &
+        echo "http://localhost:$REVIEW_PORT/docs/style-guide/style-guide.html" > "$REVIEW_ENV_DIR/url"
+        cat > "$REVIEW_ENV_DIR/notes.md" <<'EOF'
+        The AEM dev server (aem up) serves this tree's files at the URL in `url`; pages that
+        aren't files in the tree are proxied from main--da-nx--adobe.aem.page. The browser
+        opens docs/style-guide/style-guide.html, which renders every shared style
+        (nx2/styles/) and shared component (nx2/blocks/shared/) from this tree, without an
+        IMS sign-in. Any other file under nx/ or nx2/ can be loaded from the same server.
+        Its log is server.log next to these notes.
+        EOF
       review-prompt: >-
         da-nx (Nexter) is a shell and framework for AEM Edge Delivery Services that
         da.live and other Adobe sites import over HTTPS, not as an npm package, so every
@@ -45,6 +61,10 @@ jobs:
         reusing what nx/ and nx2/ already have, the quick-edit message protocol, the style
         guide, keeping da-live's config editor in sync, conventional commits); check the
         change against them. The test command lints (`npm run lint`), runs the unit tests
-        in test/ with web-test-runner and the tests of .github/scripts. The apps need an
-        Adobe IMS sign-in, so they can't be checked running here; rely on the tests and the
+        in test/ with web-test-runner and the tests of .github/scripts. When the change
+        touches what renders (CSS, a Lit component, markup), look at it in the running style
+        guide on the head and on the base: click through the affected components, take
+        screenshots of both, and check hover and keyboard focus and a narrow viewport. A shared style or component that the change
+        adds or changes without an entry in the style guide is a finding (AGENTS.md). The
+        apps themselves need an Adobe IMS sign-in, so for those rely on the tests and the
         code.
