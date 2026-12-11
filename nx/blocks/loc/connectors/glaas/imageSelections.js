@@ -13,8 +13,15 @@ function isEligibleImageHost(hostname) {
     || ELIGIBLE_IMAGE_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
 }
 
-export function toHref(src) {
+// Helix 6 pages keep media bus images as page-relative ./media_<hash>.<ext> refs. The media bus
+// belongs to the site, so each one names the image at the root of the site's aem.page origin.
+const MEDIA_BUS_REF = /^(?:\.\.?\/)+(?=media_[0-9a-f]+\.)/i;
+
+export function toHref(src, { org, site } = {}) {
   try {
+    if (org && site && MEDIA_BUS_REF.test(src)) {
+      return new URL(src.replace(MEDIA_BUS_REF, '/'), `https://main--${site}--${org}.aem.page`).href;
+    }
     return new URL(src).href;
   } catch {
     return undefined;

@@ -1,6 +1,4 @@
-import { DA_ADMIN } from '../../../../../nx2/utils/utils.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
 import { MAX_CONCURRENT_READS, MAX_CONCURRENT_WRITES } from '../../project/index.js';
 import {
   copy,
@@ -10,6 +8,7 @@ import {
   getProjectSourceLocations,
 } from '../../utils/utils.js';
 import { createRolloutResolver } from '../../utils/placeholders.js';
+import { getSource } from '../../utils/source.js';
 
 const COPY_FNS = new Map([['overwrite', copy.overwriteCopy], ['smart-overwrite', copy.smartOverwriteCopy]]);
 
@@ -33,15 +32,17 @@ function getRespStatusText(status) {
     404: 'Not found',
     401: 'Not authorized',
     403: 'Not authorized',
+    429: 'Too many requests, try again in a few minutes',
   };
   return codeToText[status];
 }
 
 async function fetchLangSources(lang, urls) {
   const fetchUrl = async (url) => {
-    const resp = await daFetch({ url: `${DA_ADMIN}/source${url.source}` });
+    const resp = await getSource(url.source).catch((error) => ({ error }));
     if (!resp.ok) {
-      url.error = `Error fetching content from ${url.source} - ${getRespStatusText(resp.status)}`;
+      const reason = resp.error?.message ?? getRespStatusText(resp.status);
+      url.error = `Error fetching content from ${url.source} - ${reason}`;
       return url;
     }
 
@@ -186,8 +187,7 @@ async function prepareLangRollout({
 
   // Convert base lang urls to the full locale list
   const urlsToSave = formatRolloutUrls(org, site, lang, [...urls, ...sheets], snapshot);
-  const load = (path) => daFetch({ url: `${DA_ADMIN}/source${path}` });
-  const resolver = createRolloutResolver({ load, sitePath: `/${org}/${site}` });
+  const resolver = createRolloutResolver({ load: getSource, sitePath: `/${org}/${site}` });
   return { urlsToSave, resolver };
 }
 

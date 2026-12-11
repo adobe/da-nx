@@ -1,6 +1,9 @@
 import { DA_ADMIN, setPageTitle } from '../../../../nx2/utils/utils.js';
-import { daFetch, loadIms, source } from '../../../../nx2/utils/api.js';
+import { daFetch, loadIms } from '../../../../nx2/utils/api.js';
 import { createCopy } from '../../../public/loc/copy.js';
+import {
+  checkSite, createCopyConfigLoader, getSource, sourceFetch,
+} from './source.js';
 import fetchWithRetry from './fetchWithRetry.js';
 import createRateLimiter from './rateLimiter.js';
 
@@ -49,24 +52,13 @@ export function daFetchWithRetry(url, opts = {}) {
   });
 }
 
-/**
- * Saves a source document, rate limited per site and retrying 429 and
- * 5xx responses with backoff.
- * @param {Object} args - `source.save` arguments.
- * @returns {Promise<Response>}
- */
-export function saveSourceWithRetry(args) {
-  const limiter = getWriteLimiter(args.org, args.site);
-  return fetchWithRetry(undefined, undefined, {
-    ...DA_RETRY,
-    fetch: () => limitWrite(limiter, () => source.save({ ...args })),
-  });
-}
+const legacyOpts = { legacyFetch: daFetchWithRetry };
+const retryFetch = (url, opts) => sourceFetch(url, opts, legacyOpts);
 
 export const copy = createCopy({
-  fetch: daFetchWithRetry,
+  fetch: retryFetch,
   daOrigin: DA_ADMIN,
-  saveSource: saveSourceWithRetry,
+  loadConfig: createCopyConfigLoader(legacyOpts),
 });
 
 const CONFIG_PATH = '/.da/translate.json';
@@ -372,9 +364,9 @@ function dropBlankLanguageRows(options) {
 export async function fetchConfig(org, site) {
   if (CONFIG_CACHE) return CONFIG_CACHE;
 
-  const fetchConf = async (path) => {
+  const fetchConf = async (request) => {
     try {
-      const resp = await daFetch({ url: path });
+      const resp = await request();
       if (!resp.ok) return { error: 'Options not available.' };
       return resp.json();
     } catch {
@@ -383,17 +375,17 @@ export async function fetchConfig(org, site) {
   };
 
   // Attempt a site based config
-  let options = await fetchConf(`${DA_ADMIN}/source/${org}/${site}${CONFIG_PATH}`);
+  let options = await fetchConf(() => getSource(`/${org}/${site}${CONFIG_PATH}`));
 
-  // Attempt an org based config
-  if (options.error) {
-    options = await fetchConf(`${DA_ADMIN}/source/${org}${CONFIG_PATH}`);
+  // Attempt an org based config (Helix 6 has no org-level source)
+  if (options.error && !(await checkSite(org, site))) {
+    options = await fetchConf(() => daFetch({ url: `${DA_ADMIN}/source/${org}${CONFIG_PATH}` }));
   }
 
   // Fallback to zero config defaults
   if (options.error) {
     const fallbackUrl = new URL('../connectors/google/translate.json', import.meta.url).href;
-    options = await fetchConf(fallbackUrl);
+    options = await fetchConf(() => daFetch({ url: fallbackUrl }));
   }
 
   CONFIG_CACHE = dropBlankLanguageRows(options);
@@ -520,7 +512,8 @@ async function fetchProject({ path, updates, updateDocTitle = true }) {
     opts.body = body;
   }
 
-  const resp = await daFetchWithRetry(`${DA_ADMIN}/source${path}.json`, opts);
+  const resp = await retryFetch(`${DA_ADMIN}/source${path}.json`, opts).catch((error) => ({ error }));
+  if (resp.error) return { message: { text: resp.error.message } };
   if (!resp.ok) {
     if (resp.status === 401 || resp.status === 403) {
       const [org, site] = path.substring(1).split('/');

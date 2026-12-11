@@ -233,6 +233,31 @@ describe('checkWaitingLanguages', () => {
     expect(sendMessage.calledWithMatch({ type: 'error', text: 'Unable to submit French Canada: boom' })).to.equal(true);
   });
 
+  it('keeps waiting and names each page it could not read', async () => {
+    const { conf, connector, lang, sendMessage } = makeConf();
+    globalThis.fetch = sinon.stub().callsFake(async (url) => {
+      if (!String(url).includes('/.da/translate')) throw new Error('No answer');
+      const body = { config: { data: [] } };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => body,
+        text: async () => body,
+      };
+    });
+
+    await checkWaitingLanguages(conf, connector, URLS, '/en');
+
+    expect(connector.sendAllLanguages.called).to.equal(false);
+    expect(lang.translation.status).to.equal('waiting');
+    expect(lang.waitingFor).to.equal(FRENCH);
+    expect(sendMessage.calledWithMatch({
+      type: 'error',
+      text: 'Unable to submit French Canada: Error fetching content from /fr/page.html - No answer',
+    })).to.equal(true);
+  });
+
   it('does not persist the source language override', async () => {
     const { conf, connector, saveState } = makeConf({
       sendAllLanguages: async ({ options, actions }) => {

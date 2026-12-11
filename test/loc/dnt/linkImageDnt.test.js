@@ -1,4 +1,6 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
+import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
 import { addDnt as addDntNx, removeDnt as removeDntNx } from '../../../nx/blocks/loc/dnt/dnt.js';
 import { addDnt as addDntGlaas, removeDnt as removeDntGlaas } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 
@@ -24,6 +26,13 @@ const linkImage = (url = URL_TEXT, alt = 'Hero alt') => `<p><a href="${url}" tit
 
 Object.entries(flows).forEach(([name, { add, remove }]) => {
   describe(`link-image alt translation (${name})`, () => {
+    // The glaas removeDnt checks for a Helix 6 site; answer that check as legacy, offline.
+    before(async () => {
+      const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+      await checkSite(ORG, SITE);
+      ping.restore();
+    });
+
     it('does not freeze the anchor, so its title stays translatable', async () => {
       const out = parse(await add(page(linkImage())));
       const a = out.querySelector('a[data-edit-as="image"]');

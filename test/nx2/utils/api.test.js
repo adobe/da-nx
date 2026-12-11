@@ -8,6 +8,7 @@ import {
 
 import {
   daFetch,
+  setImsDetails,
   isHlx6,
   signout,
   fromPath,
@@ -135,6 +136,17 @@ describe('api.js', () => {
       expect(resp).to.deep.equal({});
     });
 
+    it('uses the token a DA SDK plugin hands in instead of signing in', async () => {
+      setMockIms({ token: null });
+      setImsDetails('plugin-token');
+      await daFetch({ url: `${AEM_API}/some/path` });
+      setImsDetails();
+      expect(lastCall().headers.Authorization).to.equal('Bearer plugin-token');
+      expect(lastCall().headers['x-content-source-authorization']).to.equal('Bearer plugin-token');
+      const resp = await daFetch({ url: `${AEM_API}/some/path` });
+      expect(resp).to.deep.equal({});
+    });
+
     it('sets referrerPolicy to unsafe-url for HLX_ADMIN and AEM_API', async () => {
       await daFetch({ url: `${HLX_ADMIN}/ping/x/y` });
       expect(lastCall().referrerPolicy).to.equal('unsafe-url');
@@ -193,6 +205,16 @@ describe('api.js', () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       await source.get({ org: o, site: s, path: '/index.html' });
       expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/source/index.html`);
+    });
+
+    it('source.get passes opts (headers, signal) through to fetch', async () => {
+      const { org: o, site: s } = makeOrgSite();
+      const { signal } = new AbortController();
+      await source.get({
+        org: o, site: s, path: '/index.html', opts: { headers: { 'Cache-Control': 'no-cache' }, signal },
+      });
+      expect(lastCall().url).to.equal(`${DA_ADMIN}/source/${o}/${s}/index.html`);
+      expect(lastCall().headers['Cache-Control']).to.equal('no-cache');
     });
 
     it('source.list uses /list on legacy', async () => {

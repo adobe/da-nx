@@ -17,6 +17,7 @@ import {
 } from '../../../nx/blocks/loc/connectors/glaas/multimodalApi.js';
 import { LOC_SRC_ATTR } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 import { DA_ETC } from '../../../nx/utils/utils.js';
+import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
 
 function docWithMain(mainHtml) {
   const doc = document.implementation.createHTMLDocument();
@@ -47,6 +48,13 @@ describe('GLaaS multimodal save', () => {
   });
 
   describe('DA source save path', () => {
+    // The save checks once per site whether it is on Helix 6; answer it before stubbing the save.
+    before(async () => {
+      const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+      await checkSite('org', 'site');
+      ping.restore();
+    });
+
     [
       { name: 'unsuccessful response', stub: (save) => save.resolves(new Response('', { status: 403 })) },
       { name: 'network failure', stub: (save) => save.rejects(new Error('Network error')) },
@@ -564,6 +572,16 @@ describe('GLaaS multimodal save', () => {
     const out = rewriteContentDaLiveImageUrls(html, pathToNewUrl);
     expect(out).to.include(`src="${deliveryUrl}"`);
     expect(out).not.to.include(LOC_SRC_ATTR);
+  });
+
+  it('rewrites a media bus ref of a Helix 6 page to its translated image', () => {
+    const href = 'https://main--site--org.aem.page/media_1a2b3c.png';
+    const html = '<picture><source srcset="./media_1a2b3c.png"><img src="./media_1a2b3c.png"></picture>';
+    const pathToNewUrl = new Map([[href, './media_9f8e7d.png']]);
+    const out = rewriteContentDaLiveImageUrls(html, pathToNewUrl, { org: 'org', site: 'site' });
+    expect(out).to.include('src="./media_9f8e7d.png"');
+    expect(out).to.include('srcset="./media_9f8e7d.png"');
+    expect(out).not.to.include('media_1a2b3c');
   });
 
   describe('fetchMultimodalImage', () => {

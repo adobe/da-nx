@@ -1,6 +1,10 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import { readFile } from '@web/test-runner-commands';
 import { removeDnt, addDnt, LOC_SRC_ATTR } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
+import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
+
+const SITES = [['adobecom', 'da-bacom'], ['adobecom', 'da-cc'], ['org', 'site']];
 
 function collapseWhitespace(str, addEndingNewline = false) {
   const newStr = str.replace(/^\s*$\n/gm, '');
@@ -8,6 +12,13 @@ function collapseWhitespace(str, addEndingNewline = false) {
 }
 
 describe('Glaas DNT', () => {
+  // removeDnt checks for a Helix 6 site; answer that check as legacy, without a network call.
+  before(async () => {
+    const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+    await Promise.all(SITES.map(([org, site]) => checkSite(org, site)));
+    ping.restore();
+  });
+
   // Pre-existing failures, unrelated to loc-images/da-metadata - were hidden
   // by stray it.only markers on other tests in this file. Skipped, not fixed.
   it.skip('Converts html to dnt formatted html', async () => {

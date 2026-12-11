@@ -187,7 +187,7 @@ class NxLocDashboard extends LitElement {
       await this.updateProjectsToDisplay();
       this.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
-      this.setErrorMessage(`Failed to copy project: "${project.title}"`);
+      this.setErrorMessage(`Failed to copy project: "${project.title}" - ${e.message}`);
     } finally {
       this._isLoading = false;
     }
@@ -206,7 +206,7 @@ class NxLocDashboard extends LitElement {
       this.updateShowRangePreservingPage();
       await this.updateProjectsToDisplay();
     } catch (e) {
-      this.setErrorMessage(`Failed to archive project: "${project.title}"`);
+      this.setErrorMessage(`Failed to archive project: "${project.title}" - ${e.message}`);
     } finally {
       this._isLoading = false;
     }

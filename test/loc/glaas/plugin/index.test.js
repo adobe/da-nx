@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { DA_ORIGIN } from '../../../../nx/public/utils/constants.js';
 import { getLivePreviewUrl } from '../../../../nx/utils/utils.js';
+import { checkSite } from '../../../../nx/blocks/loc/utils/source.js';
 import {
   fetchPageHtml,
   buildImageRows,
@@ -24,6 +25,14 @@ function pageWithImages(mainHtml, rows = []) {
 }
 
 describe('GLaaS loc-images plugin (companion util)', () => {
+  // The plugin checks once per site whether it is on Helix 6; answer it before the tests
+  // count their page reads and saves.
+  before(async () => {
+    const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+    await checkSite(ORG, SITE);
+    ping.restore();
+  });
+
   afterEach(() => {
     sinon.restore();
   });
@@ -51,6 +60,17 @@ describe('GLaaS loc-images plugin (companion util)', () => {
   });
 
   describe('buildImageRows', () => {
+    it('reads the media bus refs of a Helix 6 page as images of its site', () => {
+      const href = `https://main--${SITE}--${ORG}.aem.page/media_1a2b3c.png#width=10&height=5`;
+      const html = pageWithImages('<img src="./media_1a2b3c.png#width=10&height=5">', [
+        { src: href, translate: 'true' },
+      ]);
+      const [row] = buildImageRows(html, { org: ORG, site: SITE });
+      expect(row.src).to.equal(href);
+      expect(row.thumbnail).to.equal(`${getLivePreviewUrl(ORG, SITE, 'main')}/media_1a2b3c.png`);
+      expect(row.checked).to.equal(true);
+    });
+
     it('builds one row per unique image, reflecting eligibility and existing marks', () => {
       const markedSrc = 'https://content.da.live/org/site/media-abc.png';
       const unmarkedSrc = 'https://content.da.live/org/site/media-def.jpg';
@@ -84,6 +104,7 @@ describe('GLaaS loc-images plugin (companion util)', () => {
       'acrobat-v01.jpg',
       'acrobat-152x85.jpg',
       'ACROBAT-01.JPEG',
+      'media_1a2b3c.png',
     ].forEach((filename) => {
       it(`allows GLaaS-compliant image name ${filename}`, () => {
         const src = `https://content.da.live/folder_with_spaces/${filename}?width=100&format=png`;
@@ -107,6 +128,12 @@ describe('GLaaS loc-images plugin (companion util)', () => {
         expect(row.eligible).to.be.false;
         expect(row.ineligibleReason).to.include('Image name does not adhere to GLaaS guidelines.');
       });
+    });
+
+    it('lets a Helix 6 media bus image through the GLaaS naming rule', () => {
+      const html = pageWithImages('<img src="./media_1a2b3c.png#width=10&height=5">');
+      const [row] = buildImageRows(html, { org: ORG, site: SITE });
+      expect(row.eligible).to.equal(true);
     });
 
     it('dedupes the same image appearing more than once on the page', () => {

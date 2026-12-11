@@ -15,14 +15,12 @@
  * from Adobe.
  ************************************************************************* */
 
-import { daFetch } from '../../../../../nx2/utils/api.js';
-import { DA_ADMIN } from '../../../../../nx2/utils/utils.js';
-
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
 
 import { fetchProject } from './index.js';
 import createProjectCache from './project-cache.js';
 import { MAX_CONCURRENT_READS } from '../../project/index.js';
+import { checkSite, listSource } from '../../utils/source.js';
 
 const createProjectData = async ({
   org, site, currentUser, initialType, handleError, initialSignal,
@@ -76,14 +74,26 @@ const createProjectData = async ({
     handleError({ criticalError: error });
   };
 
+  const noAnswer = (error) => {
+    if (error.name === 'AbortError') throw error;
+    return { error };
+  };
+
   const fetchProjectList = async (signal, type) => {
-    const resp = await daFetch({ url: `${DA_ADMIN}/list/${org}/${site}/.da/translation/${type}`, opts: { signal } });
-    if (!resp.ok) {
-      setError(resp.status, resp.statusText);
+    const {
+      ok, items, status, error,
+    } = await listSource(`/${org}/${site}/.da/translation/${type}`, { signal }).catch(noAnswer);
+    if (error) {
+      handleError({ criticalError: { message: error.message } });
       return { projects: [] };
     }
-    const json = await resp.json();
-    return { projects: json.reverse() };
+    // Helix 6 answers 404 for a folder that has no projects yet.
+    const emptyHlx6Folder = status === 404 && await checkSite(org, site);
+    if (!ok && !emptyHlx6Folder) {
+      setError(status, status);
+      return { projects: [] };
+    }
+    return { projects: items.reverse() };
   };
 
   const populateLastModifiedMap = (projects) => {
@@ -109,8 +119,13 @@ const createProjectData = async ({
     const cachedProject = await cache.getCachedData(projectPath, listLastModified);
     if (cachedProject) return cachedProject;
 
-    const result = await fetchProject(`${projectPath}.json`, { signal });
-    if (!result.ok) return { failedToLoad: `Error while loading project ${projectPath} - ${result.status}` };
+    const result = await fetchProject(`${projectPath}.json`, { signal }).catch(noAnswer);
+    if (!result.ok) {
+      return {
+        createdOn: Number(projectPath.split('/').pop()),
+        failedToLoad: `Error while loading project ${projectPath} - ${result.error?.message ?? result.status}`,
+      };
+    }
 
     // Enrich and cache (returns enriched data)
     return cache.setCachedData(projectPath, result.data, listLastModified);
@@ -279,7 +294,8 @@ const createProjectData = async ({
     await checkForListChange(signal, newFilters.showArchivedProjects);
     if (hasAnyFilters) {
       const allDetails = await fetchAllProjectDetails(signal);
-      filteredProjectList = allDetails.filter(projectMatchesFilters);
+      filteredProjectList = allDetails
+        .filter((project) => project.failedToLoad || projectMatchesFilters(project));
     }
   };
 

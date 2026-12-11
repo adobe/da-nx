@@ -1,5 +1,6 @@
 import { DA_ORIGIN } from '../../../../../public/utils/constants.js';
 import { getLivePreviewUrl } from '../../../../../utils/utils.js';
+import { checkSite, getSource, saveSource } from '../../../utils/source.js';
 import {
   isEligibleMultimodalImageUrl, parseSelections, writeSelections, mergeSelections, toHref,
   parseAemPageHost, aemPageToPreviewDaLiveUrl,
@@ -7,13 +8,18 @@ import {
 import { collectMultimodalVideoUrls } from '../videoAssets.js';
 import { parseVideoSelections, writeVideoSelections } from '../videoSelections.js';
 
-function buildSourceUrl({ org, site, path }) {
-  return `${DA_ORIGIN}/source/${org}/${site}${path}.html`;
+const pagePath = ({ org, site, path }) => `/${org}/${site}${path}.html`;
+
+function buildSourceUrl(page) {
+  return `${DA_ORIGIN}/source${pagePath(page)}`;
 }
 
+// Helix 6 sites read and save through the source bus; legacy DA sites keep admin.da.live.
 export async function fetchPageHtml({ org, site, path, token }) {
   const opts = { headers: { Authorization: `Bearer ${token}` } };
-  const resp = await fetch(buildSourceUrl({ org, site, path }), opts);
+  const resp = await (await checkSite(org, site)
+    ? getSource(pagePath({ org, site, path }))
+    : fetch(buildSourceUrl({ org, site, path }), opts));
   if (!resp.ok) return null;
   return resp.text();
 }
@@ -44,6 +50,10 @@ async function fetchAuthenticatedThumbnail(href, token) {
 }
 
 async function savePageHtml({ org, site, path, token, html }) {
+  if (await checkSite(org, site)) {
+    const resp = await saveSource(pagePath({ org, site, path }), html);
+    return { ok: resp.ok, status: resp.status };
+  }
   const blob = new Blob([html], { type: 'text/html' });
   const body = new FormData();
   body.append('data', blob);
@@ -52,17 +62,21 @@ async function savePageHtml({ org, site, path, token, html }) {
   return { ok: resp.ok, status: resp.status };
 }
 
+// The media bus names every image media_<hash>, which authors can't rename. GLaaS accepts
+// underscores, so these names pass.
+const MEDIA_BUS_NAME = /^media_[0-9a-f]+\.[A-Za-z0-9]+$/i;
+
 function followsImageNamingGuidelines(href) {
   try {
     const filename = decodeURIComponent(new URL(href).pathname.split('/').pop());
-    return /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
+    return MEDIA_BUS_NAME.test(filename) || /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
   } catch {
     return false;
   }
 }
 
 /** One row per <img> found on the page, deduped by normalized src. */
-export function buildImageRows(htmlOrDoc) {
+export function buildImageRows(htmlOrDoc, { org, site } = {}) {
   const doc = typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
     : htmlOrDoc;
@@ -71,13 +85,13 @@ export function buildImageRows(htmlOrDoc) {
   const rows = [];
   [...doc.querySelectorAll('img[src]')].forEach((img) => {
     const src = img.getAttribute('src');
-    const href = toHref(src) ?? src;
+    const href = toHref(src, { org, site }) ?? src;
     if (seen.has(href)) return;
     seen.add(href);
     // Display-only: an aem.page thumbnail src needs the preview.da.live cookie to render
     // as an <img>. The row's own `src` (used for marking/writing) is never touched.
     const previewHost = parseAemPageHost(href);
-    const supported = isEligibleMultimodalImageUrl(src);
+    const supported = isEligibleMultimodalImageUrl(href);
     const validName = followsImageNamingGuidelines(href);
     rows.push({
       src: href,

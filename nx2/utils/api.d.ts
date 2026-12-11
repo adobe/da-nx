@@ -48,6 +48,9 @@ export function daFetch(args: {
   redirect?: boolean;
 }): Promise<ApiResponse>;
 
+/** Token a DA SDK plugin got from the editor; `daFetch` uses it instead of signing in. A falsy token clears it. */
+export function setImsDetails(token?: string): void;
+
 export function isHlx6(org: string, site: string): Promise<boolean>;
 
 export function signout(): void;
@@ -86,12 +89,13 @@ export const source: {
   /**
    * Get a document. Accepts either calling style:
    *
-   * - **Object:** `get({ org, site, path? })`
-   * - **Path:** `get('/org/site/file/path')`
+   * - **Object:** `get({ org, site, path?, cachebust?, opts? })`
+   * - **Path:** `get('/org/site/file/path', { cachebust?, opts? })`
    *
+   * `opts` is passed to `fetch` (e.g. `signal`, extra headers).
    * Returns an augmented `Response` — use `resp.text()`, `resp.json()`, etc.
    *
-   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path? }`
+   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path?, cachebust?, opts? }`
    */
   get(arg: any): Promise<ApiResponse>;
 
