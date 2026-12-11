@@ -1,6 +1,7 @@
 import { handleSignIn, loadIms } from '../../../utils/ims.js';
 import { MESSAGE_TYPES } from '../../../utils/message-types.js';
 import { isRenderedBlock } from './rerender-scope.js';
+import { previewLogin } from '../../../../nx2/utils/site-origin.js';
 
 const DA_LIVE_PREVIEW_ENVS = {
   local: 'localhost:8000',
@@ -27,18 +28,11 @@ function getLivePreviewDomain() {
   return window.location.origin === 'https://da.page' ? env.replace('.live', '.page') : env;
 }
 
-function getLivePreviewUrl(owner, repo) {
-  const domain = getLivePreviewDomain();
-  const protocol = domain.startsWith('localhost') ? 'http' : 'https';
-  return `${protocol}://main--${repo}--${owner}.${domain}`;
-}
-
 export async function getImageCookie(owner, repo) {
   const token = await getToken();
   if (token) {
-    return fetch(`${getLivePreviewUrl(owner, repo)}/gimme_cookie`, {
-      credentials: 'include',
-      headers: { Authorization: `Bearer ${token}` },
+    return previewLogin({
+      org: owner, site: repo, domain: getLivePreviewDomain(), token,
     });
   }
   return null;

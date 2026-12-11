@@ -956,6 +956,14 @@ describe('api.js', () => {
       expect(last.method).to.equal('DELETE');
     });
 
+    it('source.deleteFolder on a site root DELETEs without a double slash', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      await source.deleteFolder(`/${o}/${s}`);
+      const last = lastCall();
+      expect(last.url).to.equal(`${AEM_API}/${o}/sites/${s}/source/`);
+      expect(last.method).to.equal('DELETE');
+    });
+
     it('source.copyFolder hlx6 PUTs with trailing-slash source/destination and collision query', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       await source.copyFolder({

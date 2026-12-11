@@ -26,7 +26,9 @@ import {
 import { getConfig } from '../../scripts/nx.js';
 import { CHAT_EVENT, skillsAppHref } from '../../utils/chat.js';
 import { PANEL_EVENT } from '../../utils/panel.js';
-import { renderMessages, renderPlanApprovalCard, renderPermissionCard } from './renderers.js';
+import {
+  renderMessages, renderPlanApprovalCard, renderPermissionCard, renderTaskList,
+} from './renderers.js';
 import { renderChatStatus, chatStatusStyle } from '../shared/chat/status/status.js';
 import { showToast } from '../shared/toast/toast.js';
 import '../shared/picker/picker.js';
@@ -47,6 +49,7 @@ const icon = (name) => html`<svg viewBox="0 0 20 20" aria-hidden="true"><use hre
 export default class NxChatAo extends LitElement {
   static properties = {
     messages: { type: Array },
+    tasks: { type: Array },
     thinking: { type: Boolean },
     episodes: { type: Array },
     episodeId: { type: String },
@@ -58,6 +61,7 @@ export default class NxChatAo extends LitElement {
     access: { state: true },
     _prompts: { state: true },
     _planFeedback: { state: true },
+    _tasksExpanded: { state: true },
   };
 
   set context(value) {
@@ -190,13 +194,20 @@ export default class NxChatAo extends LitElement {
   _onControllerUpdate({
     messages, thinking, streamingText, episodes, episodeId,
     pendingQuestion, pendingPlanApproval, pendingPermission, loadingEpisode, staleEpisode,
-    access,
+    access, tasks,
   }) {
     this.messages = streamingText
       ? [...(messages ?? []), { role: 'assistant', content: streamingText, streaming: true }]
       : messages;
     this.thinking = thinking;
     this.episodes = episodes;
+    const allCompleted = tasks?.length && tasks.every((task) => task.status === 'completed');
+    const wasCompleted = this.tasks?.length && this.tasks.every((task) => task.status === 'completed');
+    if (tasks?.length && !this.tasks?.length) {
+      this._tasksExpanded = !allCompleted;
+    } else if (allCompleted && !wasCompleted) {
+      this._tasksExpanded = false;
+    }
     this.episodeId = episodeId;
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
@@ -204,6 +215,7 @@ export default class NxChatAo extends LitElement {
     this.loadingEpisode = loadingEpisode;
     this.staleEpisode = staleEpisode;
     this.access = access;
+    this.tasks = tasks;
     if (this._pendingAutoSend && ['denied', 'error'].includes(access?.status)) {
       this._pendingAutoSend = undefined;
       this._promptRequest = undefined;
@@ -340,14 +352,16 @@ export default class NxChatAo extends LitElement {
     if (changed.has('pendingPlanApproval') && this.pendingPlanApproval?.turnId !== changed.get('pendingPlanApproval')?.turnId) {
       this._planFeedback = '';
     }
-    if (changed.has('messages') || changed.has('pendingQuestion') || changed.has('pendingPermission')) {
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+      .some((property) => changed.has(property))) {
       const log = this.shadowRoot?.querySelector('.chat-scroll-container');
       this._wasNearBottom = !log || (log.scrollHeight - log.scrollTop - log.clientHeight < 50);
     }
   }
 
   updated(changed) {
-    if (changed.has('messages') || changed.has('pendingQuestion') || changed.has('pendingPermission')) {
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+      .some((property) => changed.has(property))) {
       const log = this.shadowRoot.querySelector('.chat-scroll-container');
       cancelAnimationFrame(this._scrollRaf);
       if (log && this._wasNearBottom) {
@@ -442,6 +456,11 @@ export default class NxChatAo extends LitElement {
       ...this.access,
       onAction: this.access.status === 'denied' ? openProfileMenu : () => this._session.retryAccess(),
     }) : undefined;
+    const taskView = renderTaskList(this.tasks, {
+      onDismiss: () => this._controller.clearTasks(),
+      expanded: !!this._tasksExpanded,
+      onToggle: (expanded) => { this._tasksExpanded = expanded; },
+    });
 
     return html`
       <div class="chat-header">
@@ -519,6 +538,7 @@ export default class NxChatAo extends LitElement {
         </div>
       </div>
       <div class="chat-form-wrap">
+        ${!this.access && !this.loadingEpisode ? taskView : nothing}
         <nx-ao-input
           .disabled=${!!this.access}
           .blocked=${this._blocked}

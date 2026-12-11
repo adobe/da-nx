@@ -1,4 +1,5 @@
 import { aoContext } from './uploads.js';
+import { extractTaskList } from './tasks.js';
 
 // AO owns episode history durably — nothing to persist client-side.
 export async function fetchEpisodes(limit) {
@@ -33,6 +34,37 @@ export function extractSelectionContext(events) {
       : { type: resource.type, blockName: resource.name }));
 }
 
+export function extractToolCalls(events) {
+  const results = new Map();
+  (events ?? []).forEach((event) => {
+    if (event.type === 'tool_result') results.set(event.tool_call_id, event);
+  });
+
+  const calls = [];
+  (events ?? []).forEach((event) => {
+    if (event.type !== 'assistant_message') return;
+    (event.tool_calls ?? []).forEach((call) => {
+      const resultEvent = results.get(call.id);
+      let args = {};
+      try {
+        args = JSON.parse(call.arguments ?? '{}');
+      } catch {
+        args = {};
+      }
+      calls.push({
+        toolCallId: call.id,
+        toolName: call.name,
+        arguments: args,
+        result: resultEvent?.display_result ?? resultEvent?.result,
+        status: resultEvent?.status ?? 'running',
+        durationS: resultEvent?.duration_s,
+        ...(resultEvent?.metadata?.skill_title && { title: resultEvent.metadata.skill_title }),
+      });
+    });
+  });
+  return calls;
+}
+
 function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
   // Endpoint pages newest-first; reverse for creation order within a turn.
   const artifactsByTurn = new Map();
@@ -44,6 +76,11 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
 
   const messages = [];
   (turns ?? []).forEach((turn, index) => {
+    const events = turnEventsList[index] ?? [];
+    const tasks = events
+      .filter((event) => event.type === 'tool_result')
+      .map((event) => extractTaskList(event.metadata))
+      .findLast((items) => items !== undefined);
     if (turn?.user_input) {
       const selectionContext = extractSelectionContext(turnEventsList[index]);
       messages.push({
@@ -53,14 +90,16 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
       });
     }
     // tools_summary is declared but never actually written server-side — always [].
-    if (turn?.tool_call_count > 0) {
+    if (turn?.tool_call_count > 0 || tasks !== undefined) {
       messages.push({
         role: 'assistant',
         toolCall: {
           toolCallId: `${turn.id}:summary`,
           status: 'summary',
-          summaryText: `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}`,
+          summaryText: turn.tool_call_count > 0
+            ? `Used ${turn.tool_call_count} tool${turn.tool_call_count === 1 ? '' : 's'}` : 'Tasks',
           turnId: turn.id,
+          ...(tasks !== undefined && { tasks }),
         },
       });
     }
@@ -69,7 +108,6 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
       messages.push({ role: 'assistant', uiArtifact: toUiArtifact(artifact) });
     });
     // See docs/chat-ao-component.md#tool-call-activity and #question-flow.
-    const events = turnEventsList[index] ?? [];
     const resultsByCallId = new Map();
     events.forEach((event) => {
       if (event.type === 'tool_result') resultsByCallId.set(event.tool_call_id, event);
@@ -100,37 +138,6 @@ function turnsToMessages(turns, artifacts = [], turnEventsList = []) {
     });
   });
   return messages;
-}
-
-export function extractToolCalls(events) {
-  const results = new Map();
-  (events ?? []).forEach((event) => {
-    if (event.type === 'tool_result') results.set(event.tool_call_id, event);
-  });
-
-  const calls = [];
-  (events ?? []).forEach((event) => {
-    if (event.type !== 'assistant_message') return;
-    (event.tool_calls ?? []).forEach((call) => {
-      const resultEvent = results.get(call.id);
-      let args = {};
-      try {
-        args = JSON.parse(call.arguments ?? '{}');
-      } catch {
-        args = {};
-      }
-      calls.push({
-        toolCallId: call.id,
-        toolName: call.name,
-        arguments: args,
-        result: resultEvent?.display_result ?? resultEvent?.result,
-        status: resultEvent?.status ?? 'running',
-        durationS: resultEvent?.duration_s,
-        ...(resultEvent?.metadata?.skill_title && { title: resultEvent.metadata.skill_title }),
-      });
-    });
-  });
-  return calls;
 }
 
 export async function fetchTurnEvents(turnId) {

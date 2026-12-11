@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 
+import { getConfig } from '../../scripts/nx.js';
 import { loadStyle } from '../../utils/utils.js';
 import { fetchMarketplace } from '../marketplace/marketplace-utils.js';
 import {
@@ -18,6 +19,7 @@ const [buttonStyle, style] = await Promise.all([
 ]);
 
 const README_ERROR = 'Could not load the README.';
+const { codeBase } = getConfig();
 
 const normalizeHref = (value) => toUrl(value)?.href.replace(/\/$/, '');
 
@@ -152,6 +154,14 @@ class NxMarketplaceDetails extends LitElement {
         <div class="info">
           <h1>${item.title}</h1>
           ${item.status ? html`<p class="status">${item.status}</p>` : nothing}
+          ${item.owner?.toLowerCase() === 'adobe' ? html`
+            <p class="byline">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <use href="${codeBase}/img/icons/s2-icon-byadobe-20-n.svg#icon" width="100%" height="100%"></use>
+              </svg>
+              <span class="byline-text">By Adobe</span>
+            </p>
+          ` : nothing}
           ${item.description ? html`<p class="description">${item.description}</p>` : nothing}
           <div class="actions">
             <a

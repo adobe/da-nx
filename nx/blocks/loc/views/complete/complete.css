@@ -17,3 +17,92 @@
     display: block;
   }
 }
+
+.pages {
+  max-width: 960px;
+  margin: 0 auto 60px;
+
+  h2 {
+    font-size: 22px;
+    margin: 0 0 12px;
+  }
+}
+
+.page-group {
+  background-color: var(--s2-gray-50);
+  border: 1px solid var(--s2-gray-200);
+  border-bottom: none;
+
+  &:first-of-type {
+    border-radius: var(--s2-corner-radius-500) var(--s2-corner-radius-500) 0 0;
+  }
+
+  &:last-of-type {
+    border-bottom: 1px solid var(--s2-gray-200);
+    border-radius: 0 0 var(--s2-corner-radius-500) var(--s2-corner-radius-500);
+  }
+
+  &:only-of-type {
+    border-radius: var(--s2-corner-radius-500);
+  }
+
+  summary {
+    display: grid;
+    grid-template-columns: 18px 1fr 1fr 120px 140px;
+    gap: 12px;
+    align-items: center;
+    padding: 16px 24px;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: "";
+      width: 18px;
+      height: 18px;
+      background-color: currentcolor;
+      mask: url("https://da.live/nx/img/icons/Smock_ChevronRight_18_N.svg") center / 18px no-repeat;
+      transition: transform 0.2s ease-in-out;
+    }
+
+    &:hover {
+      background-color: var(--s2-gray-100);
+    }
+  }
+
+  &[open] summary::before {
+    transform: rotate(90deg);
+  }
+
+  .group-name {
+    font-weight: 700;
+  }
+
+  .group-location,
+  .group-count {
+    color: var(--s2-gray-700);
+  }
+
+  ul {
+    margin: 0;
+    padding: 0 24px 12px;
+    list-style: none;
+  }
+
+  .page {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid var(--s2-gray-200);
+  }
+
+  .page-path {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
