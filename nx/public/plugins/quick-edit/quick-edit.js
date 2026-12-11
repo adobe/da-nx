@@ -153,6 +153,8 @@ function setupParentController(reloadCallback, { partialReload }) {
       reload: reloadCallback,
       port,
       readOnly: config?.canWrite !== true,
+      // Site config (aem.assets.disableLocalUpload): images come from AEM Assets only.
+      disableLocalUpload: config?.disableLocalUpload === true,
       partialReload,
     };
     setupDropListeners(ctx);
