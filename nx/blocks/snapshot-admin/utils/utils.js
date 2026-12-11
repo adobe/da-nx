@@ -28,6 +28,8 @@ export function setOrgSite(org, site) {
   api = createApi(org, site);
 }
 
+export const getOrgSite = () => ({ ...current });
+
 export const saveManifest = (name, manifest) => api.saveManifest({ name, manifest });
 
 export const reviewSnapshot = (name, state) => api.review({ name, state });
