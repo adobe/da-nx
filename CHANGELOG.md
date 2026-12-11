@@ -1,3 +1,10 @@
+## [1.78.1](https://github.com/adobe/da-nx/compare/v1.78.0...v1.78.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** validate app host and pin IMS token postMessage origin ([#1126](https://github.com/adobe/da-nx/issues/1126)) ([dea062c](https://github.com/adobe/da-nx/commit/dea062cd9bbfae14ea23b31b003b6feaee8603b3)), closes [#1127](https://github.com/adobe/da-nx/issues/1127)
+
 # [1.78.0](https://github.com/adobe/da-nx/compare/v1.77.0...v1.78.0) (2026-12-11)
 
 
