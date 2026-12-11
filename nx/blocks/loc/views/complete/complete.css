@@ -64,7 +64,7 @@
       width: 18px;
       height: 18px;
       background-color: currentcolor;
-      mask: url("/blocks/browse/img/Smock_ChevronRight_18_N.svg") center / 18px no-repeat;
+      mask: url("https://da.live/nx/img/icons/Smock_ChevronRight_18_N.svg") center / 18px no-repeat;
       transition: transform 0.2s ease-in-out;
     }
 
