@@ -35,8 +35,10 @@ export function getSiteOrigin({ org, site, ref = 'main', domain }) {
  * @param {string} opts.token
  * @returns {Promise<Response>} Rejects without sending the token if the origin is invalid
  */
-export async function previewLogin({ token, ...site }) {
-  return fetch(`${getSiteOrigin(site)}/gimme_cookie`, {
+export async function previewLogin({
+  org, site, ref, domain, token,
+}) {
+  return fetch(`${getSiteOrigin({ org, site, ref, domain })}/gimme_cookie`, {
     credentials: 'include',
     headers: { Authorization: `Bearer ${token}` },
   });
