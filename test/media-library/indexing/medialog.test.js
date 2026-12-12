@@ -423,6 +423,92 @@ describe('medialog indexing', () => {
     expect(idx[0].doc).to.equal('');
   });
 
+  const editorUpload = {
+    operation: 'ingest',
+    path: 'https://main--blog--adobe.aem.page/media_abc123.png',
+    mediaHash: 'abc123',
+    contentType: 'image/png',
+    timestamp: 2,
+    user: 'author@example.com',
+  };
+
+  it('processStandaloneUploads keeps an upload without a name or page on Helix 6 sites only', () => {
+    const legacy = [];
+    expect(processStandaloneUploads(legacy, [editorUpload], new Set(), org, repo)).to.equal(0);
+    const hlx6 = [];
+    const added = processStandaloneUploads(hlx6, [editorUpload], new Set(), org, repo, {
+      hlx6: true,
+    });
+    expect(added).to.equal(1);
+    expect(hlx6[0]).to.include({
+      hash: 'abc123',
+      doc: '',
+      originalPath: '',
+      displayName: 'media_abc123.png',
+      user: 'author@example.com',
+      type: 'image',
+    });
+  });
+
+  it('buildPageMediaFromMedialog keeps an upload without a name or page on Helix 6 sites only', () => {
+    const unlink = { operation: 'unlink', path: '/docs/pic.png', timestamp: 3 };
+    const legacy = buildPageMediaFromMedialog([editorUpload, unlink], org, repo);
+    expect(legacy.standaloneBuffer).to.deep.equal([]);
+    const hlx6 = buildPageMediaFromMedialog(
+      [editorUpload, unlink],
+      org,
+      repo,
+      new Map(),
+      new Map(),
+      { hlx6: true },
+    );
+    expect(hlx6.standaloneBuffer).to.deep.equal([editorUpload]);
+  });
+
+  it('lists Helix 6 uploads and the media_ images of previewed pages in incremental builds', async () => {
+    const pageHash = '11168d4383ce0b85c3b9cc85a9ec14d758275e23c';
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('index-meta.json')) {
+        return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+      }
+      if (url.includes('index.json')) return Response.json({ media: { data: [] } });
+      if (url.includes('/medialog/')) return Response.json({ entries: [editorUpload] });
+      if (url.includes('/log/')) {
+        return Response.json({
+          entries: [{
+            path: '/docs/a', method: 'POST', route: 'preview', timestamp: 3, status: 200, user: 'editor@example.com',
+          }],
+        });
+      }
+      if (url.startsWith('https://etc.example/cors')) {
+        return new Response(`![][image0]\n\n[image0]: ./media_${pageHash}.jpg#width=43\\&height=43\n`);
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+        imsToken: 'test',
+        sourceOrigin: AEM_API_ORIGIN,
+        daEtcOrigin: 'https://etc.example',
+      });
+      expect(result.map(({
+        hash, doc, user, timestamp,
+      }) => ({
+        hash, doc, user, timestamp,
+      }))).to.have.deep.members([
+        {
+          hash: 'abc123', doc: '', user: 'author@example.com', timestamp: 2,
+        },
+        {
+          hash: pageHash, doc: '/docs/a.md', user: 'editor@example.com', timestamp: 3,
+        },
+      ]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
   it('removeOrOrphanMedia re-homes same-site row as unused', () => {
     const idx = [{
       hash: 'h1',

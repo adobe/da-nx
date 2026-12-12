@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { toExternalMediaEntry, toLinkedContentEntry } from '../../../nx/blocks/media-library/indexing/parse.js';
 import { processLinkedContent } from '../../../nx/blocks/media-library/indexing/worker/linked-content.js';
 import { processLinkedContent as processMainLinkedContent } from '../../../nx/blocks/media-library/indexing/linked-content.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('verified linked references', () => {
   [['worker', processLinkedContent], ['main', processMainLinkedContent]].forEach(([mode, process]) => {
@@ -117,6 +118,52 @@ describe('verified linked references', () => {
         fetchStub.restore();
       }
     });
+  });
+
+  it('worker: adds page images missing from the index on Helix 6 sites only', async () => {
+    const hash = '17020040091386ba8acb852ccc772595a2221787b';
+    const pages = [
+      { path: '/docs/a', timestamp: 5, user: 'author@example.com' },
+      { path: '/docs/a', timestamp: 3, user: 'old@example.com' },
+      { path: '/docs/b', timestamp: 4, user: 'other@example.com' },
+    ];
+    const usage = () => ({
+      images: new Map([
+        [`/media_${hash}.png`, ['/docs/a.md', '/docs/b.md']],
+        ['/media/logo.png', ['/docs/a.md']],
+      ]),
+      videos: new Map(),
+      svgs: new Map(),
+      pdfs: new Map(),
+      fragments: new Map(),
+      externalMedia: new Map(),
+      successfulPages: new Set(['/docs/a.md']),
+    });
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+    try {
+      const legacy = [];
+      await processLinkedContent(legacy, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage(), {
+        sourceOrigin: 'https://admin.da.live',
+      });
+      expect(legacy).to.deep.equal([]);
+      const hlx6 = [];
+      await processLinkedContent(hlx6, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage(), {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(hlx6).to.have.lengthOf(1);
+      expect(hlx6[0]).to.include({
+        hash,
+        url: `https://main--blog--adobe.aem.live/media_${hash}.png`,
+        doc: '/docs/a.md',
+        timestamp: 5,
+        user: 'author@example.com',
+        operation: 'reuse',
+        type: 'image',
+        displayName: `media_${hash}.png`,
+      });
+    } finally {
+      fetchStub.restore();
+    }
   });
 });
 
