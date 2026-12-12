@@ -459,4 +459,19 @@ describe('createSitePacedFetch', () => {
 
     expect(calls).to.deep.equal([500]);
   });
+
+  it('waits a second after a response near the site limit', async () => {
+    const { delay, now } = recordingDelay();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(now());
+      return response(200, { 'x-ratelimit-rate': '7.0', 'x-ratelimit-limit': '10' });
+    };
+    const siteFetch = createSitePacedFetch({ fetchFn, delay, now });
+
+    await siteFetch('https://api.aem.live/o/sites/one/source/a.json');
+    await siteFetch('https://api.aem.live/o/sites/one/source/b.json');
+
+    expect(starts).to.deep.equal([0, 1000]);
+  });
 });
