@@ -44,10 +44,11 @@ describe('parse', () => {
     }
   });
 
-  it('collects media bus references written as ./media_ in siteMedia', async () => {
+  it('collects media bus references of the site itself in siteMedia', async () => {
     const own = '1582c5835864f1985d793bffb69a463d22aef596b';
+    const absolute = '3582c5835864f1985d793bffb69a463d22aef596b';
     const other = '2582c5835864f1985d793bffb69a463d22aef596b';
-    const md = `![][image0]\n\n[logo](https://main--other--elsewhere.aem.page/media_${other}.png)\n\n[image0]: ./media_${own}.png#width=97&height=61\n`;
+    const md = `![][image0]\n![][image1]\n\n[logo](https://main--other--elsewhere.aem.page/media_${other}.png)\n\n[image0]: ./media_${own}.png#width=97&height=61\n[image1]: https://main--blog--adobe.aem.page/media_${absolute}.png#width=97&height=61\n`;
     const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => new Response(md));
     try {
       const usage = await buildUsageMap(
@@ -59,8 +60,12 @@ describe('parse', () => {
         null,
         { daEtcOrigin: 'https://proxy.example' },
       );
-      expect([...usage.images.keys()]).to.have.members([`/media_${own}.png`, `/media_${other}.png`]);
-      expect([...usage.siteMedia]).to.deep.equal([`/media_${own}.png`]);
+      expect([...usage.images.keys()]).to.have.members([
+        `/media_${own}.png`,
+        `/media_${absolute}.png`,
+        `/media_${other}.png`,
+      ]);
+      expect([...usage.siteMedia]).to.have.members([`/media_${own}.png`, `/media_${absolute}.png`]);
     } finally {
       fetchStub.restore();
     }
