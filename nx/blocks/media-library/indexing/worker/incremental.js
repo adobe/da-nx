@@ -43,6 +43,7 @@ import {
 } from '../parse-utils.js';
 import { buildMediaSheet, buildUsageSheet, buildUsageMap } from '../sheets.js';
 import {
+  AEM_API_ORIGIN,
   IndexConfig,
   IndexFiles,
   SheetNames,
@@ -419,6 +420,7 @@ export async function buildIncrementalIndex(
     referencedHashes,
     org,
     repo,
+    { hlx6: sourceOrigin === AEM_API_ORIGIN },
   );
   mergeSourceAliases({ index: updatedIndex, medialogEntries, org, repo });
   await reconcileSourceAliases({

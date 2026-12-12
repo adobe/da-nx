@@ -19,7 +19,7 @@ import {
 } from '../parse.js';
 import { normalizePath } from '../parse-utils.js';
 import { buildUsageMap } from './parse.js';
-import { Operation } from '../../core/constants.js';
+import { AEM_API_ORIGIN, Operation } from '../../core/constants.js';
 import {
   isIndexedExternalMediaOperation,
   isIndexedExternalMediaEntry,
@@ -194,7 +194,14 @@ export async function processLinkedContent(
     }
   });
 
-  const mediaReferences = reconcileMediaReferences({ index: updatedIndex, usageMap });
+  const mediaReferences = reconcileMediaReferences({
+    index: updatedIndex,
+    usageMap,
+    pageEvents: pages,
+    hlx6: context?.sourceOrigin === AEM_API_ORIGIN,
+    org,
+    repo,
+  });
   added += mediaReferences.added;
   removed += mediaReferences.removed;
 

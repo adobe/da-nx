@@ -87,6 +87,10 @@ export function buildCanonicalTimestampMap(medialogEntries) {
   return canonicalTimestamps;
 }
 
+// Helix 6 logs editor uploads with neither a name nor a page
+const isStandaloneUpload = (media, hlx6) => !media.resourcePath
+  && (!!media.originalFilename || (hlx6 && media.operation === 'ingest' && !!media.mediaHash));
+
 /**
  * Groups medialog entries by page path and separates standalone uploads.
  * Returns a map of page paths to their media entries, and a buffer of standalone uploads.
@@ -97,12 +101,13 @@ export function buildPageMediaFromMedialog(
   repo,
   existingIndex = new Map(),
   canonicalTimestamps = new Map(),
+  { hlx6 = false } = {},
 ) {
   const pageMediaMap = new Map();
   const standaloneBuffer = [];
 
   medialogEntries.forEach((media) => {
-    if (media.originalFilename && !media.resourcePath) {
+    if (isStandaloneUpload(media, hlx6)) {
       standaloneBuffer.push(media);
       return;
     }
@@ -427,7 +432,31 @@ export function processPageMediaUpdates(
   return { added, removed: 0 };
 }
 
-export function reconcileMediaReferences({ index, usageMap }) {
+function toPageImageEntry({
+  path, doc, event = {}, org, repo,
+}) {
+  const key = getDedupeKey(path).replace(/^\//, '');
+  return createMedialogEntry({
+    path,
+    mediaHash: key.slice('media_'.length, key.lastIndexOf('.')),
+    operation: 'reuse',
+    timestamp: event.timestamp,
+    user: event.user,
+  }, { doc, org, repo });
+}
+
+function getLatestPageEvents(pageEvents) {
+  const latest = new Map();
+  pageEvents.forEach((event) => {
+    const doc = normalizePath(event.path);
+    if (!(latest.get(doc)?.timestamp >= event.timestamp)) latest.set(doc, event);
+  });
+  return latest;
+}
+
+export function reconcileMediaReferences({
+  index, usageMap, pageEvents = [], hlx6 = false, org, repo,
+}) {
   const assets = new Map();
   index.forEach((entry) => {
     if (entry.type !== 'image' || isIndexedExternalMediaOperation(entry)
@@ -439,7 +468,11 @@ export function reconcileMediaReferences({ index, usageMap }) {
   });
 
   usageMap.images?.forEach((pages, path) => {
-    const asset = assets.get(getDedupeKey(path).replace(/^\/(?=media_)/, ''));
+    const key = getDedupeKey(path).replace(/^\/(?=media_)/, '');
+    if (hlx6 && key.startsWith('media_') && !assets.has(key)) {
+      assets.set(key, { entries: [], pages: new Set(), path });
+    }
+    const asset = assets.get(key);
     if (!asset) return;
     pages.forEach((page) => {
       const doc = normalizePath(page);
@@ -449,7 +482,8 @@ export function reconcileMediaReferences({ index, usageMap }) {
 
   let added = 0;
   let removed = 0;
-  assets.forEach(({ entries, pages }) => {
+  const latestEvents = getLatestPageEvents(pageEvents);
+  assets.forEach(({ entries, pages, path }) => {
     const retainedDocs = new Set();
     entries.forEach((entry) => {
       if (!entry.doc) return;
@@ -462,7 +496,11 @@ export function reconcileMediaReferences({ index, usageMap }) {
     });
     pages.forEach((doc) => {
       if (!retainedDocs.has(doc)) {
-        index.push({ ...entries[0], doc });
+        index.push(entries[0]
+          ? { ...entries[0], doc }
+          : toPageImageEntry({
+            path, doc, event: latestEvents.get(doc), org, repo,
+          }));
         retainedDocs.add(doc);
         added += 1;
       }
@@ -500,9 +538,10 @@ export function processStandaloneUploads(
   referencedHashes,
   org,
   repo,
+  { hlx6 = false } = {},
 ) {
   let added = 0;
-  const standaloneUploads = medialogEntries.filter((m) => !m.resourcePath && m.originalFilename);
+  const standaloneUploads = medialogEntries.filter((m) => isStandaloneUpload(m, hlx6));
 
   standaloneUploads.forEach((media) => {
     if (!referencedHashes.has(media.mediaHash)) {
