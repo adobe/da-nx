@@ -42,7 +42,7 @@ import {
 } from '../parse-utils.js';
 import { buildMediaSheet } from '../sheets.js';
 import { canonicalizeMediaUrl } from '../../core/urls.js';
-import { AEM_API_ORIGIN, IndexFiles } from '../../core/constants.js';
+import { IndexFiles } from '../../core/constants.js';
 
 const PERF_TAG = 'phase3-split-sheets';
 const INDEX_SCHEMA_VERSION = 2;
@@ -375,7 +375,7 @@ export async function buildFullIndex(
     repo,
     new Map(),
     canonicalTimestamps,
-    { hlx6: sourceOrigin === AEM_API_ORIGIN },
+    { sourceOrigin },
   );
   const { entryMap, referencedHashes } = pageMediaToEntryMap(pageMediaMap);
   perf.medialog.matched = entryMap.size;

@@ -16,6 +16,8 @@ const MD_REF_DEF_RE = /^\[([^\]]+)\]:\s*(.+)$/gm; // Reference-style link defini
 const MD_AUTOLINK_RE = /<(https?:\/\/[^>]+|\/[^>\s]*)>/g;
 const HTML_MEDIA_ATTR_RE = /<(?:img|video|audio|source|iframe)\b[^>]*\b(src|srcset|poster)=["']([^"']+)["'][^>]*>/gi;
 const HTML_ANCHOR_RE = /<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi;
+// Helix 6 pages reference media as ./media_<hash>; the media bus serves it from the root
+const MEDIA_BUS_REF_RE = /^\.\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
 
 /**
  * Normalizes path (removes query/hash, adds .md for pages)
@@ -97,8 +99,7 @@ function toPath(href) {
   } catch {
     // Not a valid URL, treat as relative path
     const path = u.split('?')[0].split('#')[0];
-    // Helix 6 pages reference media as ./media_<hash>; the media bus serves it from the root
-    return /^\.\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i.test(path) ? path.slice(1) : path;
+    return MEDIA_BUS_REF_RE.test(path) ? path.slice(1) : path;
   }
 }
 
@@ -202,6 +203,20 @@ export function extractImageUrls(content, isHtml = false) {
     urls
       .filter((u) => imagePattern.test(pathPart(u)) && !isExternalUrl(u))
       .map((u) => toPath(u)),
+  )];
+}
+
+/**
+ * Extract Helix 6 media bus references (./media_<hash>.<ext>) as root paths
+ */
+export function extractSiteMediaPaths(content, isHtml = false) {
+  const urls = extractUrls(content, isHtml);
+  const pathPart = (u) => u.split('?')[0].split('#')[0];
+  return [...new Set(
+    urls
+      .map((u) => pathPart(u))
+      .filter((p) => MEDIA_BUS_REF_RE.test(p))
+      .map((p) => p.slice(1)),
   )];
 }
 

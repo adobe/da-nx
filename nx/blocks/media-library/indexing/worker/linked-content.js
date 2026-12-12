@@ -19,7 +19,7 @@ import {
 } from '../parse.js';
 import { normalizePath } from '../parse-utils.js';
 import { buildUsageMap } from './parse.js';
-import { AEM_API_ORIGIN, Operation } from '../../core/constants.js';
+import { Operation } from '../../core/constants.js';
 import {
   isIndexedExternalMediaOperation,
   isIndexedExternalMediaEntry,
@@ -198,7 +198,7 @@ export async function processLinkedContent(
     index: updatedIndex,
     usageMap,
     pageEvents: pages,
-    hlx6: context?.sourceOrigin === AEM_API_ORIGIN,
+    sourceOrigin: context?.sourceOrigin,
     org,
     repo,
   });
