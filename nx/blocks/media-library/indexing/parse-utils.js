@@ -10,6 +10,7 @@ import {
   Domains,
 } from '../core/constants.js';
 import { getExternalMediaTypeInfo } from '../core/media.js';
+import { isDeliveryStandaloneUrl } from '../core/urls.js';
 
 const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/gi;
 const MD_REF_DEF_RE = /^\[([^\]]+)\]:\s*(.+)$/gm; // Reference-style link definitions
@@ -18,6 +19,7 @@ const HTML_MEDIA_ATTR_RE = /<(?:img|video|audio|source|iframe)\b[^>]*\b(src|srcs
 const HTML_ANCHOR_RE = /<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi;
 // Helix 6 pages reference media as ./media_<hash>; the media bus serves it from the root
 const MEDIA_BUS_REF_RE = /^\.\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
+const MEDIA_BUS_PATH_RE = /^\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
 
 /**
  * Normalizes path (removes query/hash, adds .md for pages)
@@ -207,16 +209,19 @@ export function extractImageUrls(content, isHtml = false) {
 }
 
 /**
- * Extract Helix 6 media bus references (./media_<hash>.<ext>) as root paths
+ * Extract the site's own Helix 6 media bus references (./media_<hash>.<ext>,
+ * or the same on its aem.page or aem.live host) as root paths
  */
-export function extractSiteMediaPaths(content, isHtml = false) {
+export function extractSiteMediaPaths({
+  content, isHtml = false, org, repo,
+}) {
   const urls = extractUrls(content, isHtml);
-  const pathPart = (u) => u.split('?')[0].split('#')[0];
+  const isSiteRef = (u) => u.startsWith('./') || isDeliveryStandaloneUrl(u, org, repo);
   return [...new Set(
     urls
-      .map((u) => pathPart(u))
-      .filter((p) => MEDIA_BUS_REF_RE.test(p))
-      .map((p) => p.slice(1)),
+      .filter((u) => isSiteRef(u))
+      .map((u) => toPath(u))
+      .filter((p) => MEDIA_BUS_PATH_RE.test(p)),
   )];
 }
 

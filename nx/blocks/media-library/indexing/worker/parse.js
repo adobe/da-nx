@@ -136,7 +136,9 @@ export async function buildUsageMap(
     videos.forEach((v) => addToMap(usageMap.videos, v));
     images.forEach((i) => addToMap(usageMap.images, i));
     externalUrls.forEach((u) => addToExternalMedia(u));
-    extractSiteMediaPaths(md, isHtml).forEach((p) => usageMap.siteMedia.add(p));
+    extractSiteMediaPaths({
+      content: md, isHtml, org, repo,
+    }).forEach((p) => usageMap.siteMedia.add(p));
   };
 
   for (let batchStart = 0; batchStart < uniquePages.length; batchStart += batchSize) {
