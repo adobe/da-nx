@@ -137,6 +137,7 @@ describe('verified linked references', () => {
       pdfs: new Map(),
       fragments: new Map(),
       externalMedia: new Map(),
+      siteMedia: new Set([`/media_${hash}.png`]),
       successfulPages: new Set(['/docs/a.md']),
     });
     const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
@@ -161,6 +162,34 @@ describe('verified linked references', () => {
         type: 'image',
         displayName: `media_${hash}.png`,
       });
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('worker: adds no page image rows for media_ links to other sites or SVGs on Helix 6 sites', async () => {
+    const other = '27020040091386ba8acb852ccc772595a2221787b';
+    const svg = '37020040091386ba8acb852ccc772595a2221787b';
+    const usage = {
+      images: new Map([
+        [`/media_${other}.png`, ['/docs/a.md']],
+        [`/media_${svg}.svg`, ['/docs/a.md']],
+      ]),
+      videos: new Map(),
+      svgs: new Map(),
+      pdfs: new Map(),
+      fragments: new Map(),
+      externalMedia: new Map(),
+      siteMedia: new Set([`/media_${svg}.svg`]),
+      successfulPages: new Set(['/docs/a.md']),
+    };
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+    try {
+      const index = [];
+      await processLinkedContent(index, [], [{ path: '/docs/a', timestamp: 5 }], 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index).to.deep.equal([]);
     } finally {
       fetchStub.restore();
     }

@@ -44,6 +44,28 @@ describe('parse', () => {
     }
   });
 
+  it('collects media bus references written as ./media_ in siteMedia', async () => {
+    const own = '1582c5835864f1985d793bffb69a463d22aef596b';
+    const other = '2582c5835864f1985d793bffb69a463d22aef596b';
+    const md = `![][image0]\n\n[logo](https://main--other--elsewhere.aem.page/media_${other}.png)\n\n[image0]: ./media_${own}.png#width=97&height=61\n`;
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => new Response(md));
+    try {
+      const usage = await buildUsageMap(
+        [{ path: '/docs/a.md' }],
+        'adobe',
+        'blog',
+        'main',
+        null,
+        null,
+        { daEtcOrigin: 'https://proxy.example' },
+      );
+      expect([...usage.images.keys()]).to.have.members([`/media_${own}.png`, `/media_${other}.png`]);
+      expect([...usage.siteMedia]).to.deep.equal([`/media_${own}.png`]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
   describe('extractExternalMediaUrls', () => {
     describe('from markdown', () => {
       it('extracts external YouTube URLs', () => {

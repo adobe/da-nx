@@ -437,7 +437,7 @@ describe('medialog indexing', () => {
     expect(processStandaloneUploads(legacy, [editorUpload], new Set(), org, repo)).to.equal(0);
     const hlx6 = [];
     const added = processStandaloneUploads(hlx6, [editorUpload], new Set(), org, repo, {
-      hlx6: true,
+      sourceOrigin: AEM_API_ORIGIN,
     });
     expect(added).to.equal(1);
     expect(hlx6[0]).to.include({
@@ -450,6 +450,26 @@ describe('medialog indexing', () => {
     });
   });
 
+  it('processStandaloneUploads adds one row per upload and takes the name of a row with the same URL', () => {
+    const idx = [{
+      hash: 'abc123',
+      url: 'https://main--blog--adobe.aem.live/media_abc123.png',
+      doc: '/docs/a.md',
+      displayName: 'photo.png',
+      type: 'image',
+    }];
+    const added = processStandaloneUploads(
+      idx,
+      [editorUpload, { ...editorUpload, timestamp: 4 }],
+      new Set(),
+      org,
+      repo,
+      { sourceOrigin: AEM_API_ORIGIN },
+    );
+    expect(added).to.equal(1);
+    expect(idx[1]).to.include({ hash: 'abc123', doc: '', displayName: 'photo.png' });
+  });
+
   it('buildPageMediaFromMedialog keeps an upload without a name or page on Helix 6 sites only', () => {
     const unlink = { operation: 'unlink', path: '/docs/pic.png', timestamp: 3 };
     const legacy = buildPageMediaFromMedialog([editorUpload, unlink], org, repo);
@@ -460,7 +480,7 @@ describe('medialog indexing', () => {
       repo,
       new Map(),
       new Map(),
-      { hlx6: true },
+      { sourceOrigin: AEM_API_ORIGIN },
     );
     expect(hlx6.standaloneBuffer).to.deep.equal([editorUpload]);
   });
@@ -482,7 +502,7 @@ describe('medialog indexing', () => {
         });
       }
       if (url.startsWith('https://etc.example/cors')) {
-        return new Response(`![][image0]\n\n[image0]: ./media_${pageHash}.jpg#width=43\\&height=43\n`);
+        return new Response(`![][image0]\n\n[logo](https://main--other--elsewhere.aem.page/media_${'2'.repeat(41)}.png)\n\n[image0]: ./media_${pageHash}.jpg#width=43\\&height=43\n`);
       }
       throw new Error(`Unexpected fetch: ${url}`);
     });
