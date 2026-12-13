@@ -58,7 +58,7 @@ export async function getAemDetails({ path, signal }) {
   const request = hlx6
     ? () => status.get({ org, site, path: aemPath })
     : () => daFetch({ url, opts: { method: 'GET', signal } });
-  const limit = hlx6 ? await getSiteLimiter({ org, site }) : getLimiter(org, site);
+  const limit = await getSiteLimiter({ org, site }) ?? getLimiter(org, site);
 
   let resp;
   try {

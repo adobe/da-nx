@@ -1,5 +1,7 @@
 import { resolveSheetRules } from './sheetRules.js';
-import { structuredContentFromHtml } from './structuredContent.js';
+import {
+  isStructuredContent, structuredContentFromHtml, structuredContentToHtml,
+} from './structuredContent.js';
 
 /*
   This is a simple JSON to HTML converter that is used to convert the JSON data
@@ -21,13 +23,16 @@ const extractNonDataKeys = (obj) => {
 };
 
 /**
- * Converts sheet JSON to HTML, marking do-not-translate tabs, columns and rows.
- * @param {Object} json - Sheet JSON (single or multi-sheet).
+ * Converts sheet or structured content JSON to HTML, marking do-not-translate parts.
+ * @param {Object} json - Sheet JSON (single or multi-sheet) or structured content.
  * @param {Object} dntConfig - Parsed DNT config.
- * @param {string} [path] - Language-agnostic document path for `/path` rules.
+ * @param {Object} [options]
+ * @param {string} [options.path] - Language-agnostic document path for `/path` rules.
+ * @param {Object} [options.schema] - JSON schema of a structured content document.
  * @returns {string} HTML string.
  */
-const json2html = (json, dntConfig, path) => {
+const json2html = (json, dntConfig, { path, schema } = {}) => {
+  if (isStructuredContent(json)) return structuredContentToHtml({ json, schema });
   // Support both sheetRule config formats (plain object and Map-like)
   const sheetRules = dntConfig?.sheetRules || dntConfig?.get?.('sheetRules');
 

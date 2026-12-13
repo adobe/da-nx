@@ -250,10 +250,7 @@ export async function addDnt(inputText, config, { fileType = 'html', path, schem
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('./json2html.js');
-    const sc = await import('./structuredContent.js');
-    html = sc.isStructuredContent(json)
-      ? sc.structuredContentToHtml({ json, schema })
-      : json2html(json, rules, path);
+    html = json2html(json, rules, { path, schema });
   }
 
   if (fileType === 'html') {
