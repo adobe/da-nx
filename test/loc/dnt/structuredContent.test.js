@@ -4,6 +4,7 @@ import {
   addDnt as addGlaasDnt,
   removeDnt as removeGlaasDnt,
 } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
+import { splitHtml, rejoinHtml } from '../../../nx/blocks/loc/connectors/google/splitHtml.js';
 import { installFetch, makeSite, restoreFetch } from '../hlx6/mock-fetch.js';
 
 const SCHEMA = {
@@ -24,6 +25,7 @@ const SCHEMA = {
         count: { type: 'number' },
         zip: { type: 'string' },
         on: { type: 'boolean' },
+        id: { type: 'string', pattern: '.*' },
       },
     },
   },
@@ -115,6 +117,44 @@ describe('structured content translation', () => {
     expect(data.zip).to.equal(' 8001 ');
   });
 
+  it('keeps a large document intact when Google splits it', async () => {
+    const results = await Promise.all([0, 1, 2, 3].map(async (pad) => {
+      const doc = {
+        ...DOC,
+        metadata: { ...DOC.metadata, schemaName: `app${'x'.repeat(pad)}` },
+        data: { ...DOC.data, id: `${'😀'.repeat(3000)}${'a & b '.repeat(500)}` },
+      };
+      const html = await addDnt(JSON.stringify(doc), {}, { fileType: 'json', schema: SCHEMA });
+      const sent = splitHtml(html, 5000)
+        .map((chunk) => new TextDecoder().decode(new TextEncoder().encode(chunk)));
+      const json = await removeDnt({
+        org: 'org', site: 'site', html: rejoinHtml(sent.join('')), ext: 'json',
+      });
+      return JSON.parse(json).data.id === doc.data.id;
+    }));
+    expect(results).to.deep.equal([true, true, true, true]);
+  });
+
+  it('keeps the links of rich text as they are', async () => {
+    const body = '<p><a href="/x">Hi</a> <a href="https://main--other--org.aem.live/y">there</a></p>';
+    const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+    const expected = '<p><a href="/x">HI</a> <a href="https://main--other--org.aem.live/y">THERE</a></p>';
+    const html = await addDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html: translate(html), ext: 'json',
+    });
+    expect(JSON.parse(json).data.body).to.equal(expected);
+  });
+
+  it('reads a line break written as CRLF as one line break', async () => {
+    const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, intro: 'one\r\ntwo' } });
+    const html = await addDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html: translate(html), ext: 'json',
+    });
+    expect(JSON.parse(json).data.intro).to.equal('ONE\nTWO');
+  });
+
   it('does not translate structured content without its schema', async () => {
     let error;
     try {
@@ -143,6 +183,17 @@ describe('structured content translation', () => {
       const html = await addGlaasDnt(text, {}, { fileType: 'json', schema: SCHEMA });
       const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
       expect(JSON.parse(json)).to.deep.equal(TRANSLATED);
+    });
+
+    it('keeps the links of rich text as they are', async () => {
+      installFetch();
+      const { org, site } = makeSite({ hlx6: true });
+      const body = '<p><a href="/x">Hi</a> <a href="https://main--other--org.aem.live/y">there</a></p>';
+      const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+      const html = await addGlaasDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+      const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
+      expect(JSON.parse(json).data.body)
+        .to.equal('<p><a href="/x">HI</a> <a href="https://main--other--org.aem.live/y">THERE</a></p>');
     });
   });
 });

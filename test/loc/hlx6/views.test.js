@@ -335,6 +335,16 @@ describe('loc views on Helix 6', () => {
       expect(urls[0].error).to.equal('Error adding DNT to /app.json - Can\'t read the schema app (404).');
     });
 
+    it('does not send structured content without a schema name', async () => {
+      installFetch(({ url }) => {
+        if (url.endsWith('/.da/translate.json')) return json({ config: { data: [] } });
+        return json({ metadata: {}, data: { title: 'Hello' } });
+      });
+      const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', [{ suppliedPath: '/en/app.json' }], true);
+      expect(urls[0].error).to.equal('Error adding DNT to /app.json - It has no schemaName in its metadata.');
+      expect(calls.some((call) => call.url.includes('/.da/forms/schemas/'))).to.equal(false);
+    });
+
     it('counts copies saved with 201 as saved', async () => {
       installFetch(() => new Response('', { status: 201 }));
       const langs = [{ code: 'de', location: '/de' }];
