@@ -117,7 +117,9 @@ describe('nx2 fullscreen shell', () => {
     clock.restore();
     expect(send.called).to.equal(true);
     send.getCalls().forEach((call) => ports.push(call.args[2][0]));
-    return { iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0] };
+    return {
+      iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0], send,
+    };
   }
 
   [true, false].forEach((enabled) => {
@@ -190,7 +192,10 @@ describe('nx2 fullscreen shell', () => {
   });
 
   it('preserves the app URL and SDK handshake when hosted by nx2', async () => {
-    const { iframe, message, port } = await connectApp();
+    const {
+      iframe, message, port, send,
+    } = await connectApp();
+    expect(send.firstCall.args[1]).to.equal('http://localhost:3000');
     expect(iframe.dataset.appSrc).to.equal('http://localhost:3000/tools/open-chat/open-chat.html?nxver=2&ref=local');
     expect(message.ready).to.equal(true);
     expect(message.token).to.equal('test-token');

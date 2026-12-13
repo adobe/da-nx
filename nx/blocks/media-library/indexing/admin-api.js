@@ -1,5 +1,5 @@
 import { daFetch } from '../core/ims-adapter.js';
-import { DA_ADMIN, HLX_ADMIN } from '../../../utils/utils.js';
+import { DA_ADMIN } from '../../../utils/utils.js';
 import { etcFetch } from '../core/urls.js';
 import {
   IndexFiles,
@@ -90,18 +90,6 @@ const DEFAULT_TIMEFRAME_DAYS = 3650; /* 10 years */
 
 export async function fetchWithAuth(url, opts = {}) {
   return fetchWithAuthRaw(url, opts);
-}
-
-export async function fetchSidekickConfig(org, repo, ref = 'main') {
-  if (!org || !repo) return null;
-
-  try {
-    const resp = await fetchWithAuth(`${HLX_ADMIN}/sidekick/${org}/${repo}/${ref}/config.json`);
-    if (!resp.ok) return null;
-    return await resp.json();
-  } catch {
-    return null;
-  }
 }
 
 export function timestampToDuration(timestamp) {

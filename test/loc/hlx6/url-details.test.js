@@ -16,7 +16,7 @@ describe('loc url details', () => {
 
   it('reads the status from api.aem.live on Helix 6', async () => {
     const { org, site } = makeSite({ hlx6: true });
-    const details = await getAemDetails(`/${org}/${site}/en/index`);
+    const details = await getAemDetails({ path: `/${org}/${site}/en/index` });
     expect(calls[0].url).to.equal(`${AEM_API}/${org}/sites/${site}/status/en/`);
     expect(details.publish).to.equal('Never');
     expect(details.preview).to.not.equal('Never');
@@ -24,13 +24,13 @@ describe('loc url details', () => {
 
   it('keeps admin.hlx.page for legacy sites', async () => {
     const { org, site } = makeSite();
-    await getAemDetails(`/${org}/${site}/en/page`);
+    await getAemDetails({ path: `/${org}/${site}/en/page` });
     expect(calls[0].url).to.equal(`${HLX_ADMIN}/status/${org}/${site}/main/en/page`);
   });
 
   it('reads the legacy status when the site check fails, as main does', async () => {
     const { org, site } = makeSite({ pingFails: true });
-    const details = await getAemDetails(`/${org}/${site}/en/page`);
+    const details = await getAemDetails({ path: `/${org}/${site}/en/page` });
     expect(calls[0].url).to.equal(`${HLX_ADMIN}/status/${org}/${site}/main/en/page`);
     expect(details.publish).to.equal('Never');
   });

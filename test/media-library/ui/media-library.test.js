@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import '../../../nx/blocks/media-library/media-library.js';
 import { getAppState, updateAppState } from '../../../nx/blocks/media-library/core/state.js';
+import { clearMediaHashRuntimeHost } from '../../../nx/blocks/media-library/core/urls.js';
 
 describe('media-library startup', () => {
   let el;
@@ -11,6 +12,7 @@ describe('media-library startup', () => {
   let originalHref;
 
   beforeEach(() => {
+    clearMediaHashRuntimeHost();
     originalState = getAppState();
     originalFetch = window.fetch;
     originalImsSession = localStorage.getItem('nx-ims');
@@ -22,6 +24,7 @@ describe('media-library startup', () => {
 
   afterEach(() => {
     el.remove();
+    clearMediaHashRuntimeHost();
     window.history.replaceState({}, '', originalHref);
     window.fetch = originalFetch;
     if (originalImsSession === null) {
@@ -148,7 +151,6 @@ describe('media-library startup', () => {
     it(`retries authentication with Refresh after ${loginStatus || checkStatus}`, async () => {
       window.history.replaceState({}, '', '/nx/public/plugins/media-library/media-library.html#/org/site');
       const startup = sinon.stub(el, 'initialize');
-      sinon.stub(el, 'initializeMediaHashRuntimeHost').resolves();
       const load = sinon.stub(el, 'loadMediaData').callsFake(() => el.setMediaData([
         { url: '/image.png', type: 'image', doc: '' },
       ]));
@@ -260,7 +262,6 @@ describe('media-library startup', () => {
   it('rechecks the image on Refresh and restores the library when access succeeds', async () => {
     window.history.replaceState({}, '', '/nx/public/plugins/media-library/media-library.html#/org/site');
     const startup = sinon.stub(el, 'initialize');
-    sinon.stub(el, 'initializeMediaHashRuntimeHost').resolves();
     sinon.stub(el, 'loadMediaData').callsFake(() => el.setMediaData([
       { url: 'https://main--site--org.aem.page/image.png', type: 'image', doc: '' },
     ]));
@@ -321,11 +322,10 @@ describe('media-library startup', () => {
     expect(el._previewChecking).to.equal(false);
   });
 
-  it('loads public images without requesting index.md or preview login', async () => {
+  it('loads public hashed previews without requesting Sidekick config or preview login', async () => {
     const startup = sinon.stub(el, 'initialize');
-    sinon.stub(el, 'initializeMediaHashRuntimeHost').resolves();
     sinon.stub(el, 'loadMediaData').callsFake(() => el.setMediaData([
-      { url: '/image.png', type: 'image' },
+      { url: '/media_test.png', type: 'image' },
     ]));
     window.fetch = sinon.stub().callsFake(async (url) => {
       if (url.includes('/list/')) return Response.json([{ name: 'index.html' }]);
@@ -338,7 +338,12 @@ describe('media-library startup', () => {
     await el.initialize();
     expect(el.siteAuthInfo.requiresAuth).to.equal(false);
     expect(window.fetch.getCalls().some((call) => (
-      call.args[0].includes('/index.md') || call.args[0].includes('gimme_cookie')
+      call.args[0] === 'https://main--site--org.aem.page/media_test.png'
+    ))).to.equal(true);
+    expect(window.fetch.getCalls().some((call) => (
+      call.args[0].includes('/index.md')
+      || call.args[0].includes('/sidekick/')
+      || call.args[0].includes('gimme_cookie')
     ))).to.equal(false);
   });
 
