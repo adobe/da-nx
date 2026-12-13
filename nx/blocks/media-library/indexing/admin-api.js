@@ -1,7 +1,7 @@
 import { daFetch } from '../core/ims-adapter.js';
 import { etcFetch } from '../core/urls.js';
 import { fetchSource, saveSource, listSource } from '../core/source.js';
-import { createRateLimiter } from '../core/rate-limit.js';
+import { createLimiter } from '../../../../nx2/utils/rate-limit.js';
 import {
   IndexFiles,
   ExternalMedia,
@@ -18,7 +18,7 @@ const AEM_SITE_AUTH_DENIED = new Set([401, 403]);
 
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-const aemPageMarkdownLimiter = createRateLimiter(AEM_PAGE_MARKDOWN_RATE);
+const aemPageMarkdownLimit = createLimiter({ rate: AEM_PAGE_MARKDOWN_RATE, maxInFlight: Infinity });
 
 async function fetchWithAuthRaw(url, opts = {}) {
   return daFetch(url, opts);
@@ -734,11 +734,9 @@ export async function getSiteTokenHeaders(org, site, ref = 'main') {
 
 async function fetchAemPageMarkdownWithRetry(url, headers = null, maxRetries = 1) {
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    await aemPageMarkdownLimiter.acquire();
     const opts = {};
     if (headers) opts.headers = headers;
-    const res = await etcFetch(appendNoCacheParam(url), 'cors', opts);
-    aemPageMarkdownLimiter.handleResponse(res);
+    const res = await aemPageMarkdownLimit(() => etcFetch(appendNoCacheParam(url), 'cors', opts));
 
     if (res.status === 429 && attempt < maxRetries) {
       const headerVal = parseInt(res.headers.get('x-retry-after') || res.headers.get('retry-after'), 10);
@@ -747,13 +745,13 @@ async function fetchAemPageMarkdownWithRetry(url, headers = null, maxRetries = 1
         // eslint-disable-next-line no-console
         console.log(`[aem-page] 429 rate limit hit, backing off ${retryAfter}s (attempt ${attempt + 1}/${maxRetries + 1})`);
       }
-      aemPageMarkdownLimiter.backoff(retryAfter);
+      aemPageMarkdownLimit.pause(retryAfter * 1000);
       // eslint-disable-next-line no-continue
       continue;
     }
 
     if (res.status === 503 && attempt < maxRetries) {
-      aemPageMarkdownLimiter.backoff(2 ** attempt);
+      aemPageMarkdownLimit.pause(2 ** attempt * 1000);
       // eslint-disable-next-line no-continue
       continue;
     }

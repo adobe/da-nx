@@ -1,7 +1,7 @@
 import { daFetch } from './ims-adapter.js';
 import { DA_ADMIN, HLX_ADMIN } from '../../../utils/utils.js';
 import { AEM_API_ORIGIN } from './constants.js';
-import { defaultDelay as sleep } from './rate-limit.js';
+import { sleep } from '../../../../nx2/utils/rate-limit.js';
 import {
   getSourceUrl,
   getListUrl,
