@@ -86,11 +86,13 @@ export function structuredContentToHtml({ json, schema }) {
   return dom.documentElement.outerHTML;
 }
 
+const keepEdges = (source, value) => `${source.match(/^\s*/)[0]}${value.trim()}${source.match(/\s*$/)[0]}`;
+
 function setValue(json, pointer, value) {
   const keys = pointer.split('/').slice(1).map(unescapeKey);
   const last = keys.pop();
   const parent = keys.reduce((obj, key) => obj?.[key], json);
-  if (typeof parent?.[last] === 'string') parent[last] = value;
+  if (typeof parent?.[last] === 'string') parent[last] = keepEdges(parent[last], value);
 }
 
 /**
