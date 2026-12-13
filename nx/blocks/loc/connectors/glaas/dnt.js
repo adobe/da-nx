@@ -3,6 +3,7 @@ import {
 } from './imageSelections.js';
 import { LOC_VIDEOS_KEY } from './videoSelections.js';
 import { checkSite } from '../../utils/source.js';
+import { VALUE_SELECTOR } from '../../dnt/structuredContent.js';
 
 // Data attribute stashing a marked <img>'s original absolute src before it gets relativized
 // below - collectMultimodalImageUrls/rewriteContentDaLiveImageUrls (multimodalApi.js) read
@@ -196,7 +197,7 @@ const processAltText = (document) => {
 };
 
 function makeHrefsRelative(document) {
-  const els = document.querySelectorAll('[href^="https://main--"]');
+  const els = document.querySelectorAll(`[href^="https://main--"]:not(${VALUE_SELECTOR} *)`);
   els.forEach((el) => {
     const url = new URL(el.href);
     el.href = `${url.pathname}${url.search}${url.hash}`;
@@ -294,7 +295,7 @@ function resetIcons(doc) {
 }
 
 function resetHrefs(doc, org, repo) {
-  const anchors = doc.querySelectorAll('[href^="/"]');
+  const anchors = doc.querySelectorAll(`[href^="/"]:not(${VALUE_SELECTOR} *)`);
   anchors.forEach((a) => {
     const href = a.getAttribute('href');
     a.href = `https://main--${repo}--${org}.aem.page${href}`;

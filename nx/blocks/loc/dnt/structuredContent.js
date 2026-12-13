@@ -3,6 +3,13 @@
 const DOC_TYPE = 'sc-doc';
 const VALUE_TYPE = 'sc-value';
 
+export const VALUE_SELECTOR = `[data-type="${VALUE_TYPE}"]`;
+
+const toBase64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (byte) => (
+  String.fromCharCode(byte))).join(''));
+const fromBase64 = (base64) => new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => (
+  char.charCodeAt(0))));
+
 export const isStructuredContent = (json) => !json?.[':type'] && !!json?.data
   && typeof json.data === 'object' && !Array.isArray(json.data);
 
@@ -41,7 +48,7 @@ function textValues({
 }
 
 function setText(el, value) {
-  value.split('\n').forEach((line, index) => {
+  value.split(/\r?\n/).forEach((line, index) => {
     if (index) el.append(el.ownerDocument.createElement('br'));
     el.append(line);
   });
@@ -66,7 +73,7 @@ export function structuredContentToHtml({ json, schema }) {
   const source = dom.createElement('div');
   source.setAttribute('data-type', DOC_TYPE);
   source.setAttribute('translate', 'no');
-  source.textContent = JSON.stringify(json);
+  source.textContent = toBase64(JSON.stringify(json));
   dom.body.append(source);
 
   textValues({
@@ -103,8 +110,8 @@ function setValue(json, pointer, value) {
 export function structuredContentFromHtml(dom) {
   const source = dom.querySelector(`[data-type="${DOC_TYPE}"]`);
   if (!source) return undefined;
-  const json = JSON.parse(source.textContent);
-  dom.querySelectorAll(`[data-type="${VALUE_TYPE}"]`).forEach((el) => {
+  const json = JSON.parse(fromBase64(source.textContent));
+  dom.querySelectorAll(VALUE_SELECTOR).forEach((el) => {
     const value = el.getAttribute('markup') === 'yes' ? el.innerHTML : getText(el);
     setValue(json, el.getAttribute('key'), value);
   });

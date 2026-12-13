@@ -74,6 +74,7 @@ export async function getUrls(
       const json = parseJson(content);
       if (!isStructuredContent(json)) return undefined;
       const name = json.metadata?.schemaName;
+      if (!name) throw new Error('It has no schemaName in its metadata.');
       if (!schemas.has(name)) schemas.set(name, readSchema(org, site, name));
       return schemas.get(name);
     };
