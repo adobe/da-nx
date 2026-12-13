@@ -4,6 +4,7 @@ import createProjectData from '../../../nx/blocks/loc/views/dashboard/project-da
 import { rolloutLang } from '../../../nx/blocks/loc/views/rollout/index.js';
 import { getUrls, copySourceLangs } from '../../../nx/blocks/loc/views/translate/index.js';
 import { fetchBlockSchema, fetchKeywordsFile } from '../../../nx/blocks/loc/connectors/glaas/translationMetadata.js';
+import { addDnt, removeDnt } from '../../../nx/blocks/loc/dnt/dnt.js';
 import '../../../nx/blocks/loc/views/validate/validate.js';
 import '../../../nx/blocks/loc/views/dashboard/dashboard.js';
 import {
@@ -299,6 +300,39 @@ describe('loc views on Helix 6', () => {
       });
       const { urls } = await getUrls(org, site, {}, '/en', '/en', [{ suppliedPath: '/en/page' }], true);
       expect(urls[0].error).to.equal('Error fetching content from /en/page.html - No answer');
+    });
+
+    it('reads the schema of structured content from the source bus once', async () => {
+      const doc = { metadata: { schemaName: 'app' }, data: { title: 'Hello' } };
+      const schema = {
+        type: 'object',
+        properties: { data: { type: 'object', properties: { title: { type: 'string' } } } },
+      };
+      const schemaUrl = `${base}/.da/forms/schemas/app.json`;
+      installFetch(({ url }) => {
+        if (url.endsWith('/.da/translate.json')) return json({ config: { data: [] } });
+        if (url === schemaUrl) return json(schema);
+        return json(doc);
+      });
+      const paths = [{ suppliedPath: '/en/app.json' }, { suppliedPath: '/en/other.json' }];
+      const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', paths, true);
+      expect(urls.map((url) => url.error)).to.deep.equal([undefined, undefined]);
+      expect(calls.filter((call) => call.url === schemaUrl).length).to.equal(1);
+      const html = urls[0].content.replace('>Hello<', '>Hallo<');
+      const translated = await removeDnt({
+        org, site, html, ext: 'json',
+      });
+      expect(JSON.parse(translated).data.title).to.equal('Hallo');
+    });
+
+    it('does not send structured content whose schema it cannot read', async () => {
+      installFetch(({ url }) => {
+        if (url.endsWith('/.da/translate.json')) return json({ config: { data: [] } });
+        if (url.includes('/.da/forms/schemas/')) return new Response('', { status: 404 });
+        return json({ metadata: { schemaName: 'app' }, data: { title: 'Hello' } });
+      });
+      const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', [{ suppliedPath: '/en/app.json' }], true);
+      expect(urls[0].error).to.equal('Error adding DNT to /en/app.json - Can\'t read the schema app (404).');
     });
 
     it('counts copies saved with 201 as saved', async () => {

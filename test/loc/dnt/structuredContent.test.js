@@ -1,0 +1,135 @@
+import { expect } from '@esm-bundle/chai';
+import { addDnt, removeDnt } from '../../../nx/blocks/loc/dnt/dnt.js';
+import {
+  addDnt as addGlaasDnt,
+  removeDnt as removeGlaasDnt,
+} from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
+import { installFetch, makeSite, restoreFetch } from '../hlx6/mock-fetch.js';
+
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+    data: {
+      type: 'object',
+      properties: {
+        featured: { type: 'string', pattern: '^/', format: 'fragment' },
+        tabs: { type: 'array', items: { $ref: '#/$defs/Shortcut', title: 'Tab' } },
+        labels: {
+          type: 'object',
+          properties: { points: { type: 'string' }, empty: { type: 'string' } },
+        },
+        intro: { type: 'string', 'x-semantic-type': 'long-text' },
+        body: { type: 'string', 'x-semantic-type': 'rich-text' },
+        count: { type: 'number' },
+        zip: { type: 'string' },
+        on: { type: 'boolean' },
+      },
+    },
+  },
+  $defs: {
+    Shortcut: {
+      type: 'object',
+      properties: {
+        label: { type: 'string' },
+        icon: { type: 'string', enum: ['home', 'calendar'] },
+        opens: { type: 'string', pattern: '^(home|/.*)$' },
+      },
+    },
+  },
+};
+
+const DOC = {
+  metadata: { schemaName: 'frescopa-app', title: 'experience' },
+  data: {
+    featured: '/fragments/campaigns/member-week',
+    tabs: [
+      { label: 'Home', icon: 'home', opens: 'home' },
+      { label: 'Events', icon: 'calendar', opens: '/en/experiences' },
+    ],
+    labels: { points: 'points', empty: '' },
+    intro: 'Line one\nLine two',
+    body: '<p>Hello <strong>world</strong></p>',
+    count: 3,
+    zip: '8001',
+    on: true,
+    extra: 'not in the schema',
+  },
+};
+
+const TRANSLATED = {
+  ...DOC,
+  data: {
+    ...DOC.data,
+    tabs: [
+      { label: 'HOME', icon: 'home', opens: 'home' },
+      { label: 'EVENTS', icon: 'calendar', opens: '/en/experiences' },
+    ],
+    labels: { points: 'POINTS', empty: '' },
+    intro: 'LINE ONE\nLINE TWO',
+    body: '<p>HELLO <strong>WORLD</strong></p>',
+    zip: '8001',
+  },
+};
+
+function translate(html) {
+  const dom = new DOMParser().parseFromString(html, 'text/html');
+  const walker = dom.createTreeWalker(dom.body, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  texts
+    .filter((text) => !text.parentElement.closest('[translate="no"]'))
+    .forEach((text) => { text.nodeValue = text.nodeValue.toUpperCase(); });
+  return dom.documentElement.outerHTML;
+}
+
+describe('structured content translation', () => {
+  const text = JSON.stringify(DOC);
+
+  it('translates the text fields of a structured content document and keeps the rest', async () => {
+    const html = await addDnt(text, {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html: translate(html), ext: 'json',
+    });
+    expect(JSON.parse(json)).to.deep.equal(TRANSLATED);
+  });
+
+  it('gives back the document unchanged when nothing is translated', async () => {
+    const html = await addDnt(text, {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html, ext: 'json',
+    });
+    expect(JSON.parse(json)).to.deep.equal(DOC);
+  });
+
+  it('does not translate structured content without its schema', async () => {
+    let error;
+    try {
+      await addDnt(text, {}, { fileType: 'json' });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.message).to.equal('Structured content needs its schema to be translated.');
+  });
+
+  it('keeps sheets as they are', async () => {
+    const sheet = { ':type': 'sheet', data: [{ key: 'a', value: 'b' }] };
+    const html = await addDnt(JSON.stringify(sheet), {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html, ext: 'json',
+    });
+    expect(JSON.parse(json).data).to.deep.equal(sheet.data);
+  });
+
+  describe('through GLaaS', () => {
+    afterEach(() => restoreFetch());
+
+    it('translates the text fields of a structured content document and keeps the rest', async () => {
+      installFetch();
+      const { org, site } = makeSite({ hlx6: true });
+      const html = await addGlaasDnt(text, {}, { fileType: 'json', schema: SCHEMA });
+      const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
+      expect(JSON.parse(json)).to.deep.equal(TRANSLATED);
+    });
+  });
+});
