@@ -9,9 +9,24 @@ import {
   getProjectSourceLocations,
 } from '../../utils/utils.js';
 import { getSource } from '../../utils/source.js';
+import { isStructuredContent } from '../../dnt/structuredContent.js';
 import { MAX_CONCURRENT_READS, MAX_CONCURRENT_WRITES } from '../../project/index.js';
 
 let CONNECTOR;
+
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+async function readSchema(org, site, name) {
+  const resp = await getSource(`/${org}/${site}/.da/forms/schemas/${name}.json`);
+  if (!resp.ok) throw new Error(`Can't read the schema ${name} (${resp.status}).`);
+  return resp.json();
+}
 
 export async function setupConnector(service) {
   const serviceName = service.name.toLowerCase().replaceAll(' ', '-');
@@ -54,6 +69,14 @@ export async function getUrls(
   // Only fetch the content if needed
   if (fetchContent) {
     const config = await fetchConfig(org, site);
+    const schemas = new Map();
+    const getSchema = (content) => {
+      const json = parseJson(content);
+      if (!isStructuredContent(json)) return undefined;
+      const name = json.metadata?.schemaName;
+      if (!schemas.has(name)) schemas.set(name, readSchema(org, site, name));
+      return schemas.get(name);
+    };
 
     // Fetch the content and add DNT
     const fetchUrl = async (url) => {
@@ -80,7 +103,10 @@ export async function getUrls(
       url.content = content;
       if (connector) {
         try {
-          const dntOpts = { fileType, path: url.daBasePath.slice(snapshotPrefix.length) };
+          const schema = fileType === 'json' ? await getSchema(content) : undefined;
+          const dntOpts = {
+            fileType, path: url.daBasePath.slice(snapshotPrefix.length), ...(schema && { schema }),
+          };
           url.content = await connector.dnt.addDnt(content, config, dntOpts);
         } catch (error) {
           url.error = `Error adding DNT to ${url.daBasePath} - ${error.message}`;

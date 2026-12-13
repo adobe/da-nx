@@ -240,16 +240,20 @@ export async function removeDnt({ org, site, html, ext = 'html' }) {
  * @param {Object} [options] - Options.
  * @param {string} [options.fileType] - `html` (default) or `json`.
  * @param {string} [options.path] - Language-agnostic document path, used to match `/path` rules.
+ * @param {Object} [options.schema] - JSON schema of a structured content document.
  * @returns {Promise<string>} HTML with DNT markup applied.
  */
-export async function addDnt(inputText, config, { fileType = 'html', path } = {}) {
+export async function addDnt(inputText, config, { fileType = 'html', path, schema } = {}) {
   let html = inputText;
   const rules = parseConfig(config);
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('./json2html.js');
-    html = json2html(json, rules, path);
+    const sc = await import('./structuredContent.js');
+    html = sc.isStructuredContent(json)
+      ? sc.structuredContentToHtml({ json, schema })
+      : json2html(json, rules, path);
   }
 
   if (fileType === 'html') {

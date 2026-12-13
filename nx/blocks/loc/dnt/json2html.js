@@ -1,4 +1,5 @@
 import { resolveSheetRules } from './sheetRules.js';
+import { structuredContentFromHtml } from './structuredContent.js';
 
 /*
   This is a simple JSON to HTML converter that is used to convert the JSON data
@@ -167,6 +168,8 @@ const json2html = (json, dntConfig, path) => {
 const html2json = (html) => {
   const parser = new DOMParser();
   const htmlDom = parser.parseFromString(html, 'text/html');
+  const structured = structuredContentFromHtml(htmlDom);
+  if (structured) return structured;
 
   const sheets = htmlDom.querySelectorAll('body > div[data-type="sheet"]');
   const isSingleSheet = sheets.length === 1;

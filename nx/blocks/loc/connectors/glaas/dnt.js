@@ -345,14 +345,17 @@ export async function removeDnt(html, org, repo, { fileType = 'html', stripLocSe
   return document.documentElement.outerHTML;
 }
 
-export async function addDnt(inputText, config, { fileType = 'html', reset = false } = {}) {
+export async function addDnt(inputText, config, { fileType = 'html', reset = false, schema } = {}) {
   let html;
   const dntConfig = parseDntConfig(config, reset);
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('../../dnt/json2html.js');
-    html = json2html(json, dntConfig);
+    const sc = await import('../../dnt/structuredContent.js');
+    html = sc.isStructuredContent(json)
+      ? sc.structuredContentToHtml({ json, schema })
+      : json2html(json, dntConfig);
   }
 
   if (fileType === 'html') {

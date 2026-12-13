@@ -332,7 +332,7 @@ describe('loc views on Helix 6', () => {
         return json({ metadata: { schemaName: 'app' }, data: { title: 'Hello' } });
       });
       const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', [{ suppliedPath: '/en/app.json' }], true);
-      expect(urls[0].error).to.equal('Error adding DNT to /en/app.json - Can\'t read the schema app (404).');
+      expect(urls[0].error).to.equal('Error adding DNT to /app.json - Can\'t read the schema app (404).');
     });
 
     it('counts copies saved with 201 as saved', async () => {
