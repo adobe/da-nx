@@ -102,6 +102,19 @@ describe('structured content translation', () => {
     expect(JSON.parse(json)).to.deep.equal(DOC);
   });
 
+  it('keeps the whitespace around each source value', async () => {
+    const doc = { ...DOC, data: { ...DOC.data, zip: ' 8001 ' } };
+    const html = await addDnt(JSON.stringify(doc), {}, { fileType: 'json', schema: SCHEMA });
+    const padded = translate(html).replace(/(data-type="sc-value"[^>]*>)/g, '$1 ');
+    const json = await removeDnt({
+      org: 'org', site: 'site', html: padded, ext: 'json',
+    });
+    const { data } = JSON.parse(json);
+    expect(data.labels.points).to.equal('POINTS');
+    expect(data.body).to.equal('<p>HELLO <strong>WORLD</strong></p>');
+    expect(data.zip).to.equal(' 8001 ');
+  });
+
   it('does not translate structured content without its schema', async () => {
     let error;
     try {
