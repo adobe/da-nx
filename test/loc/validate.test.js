@@ -46,6 +46,29 @@ describe('validate-utils', () => {
       const urls = getImageAltFragmentUrls(dom);
       expect(urls).to.have.length(0);
     });
+
+    it('extracts relative fragment paths and skips prose alt text', () => {
+      const parser = new DOMParser();
+      const html = `
+        <html>
+          <body>
+            <img alt="/fragments/root#xf | Root" />
+            <img alt="./fragments/sibling | Sibling" />
+            <img alt="../fragments/parent | Parent" />
+            <img alt="Diagram of the /fragments/ folder" />
+            <img alt="/fragments/ is where shared content lives | Note" />
+            <img alt="See https://main--site--adobecom.aem.page/fragments/x | Demo" />
+          </body>
+        </html>
+      `;
+      const dom = parser.parseFromString(html, 'text/html');
+      const urls = getImageAltFragmentUrls(dom);
+      expect(urls).to.deep.equal([
+        '/fragments/root#xf',
+        './fragments/sibling',
+        '../fragments/parent',
+      ]);
+    });
   });
 
   describe('extractFragmentUrls', () => {
@@ -63,7 +86,7 @@ describe('validate-utils', () => {
       const urls = getFragmentUrls(html);
       expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/header');
       expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/footer');
-      expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/video#xf ');
+      expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/video#xf');
       expect(urls).to.have.length(3);
     });
 

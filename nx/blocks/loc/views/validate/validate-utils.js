@@ -23,10 +23,10 @@ export function getImageAltFragmentUrls(dom) {
       // Alt fragments are in this format:
       // https://main--bacom--adobecom.hlx.live/fragments/products/modal/videos/adobe-experience-manager/sites/omnichannel-experiences/experience-fragments#xf | Experience Fragment demo video | :play-medium:
       if (alt.includes('/fragments/')) {
-        const [href] = alt.split('|');
-        if (href?.includes('/fragments/')) {
-          return href;
-        }
+        const href = alt.split('|')[0].trim();
+        // Skip prose alt text: relative values must look like paths
+        if (isRelativeHref(href) && !/^\.{0,2}\/\S*$/.test(href)) return null;
+        if (href.includes('/fragments/')) return href;
       }
       return null;
     })
