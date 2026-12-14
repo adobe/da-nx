@@ -495,7 +495,7 @@ export const source = {
   deleteFolder: withArgs(({
     org, site, path, continuationToken,
   }) => source.delete({
-    org, site, path: `${path}/`, continuationToken,
+    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken,
   })),
 
   copyFolder: withArgs(async ({
@@ -692,6 +692,7 @@ export const isHlx6 = (() => {
 
   return (org, site) => {
     if (!site) return false;
+    if (site === '.da') return Promise.resolve(false);
 
     const path = `/${org}/${site}`;
     cache[path] ??= fetchUpgradeStatus(path);
@@ -750,6 +751,8 @@ const TYPE_MAP = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.pdf': 'application/pdf',
 };
