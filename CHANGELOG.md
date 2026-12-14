@@ -1,3 +1,10 @@
+## [1.80.3](https://github.com/adobe/da-nx/compare/v1.80.2...v1.80.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** map avif and webp mime types ([#1139](https://github.com/adobe/da-nx/issues/1139)) ([34023e5](https://github.com/adobe/da-nx/commit/34023e5b5eea826021b351766d18788b8a7c3690))
+
 ## [1.80.2](https://github.com/adobe/da-nx/compare/v1.80.1...v1.80.2) (2026-12-14)
 
 
