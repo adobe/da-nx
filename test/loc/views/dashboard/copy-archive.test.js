@@ -1,20 +1,20 @@
 import { expect } from '@esm-bundle/chai';
 import { copyProject, archiveProject } from '../../../../nx/blocks/loc/views/dashboard/index.js';
-
-const project = { path: '/org/site/.da/translation/active/1' };
+import { installFetch, makeSite, restoreFetch } from '../../hlx6/mock-fetch.js';
 
 describe('dashboard copy and archive on a legacy site', () => {
-  let origFetch;
+  let project;
 
-  const respondWith = (status) => {
-    window.fetch = async (url, opts = {}) => {
-      if (opts.method === 'POST') return new Response(null, { status });
-      return new Response(JSON.stringify({ title: 'Proj', langs: [] }), { status: 200 });
-    };
-  };
+  const respondWith = (status) => installFetch(({ method }) => (method === 'POST'
+    ? new Response(null, { status })
+    : new Response(JSON.stringify({ title: 'Proj', langs: [] }), { status: 200 })));
 
-  beforeEach(() => { origFetch = window.fetch; });
-  afterEach(() => { window.fetch = origFetch; });
+  beforeEach(() => {
+    const { org, site } = makeSite();
+    project = { path: `/${org}/${site}/.da/translation/active/1` };
+  });
+
+  afterEach(() => restoreFetch());
 
   it('reports a failed copy as an error', async () => {
     respondWith(403);
@@ -31,9 +31,10 @@ describe('dashboard copy and archive on a legacy site', () => {
   it('returns the new paths when copy and archive work', async () => {
     respondWith(201);
     const { path, newProject } = await copyProject(project, 'me@example.com');
-    expect(path).to.match(/^\/org\/site\/\.da\/translation\/active\/\d+$/);
+    expect(path).to.match(/\/\.da\/translation\/active\/\d+$/);
     expect(newProject.title).to.equal('Proj-copy');
+    restoreFetch();
     respondWith(204);
-    expect(await archiveProject(project)).to.equal('/org/site/.da/translation/archive/1');
+    expect(await archiveProject(project)).to.equal(project.path.replace('/active/', '/archive/'));
   });
 });

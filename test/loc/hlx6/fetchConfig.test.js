@@ -45,6 +45,17 @@ describe('fetchConfig', () => {
     expect(service.value).to.equal('Google');
   });
 
+  it('reports a site config the source bus refused on Helix 6 instead of using the built-in defaults', async () => {
+    const { org, site } = makeSite({ hlx6: true });
+    installFetch(() => new Response('', { status: 500 }));
+    const fetchConfig = await loadFetchConfig();
+    const options = await fetchConfig(org, site);
+    expect(options).to.deep.equal({ loadError: 'Reading translation config failed (500)' });
+    expect(calls.map(({ url }) => url)).to.deep.equal([
+      `${AEM_API}/${org}/sites/${site}/source/.da/translate.json`,
+    ]);
+  });
+
   it('keeps the org-level fallback on legacy DA sites', async () => {
     const { org, site } = makeSite();
     installFetch(({ url }) => (url === `${DA_ADMIN}/source/${org}/.da/translate.json`

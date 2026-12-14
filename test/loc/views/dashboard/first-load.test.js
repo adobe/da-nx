@@ -1,21 +1,35 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../../nx/blocks/loc/views/dashboard/dashboard.js';
+import {
+  calls, installFetch, makeSite, restoreFetch, waitFor,
+} from '../../hlx6/mock-fetch.js';
 
 const Dashboard = customElements.get('nx-loc-dashboard');
 
 describe('dashboard first load', () => {
-  it('shows an error when the first load fails and loads again on the next try', async () => {
-    const error = new TypeError('Failed to fetch');
-    const attempts = [Promise.reject(error), Promise.resolve()];
-    const ctx = { initializeProjectsAndUser: () => attempts.shift() };
-    const first = await Dashboard.prototype.ensureInitialized.call(ctx)
-      .then(() => undefined, (e) => e);
-    expect(first).to.equal(error);
-    expect(ctx._error).to.deep.equal({ message: 'Failed to fetch' });
-    expect(ctx._isLoading).to.equal(false);
-    await Dashboard.prototype.ensureInitialized.call(ctx);
-    expect(attempts).to.deep.equal([]);
-    expect(ctx._error).to.be.undefined;
+  afterEach(() => restoreFetch());
+
+  it('shows an error when the first list read fails and reads it again on a filter change', async () => {
+    let fail = true;
+    installFetch(({ url }) => {
+      if (url.includes('/list/') && fail) throw new TypeError('Failed to fetch');
+      return new Response(url.includes('/list/') ? '[]' : '{}', { status: 200 });
+    });
+    const listReads = () => calls.filter(({ url }) => url.includes('/list/')).length;
+    const el = document.createElement('nx-loc-dashboard');
+    ({ org: el.org, site: el.site } = makeSite());
+    document.body.append(el);
+    try {
+      await waitFor(() => el._error && !el._isLoading);
+      expect(el._error.message).to.equal('Failed to fetch');
+      const before = listReads();
+      fail = false;
+      await el.handleFilterChange({ searchQuery: 'x' });
+      expect(listReads()).to.be.greaterThan(before);
+      expect(el._error).to.be.undefined;
+    } finally {
+      el.remove();
+    }
   });
 
   it('lets the first load finish when a filter changes during it', async () => {
