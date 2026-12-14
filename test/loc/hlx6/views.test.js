@@ -246,38 +246,25 @@ describe('loc views on Helix 6', () => {
       expect(calls.every((call) => call.url.startsWith(AEM_API))).to.equal(true);
     });
 
-    it('names each source that got no answer after its retries', async () => {
-      const realSetTimeout = window.setTimeout;
-      const realNow = Date.now;
-      let offset = 0;
-      Date.now = () => realNow() + offset;
-      window.setTimeout = (fn, ms = 0) => {
-        offset += ms;
-        return realSetTimeout(fn, 0);
-      };
+    it('names each source that got no answer without retrying it', async () => {
       installFetch(({ url }) => {
         if (url.endsWith('.json')) return new Response('', { status: 404 });
         throw new TypeError('Failed to fetch');
       });
       const lang = { name: 'English', location: '/en', locales: [{ code: '/en/us' }], rollout: {} };
-      try {
-        const result = await rolloutLang({
-          org,
-          site,
-          title: 'Proj',
-          options: { 'source.language': { location: '/en' }, 'rollout.conflict.behavior': 'overwrite' },
-          lang,
-          urls: [{ suppliedPath: '/en/page' }],
-          actions: { requestUpdate: () => {} },
-        });
-        expect(result.errors.map(({ error }) => error)).to.deep.equal([
-          `Error fetching content from /${org}/${site}/en/page.html - No answer from the AEM API. The site may be rate limited, try again in a few minutes.`,
-        ]);
-        expect(calls.filter(({ url }) => url.endsWith('/en/page.html'))).to.have.length(4);
-      } finally {
-        window.setTimeout = realSetTimeout;
-        Date.now = realNow;
-      }
+      const result = await rolloutLang({
+        org,
+        site,
+        title: 'Proj',
+        options: { 'source.language': { location: '/en' }, 'rollout.conflict.behavior': 'overwrite' },
+        lang,
+        urls: [{ suppliedPath: '/en/page' }],
+        actions: { requestUpdate: () => {} },
+      });
+      expect(result.errors.map(({ error }) => error)).to.deep.equal([
+        `Error fetching content from /${org}/${site}/en/page.html - Failed to fetch`,
+      ]);
+      expect(calls.filter(({ url }) => url.endsWith('/en/page.html'))).to.have.length(1);
     });
   });
 

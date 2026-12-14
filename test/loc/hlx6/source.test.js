@@ -201,7 +201,7 @@ describe('loc source helpers', () => {
       expect(starts[1] - starts[0]).to.be.at.least(990);
     });
 
-    it('starts at most 2.5 requests per second per site, as each also costs a preflight', async () => {
+    it('starts at most 2.5 calls per second per site', async () => {
       const starts = [];
       installFetch(() => {
         starts.push(performance.now());

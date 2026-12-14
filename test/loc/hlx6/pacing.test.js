@@ -38,7 +38,7 @@ function timerClock() {
 
 describe('loc source pacing', () => {
   describe('withRetry', () => {
-    it('counts each call as two requests, as each also costs a preflight', async () => {
+    it('counts each call as two requests', async () => {
       const clock = fakeClock();
       const limit = createLimiter({ rate: 5, ...clock });
       const starts = [];
@@ -51,19 +51,36 @@ describe('loc source pacing', () => {
       expect(starts).to.deep.equal([0, 400]);
     });
 
-    it('retries a network error and a 429 once the site pause ends', async () => {
+    it('retries a 429 once the site pause ends', async () => {
       const clock = fakeClock();
       const limit = createLimiter({ rate: 5, ...clock });
       const starts = [];
       const task = async () => {
         starts.push(clock.now());
-        if (starts.length === 1) throw new TypeError('Failed to fetch');
-        if (starts.length === 2) return new Response('', { status: 429, headers: { 'retry-after': '30' } });
+        if (starts.length === 1) return new Response('', { status: 429, headers: { 'retry-after': '30' } });
         return new Response('ok', { status: 200 });
       };
       const resp = await withRetry(task, { limit });
       expect(resp.status).to.equal(200);
-      expect(starts).to.deep.equal([0, 60000, 90000]);
+      expect(starts).to.deep.equal([0, 30000]);
+    });
+
+    it('throws a network error at once instead of retrying it', async () => {
+      const limit = createLimiter({ rate: 5, ...fakeClock() });
+      let count = 0;
+      const failing = async () => {
+        count += 1;
+        throw new TypeError('Failed to fetch');
+      };
+      let error;
+      try {
+        await withRetry(failing, { limit });
+      } catch (e) {
+        error = e;
+      }
+      expect(error instanceof TypeError).to.equal(true);
+      expect(error.message).to.equal('Failed to fetch');
+      expect(count).to.equal(1);
     });
 
     it('waits out a 503 for that call only, without holding back the site', async () => {
@@ -127,28 +144,10 @@ describe('loc source pacing', () => {
       expect(count).to.equal(4);
     });
 
-    it('gives up after four tries, says the site may be rate limited and stays paused', async () => {
+    it('returns the last 429 after four tries and stays paused', async () => {
       const clock = fakeClock();
       const limit = createLimiter({ rate: 5, ...clock });
       let count = 0;
-      const failing = async () => {
-        count += 1;
-        throw new TypeError('Failed to fetch');
-      };
-      let error;
-      try {
-        await withRetry(failing, { limit });
-      } catch (e) {
-        error = e;
-      }
-      expect(error.message).to.equal(
-        'No answer from the AEM API. The site may be rate limited, try again in a few minutes.',
-      );
-      expect(error.cause instanceof TypeError).to.equal(true);
-      expect(count).to.equal(4);
-      expect(limit.pausedFor()).to.equal(60000);
-
-      count = 0;
       const throttled = async () => {
         count += 1;
         return new Response('', { status: 429 });
@@ -156,6 +155,7 @@ describe('loc source pacing', () => {
       const resp = await withRetry(throttled, { limit });
       expect(resp.status).to.equal(429);
       expect(count).to.equal(4);
+      expect(limit.pausedFor()).to.equal(60000);
     });
 
     it('does not retry or pause after a cancelled request', async () => {
