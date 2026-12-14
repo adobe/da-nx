@@ -5,28 +5,21 @@ import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
 import { getSiteLimiter, sleep, withRetry as withPacedRetry } from '../../../../nx2/utils/rate-limit.js';
 import { createConfigLoader } from '../../../public/loc/copy.js';
 
-// A Helix 6 call goes straight to the API: preflight and call count as two requests.
+// Each call counts twice, so a site gets at most 2.5 calls a second.
 const HLX6_COST = 2;
-// A 429 or a network error waits for the site's pause; a 503 holds back only its own call.
+// A 429 waits for the site's pause; a 503 holds back only its own call.
 const HLX6_RETRY_DELAYS_MS = [5000, 20000, 60000];
-const GIVE_UP_MESSAGE = 'No answer from the AEM API. The site may be rate limited, try again in a few minutes.';
 
 const isRetryable = (result) => result?.status === 429 || result?.status === 503;
 
 export async function withRetry(task, {
   limit, signal, wait = sleep, attempt = 0,
 }) {
-  const last = attempt >= HLX6_RETRY_DELAYS_MS.length;
-  try {
-    const result = await withPacedRetry(task, {
-      limit, cost: HLX6_COST, signal, retries: 0,
-    });
-    if (last || !isRetryable(result)) return result;
-    if (result.status === 503) await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
-  } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
-    if (last) throw new Error(GIVE_UP_MESSAGE, { cause: e });
-  }
+  const result = await withPacedRetry(task, {
+    limit, cost: HLX6_COST, signal, retries: 0,
+  });
+  if (attempt >= HLX6_RETRY_DELAYS_MS.length || !isRetryable(result)) return result;
+  if (result.status === 503) await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
   return withRetry(task, {
     limit, signal, wait, attempt: attempt + 1,
   });
