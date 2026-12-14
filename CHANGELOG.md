@@ -1,3 +1,17 @@
+## [1.80.1](https://github.com/adobe/da-nx/compare/v1.80.0...v1.80.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** skip the helix 6 check for org-level .da paths ([#1072](https://github.com/adobe/da-nx/issues/1072)) ([5b875e7](https://github.com/adobe/da-nx/commit/5b875e704aae62861d7ad9384df2963839e35220))
+
+# [1.80.0](https://github.com/adobe/da-nx/compare/v1.79.0...v1.80.0) (2026-12-11)
+
+
+### Features
+
+* **loc:** list translated pages on complete view ([#1134](https://github.com/adobe/da-nx/issues/1134)) ([fc90588](https://github.com/adobe/da-nx/commit/fc9058852775260b2253da5b890482840a37368a))
+
 # [1.79.0](https://github.com/adobe/da-nx/compare/v1.78.1...v1.79.0) (2026-12-11)
 
 
