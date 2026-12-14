@@ -39,7 +39,6 @@ function toPathname(href) {
 
 export async function findFragments(resources, org, site, { limit, onPause, signal } = {}) {
   const siteLimit = limit ?? await getSiteLimiter({ org, site });
-  // A Helix 6 read goes straight to the API: preflight and call count as two requests.
   const read = (path) => {
     const task = () => source.get(`/${org}/${site}${appendHtmlUnlessExtension(path)}`);
     return siteLimit ? withRetry(task, { limit: siteLimit, cost: 2, onPause, signal }) : task();
