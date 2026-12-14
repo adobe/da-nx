@@ -46,6 +46,29 @@ export function getFileName(url) {
   }
 }
 
+export function getOriginalPaths(value) {
+  if (!value) return [];
+  const paths = value.startsWith('["') || value === '[]' ? JSON.parse(value) : [value];
+  if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path.trim())) {
+    throw new Error('Invalid media original paths');
+  }
+  return paths;
+}
+
+export function mergeOriginalPaths(...values) {
+  const paths = [...new Set(values.flatMap(getOriginalPaths))].sort();
+  return paths.length > 1 ? JSON.stringify(paths) : paths[0] || '';
+}
+
+export function getOriginalFilenames(value) {
+  return getOriginalPaths(value).map(getFileName);
+}
+
+export function getOriginalDisplayName({ originalPath, displayName }) {
+  const names = getOriginalFilenames(originalPath).filter((name) => !/^media_[a-f0-9]+\./i.test(name));
+  return names.includes(displayName) ? displayName : names[0] || displayName;
+}
+
 export function decodeDisplayName(name) {
   if (!name) return name;
 

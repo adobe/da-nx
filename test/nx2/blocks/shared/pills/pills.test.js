@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { sendKeys } from '@web/test-runner-commands';
 
 async function makePills(props) {
   const el = document.createElement('nx-pills');
@@ -38,6 +39,82 @@ describe('nx-pills', () => {
     document.body.append(el);
     await el.updateComplete;
     expect(el.size).to.equal('m');
+  });
+
+  describe('per-pill content', () => {
+    function addChild(index, label) {
+      const child = document.createElement('button');
+      child.slot = `item-${index}`;
+      child.textContent = label;
+      el.append(child);
+      return child;
+    }
+
+    it('distributes consumer elements after the action and before the label', async () => {
+      el = await makePills({ items: [{ id: 'one', label: 'First' }, { id: 'two', label: 'Second' }] });
+      const child = addChild(0, 'Details');
+      const slot = el.shadowRoot.querySelector('slot[name="item-0"]');
+      expect(slot.assignedElements()).to.deep.equal([child]);
+      expect(slot.previousElementSibling.getAttribute('aria-label')).to.equal('Remove First');
+      expect(slot.nextElementSibling.textContent).to.equal('First');
+      expect(el.shadowRoot.querySelector('slot[name="item-1"]').assignedElements()).to.deep.equal([]);
+      const close = slot.previousElementSibling.getBoundingClientRect();
+      const inserted = child.getBoundingClientRect();
+      const label = slot.nextElementSibling.getBoundingClientRect();
+      expect(inserted.left).to.be.at.least(close.right);
+      expect(label.left).to.be.at.least(inserted.right);
+    });
+
+    it('lets the consumer own keyboard activation without removing, pinning, or activating a pill', async () => {
+      el = await makePills({ items: [{ id: 'one', label: 'First', pinnable: true }] });
+      const child = addChild(0, 'Inspect');
+      const events = [];
+      let presses = 0;
+      child.addEventListener('click', () => { presses += 1; });
+      ['nx-pill-remove', 'nx-pill-pin', 'nx-pill-activate'].forEach((name) => {
+        el.addEventListener(name, () => events.push(name));
+      });
+      child.focus();
+      await sendKeys({ press: 'Enter' });
+      await sendKeys({ press: 'Space' });
+      expect(presses).to.equal(2);
+      expect(events).to.deep.equal([]);
+      expect(document.activeElement).to.equal(child);
+    });
+
+    it('supports arbitrary elements on pills without a close button', async () => {
+      el = await makePills({ items: [{ id: 'one', label: 'First', removable: false }] });
+      const badge = document.createElement('span');
+      badge.slot = 'item-0';
+      badge.textContent = 'Verified';
+      el.append(badge);
+      const slot = el.shadowRoot.querySelector('slot');
+      expect(slot.assignedElements()).to.deep.equal([badge]);
+      expect(slot.previousElementSibling).to.equal(null);
+      expect(slot.nextElementSibling.textContent).to.equal('First');
+      expect(el.shadowRoot.querySelector('button')).to.equal(null);
+    });
+
+    it('uses item positions to distinguish repeated IDs and stays aligned with consumer updates', async () => {
+      el = await makePills({ items: [{ id: 'same', label: 'First' }, { id: 'same', label: 'Second' }] });
+      const first = addChild(0, 'First detail');
+      const second = addChild(1, 'Second detail');
+      const assigned = () => [...el.shadowRoot.querySelectorAll('slot')]
+        .map((slot) => slot.assignedElements()[0]?.textContent);
+      expect(assigned()).to.deep.equal(['First detail', 'Second detail']);
+      el.items = [...el.items].reverse();
+      second.slot = 'item-0';
+      first.slot = 'item-1';
+      await el.updateComplete;
+      expect(assigned()).to.deep.equal(['Second detail', 'First detail']);
+      el.items = el.items.slice(1);
+      first.slot = 'item-0';
+      second.remove();
+      await el.updateComplete;
+      expect(assigned()).to.deep.equal(['First detail']);
+      first.remove();
+      expect(assigned()).to.deep.equal([undefined]);
+    });
   });
 
   it('uses production sizing tokens and restores compact sizing', async () => {

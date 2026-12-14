@@ -495,7 +495,7 @@ export const source = {
   deleteFolder: withArgs(({
     org, site, path, continuationToken,
   }) => source.delete({
-    org, site, path: `${path}/`, continuationToken,
+    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken,
   })),
 
   copyFolder: withArgs(async ({

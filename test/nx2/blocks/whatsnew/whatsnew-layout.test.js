@@ -60,7 +60,7 @@ async function openDialog(count) {
     panel: nxDialog.shadowRoot.querySelector('.panel').getBoundingClientRect(),
     cards: el.shadowRoot.querySelector('.wn-cards'),
     cardsPanel: el.shadowRoot.querySelector('.wn-cards-panel').getBoundingClientRect(),
-    close: el.shadowRoot.querySelector('.wn-close').getBoundingClientRect(),
+    close: nxDialog.shadowRoot.querySelector('.close').getBoundingClientRect(),
     body: el.shadowRoot.querySelector('.wn-body'),
     count,
   };

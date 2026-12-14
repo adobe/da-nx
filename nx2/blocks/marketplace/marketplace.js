@@ -86,20 +86,34 @@ class NxMarketplace extends LitElement {
   _renderActions(item) {
     return html`
       <div class="item-actions">
-        ${getActions({ ...item, view: this._view }).map(({ label, href }) => html`
+        ${getActions({ ...item, listPath: window.location.pathname })
+    .map(({ label, href, external }) => html`
           <a
-            class="item-action nx-btn-primary"
+            class="item-action nx-btn-outline"
             href=${href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="${label}: ${item.title} (opens in a new tab)"
+            target=${external ? '_blank' : nothing}
+            rel=${external ? 'noopener noreferrer' : nothing}
+            aria-label="${label}: ${item.title}${external ? ' (opens in a new tab)' : ''}"
           >${label}</a>
         `)}
       </div>
     `;
   }
 
+  _renderByline({ owner }) {
+    if (owner.toLowerCase() !== 'adobe') return nothing;
+    // Icon only on cards (UX review); the details page adds the "By Adobe" text.
+    return html`
+      <span class="byline" role="img" aria-label="By Adobe" title="By Adobe">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <use href="${codeBase}/img/icons/s2-icon-byadobe-20-n.svg#icon" width="100%" height="100%"></use>
+        </svg>
+      </span>
+    `;
+  }
+
   _renderItem(item) {
+    const grid = this._view === 'grid';
     return html`
       <li class="item">
         ${this._renderIcon(item)}
@@ -107,7 +121,12 @@ class NxMarketplace extends LitElement {
           <h3>${item.title}</h3>
           ${item.description ? html`<p>${item.description}</p>` : nothing}
         </div>
-        ${this._renderActions(item)}
+        ${grid ? html`
+          <div class="item-footer">
+            ${this._renderByline(item)}
+            ${this._renderActions(item)}
+          </div>
+        ` : this._renderActions(item)}
       </li>
     `;
   }
