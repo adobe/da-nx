@@ -751,6 +751,8 @@ const TYPE_MAP = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.pdf': 'application/pdf',
 };

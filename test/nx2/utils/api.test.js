@@ -589,6 +589,32 @@ describe('api.js', () => {
       expect(lastCall().headers['content-type']).to.equal('application/octet-stream');
     });
 
+    it('source.uploadMedia hlx6 sets image/avif content-type for .avif paths', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.avif`, meta: {} }),
+      });
+      const blob = new Blob(['binary'], { type: 'application/octet-stream' });
+
+      await source.uploadMedia({ org: o, site: s, path: '/img.avif', body: blob });
+
+      expect(lastCall().headers['content-type']).to.equal('image/avif');
+    });
+
+    it('source.uploadMedia hlx6 sets image/webp content-type for .webp paths', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.webp`, meta: {} }),
+      });
+      const blob = new Blob(['binary']);
+
+      await source.uploadMedia({ org: o, site: s, path: '/img.webp', body: blob });
+
+      expect(lastCall().headers['content-type']).to.equal('image/webp');
+    });
+
     it('source.uploadMedia hlx6 normalizes contentUrl by stripping the site aem.page prefix', async () => {
       restoreFetch();
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
