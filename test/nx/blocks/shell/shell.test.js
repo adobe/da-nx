@@ -32,6 +32,7 @@ describe('nx2 fullscreen shell', () => {
   before(async () => {
     await setConfig();
     await import('../../../../nx2/blocks/chat-ao/chat-ao.js');
+    await import('../../../../nx2/blocks/chat/chat.js');
   });
 
   beforeEach(async () => {
@@ -232,6 +233,33 @@ describe('nx2 fullscreen shell', () => {
       org: 'adobe', site: 'demo', path: null, view: 'browse',
     });
     expect(document.body.style.getPropertyValue('--app-frame-columns')).to.contain('400px');
+  });
+
+  it('gives the legacy chat its context and prompt when ew.coworker is false', async () => {
+    const Legacy = customElements.get('nx-chat');
+    sinon.stub(Legacy.prototype, '_ensureController');
+    const legacyPrompt = sinon.stub(Legacy.prototype, 'setPrompt');
+    history.replaceState(null, '', `${window.location.href}#/legacy-org/legacy-site/page`);
+    configs.set('/config/legacy-org/', {
+      body: {
+        flags: {
+          data: [
+            { key: 'ew.enabled', value: 'true' },
+            { key: 'ew.coworker', value: 'false' },
+          ],
+        },
+      },
+    });
+    const { port } = await connectApp();
+    port.postMessage({ action: 'setPrompt', details: { text: 'Legacy', autoSend: true } });
+    await waitFor(() => legacyPrompt.called);
+    const aside = document.querySelector('aside.panel[data-section="chat"]');
+    expect(aside.querySelector('nx-chat-ao')).to.equal(null);
+    expect(aside.querySelector('nx-chat')._context).to.include({
+      org: 'legacy-org', site: 'legacy-site', path: 'page', view: 'browse',
+    });
+    expect(legacyPrompt.firstCall.args).to.deep.equal(['Legacy', { autoSend: true }]);
+    expect(prompt.called).to.equal(false);
   });
 
   it('delivers turn completion through the fullscreen SDK subscription', async () => {
