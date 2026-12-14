@@ -283,7 +283,7 @@ upstream edits made after that moment and keep every existing local difference.
   Each region shows the result.
 - Pages that already have a baseline, missing or empty pages, sheets and pages with an unresolved review are skipped.
   Each page that is set gets a version labelled "Sync point set". `{{key}}` tokens are hashed as they are, as in a
-  rollout (see [rollout-placeholders.md](rollout-placeholders.md)).
+  rollout.
 - **Run it right after the import, before anyone edits the upstream pages.** Upstream edits made before setting it are
   treated as already handled and never roll out. For chains (global → region → locale), set the sync point on every
   level before editing any of them.
