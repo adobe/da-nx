@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { setImsDetails } from '../../nx/utils/daFetch.js';
 import { checkWaitingLanguages } from '../../nx/blocks/loc/views/translate/index.js';
+import { clearConfigCache } from '../../nx/blocks/loc/utils/utils.js';
 
 const SOURCE = { name: 'English', code: 'en-US', location: '/en' };
 const FRENCH = { name: 'French', code: 'fr-FR', location: '/fr' };
@@ -255,6 +256,32 @@ describe('checkWaitingLanguages', () => {
     expect(sendMessage.calledWithMatch({
       type: 'error',
       text: 'Unable to submit French Canada: Error fetching content from /fr/page.html - No answer',
+    })).to.equal(true);
+  });
+
+  it('keeps waiting when the translate config cannot be read', async () => {
+    const { conf, connector, lang, sendMessage } = makeConf();
+    clearConfigCache();
+    globalThis.fetch = sinon.stub().callsFake(async (url) => {
+      if (String(url).includes('/.da/translate')) throw new TypeError('Failed to fetch');
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({}),
+        text: async () => '<p>hello</p>',
+      };
+    });
+
+    await checkWaitingLanguages(conf, connector, URLS, '/en');
+    clearConfigCache();
+
+    expect(connector.sendAllLanguages.called).to.equal(false);
+    expect(lang.translation.status).to.equal('waiting');
+    expect(lang.waitingFor).to.equal(FRENCH);
+    expect(sendMessage.calledWithMatch({
+      type: 'error',
+      text: 'Unable to submit French Canada: Failed to fetch',
     })).to.equal(true);
   });
 
