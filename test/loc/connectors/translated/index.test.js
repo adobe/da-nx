@@ -192,6 +192,14 @@ describe('translated connector', () => {
       expect(messages.at(-1)).to.equal(undefined);
     });
 
+    it('sends origin AEM-EDS on every order', async () => {
+      installFetch(submitHandler());
+      await send();
+
+      const { body } = lastCall('/v2/translate');
+      expect(body.map((order) => order.origin)).to.deep.equal(['AEM-EDS', 'AEM-EDS']);
+    });
+
     describe('order id', () => {
       it('sends the trimmed order id on every order', async () => {
         installFetch(submitHandler());

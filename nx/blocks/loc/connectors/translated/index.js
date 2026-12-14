@@ -25,6 +25,7 @@ const MAX_ORDER_ID_LENGTH = 255;
 const MAX_ORDER_GROUP_LENGTH = 255;
 const TOS_APP_ORIGIN = 'https://os.translated.com';
 const DEFAULT_SOURCE_LANGUAGE = 'en-US';
+const ORIGIN = 'AEM-EDS';
 const LANGUAGES_DOC_URL = 'https://api.translated.com/v2#tag/Symbol/operation/symbol-languages';
 const MAX_TITLE_LENGTH = 100;
 const CANCELLABLE_STATUSES = ['upload', 'wc raw', 'ingested', 'bucketing'];
@@ -505,6 +506,7 @@ export async function sendAllLanguages({
     source_language: canonicalCode(accepted, sourceLanguage),
     target_languages: langs.map((lang) => canonicalCode(accepted, lang.code)),
     service_type: serviceType,
+    origin: ORIGIN,
     ...(context && { context }),
     ...billing,
     ...(orderId && { id_order: orderId }),
