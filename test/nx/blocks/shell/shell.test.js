@@ -117,7 +117,9 @@ describe('nx2 fullscreen shell', () => {
     clock.restore();
     expect(send.called).to.equal(true);
     send.getCalls().forEach((call) => ports.push(call.args[2][0]));
-    return { iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0] };
+    return {
+      iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0], send,
+    };
   }
 
   [true, false].forEach((enabled) => {
@@ -190,7 +192,10 @@ describe('nx2 fullscreen shell', () => {
   });
 
   it('preserves the app URL and SDK handshake when hosted by nx2', async () => {
-    const { iframe, message, port } = await connectApp();
+    const {
+      iframe, message, port, send,
+    } = await connectApp();
+    expect(send.firstCall.args[1]).to.equal('http://localhost:3000');
     expect(iframe.dataset.appSrc).to.equal('http://localhost:3000/tools/open-chat/open-chat.html?nxver=2&ref=local');
     expect(message.ready).to.equal(true);
     expect(message.token).to.equal('test-token');
@@ -202,6 +207,22 @@ describe('nx2 fullscreen shell', () => {
     port.postMessage({ action: 'setTitle', details: 'Fullscreen demo' });
     await waitFor(() => document.title === 'Fullscreen demo');
     expect(document.adoptedStyleSheets.some((sheet) => sheet.path?.includes('/shell/shell.css'))).to.equal(true);
+  });
+
+  [
+    { hash: '/adobe/demo/selected', expected: '#/adobe/demo/selected' },
+    { hash: '', expected: '' },
+  ].forEach(({ hash, expected }) => {
+    it(`sets the host hash through the fullscreen SDK: ${hash || '(empty)'}`, async () => {
+      history.replaceState(null, '', `${window.location.href}#/adobe/demo/original`);
+      const { port } = await connectApp();
+      const { origin, pathname, search } = window.location;
+      port.postMessage({ action: 'setHash', details: hash });
+      await waitFor(() => window.location.hash === expected);
+      expect(window.location.origin).to.equal(origin);
+      expect(window.location.pathname).to.equal(pathname);
+      expect(window.location.search).to.equal(search);
+    });
   });
 
   it('opens chat and sends the first prompt after the chat is mounted', async () => {

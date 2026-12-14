@@ -1,12 +1,26 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle, loadScript } from '../../../../../nx2/utils/utils.js';
+import { getCompletedPages } from './pages.js';
 
 const style = await loadStyle(import.meta.url);
 
 let makeConfetti;
 
+const ACTION_LABELS = {
+  translate: 'Translated',
+  copy: 'Copied',
+  rollout: 'Rolled out',
+};
+
 class NxLocComplete extends LitElement {
-  static properties = { project: { attribute: false } };
+  static properties = {
+    project: { attribute: false },
+    _openGroups: { state: true },
+  };
+
+  get _groups() {
+    return getCompletedPages(this.project);
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -24,8 +38,54 @@ class NxLocComplete extends LitElement {
     makeConfetti();
   }
 
+  handleToggle(e, id) {
+    const open = new Set(this._openGroups);
+    if (e.target.open) open.add(id);
+    else open.delete(id);
+    this._openGroups = open;
+  }
+
   handleClick() {
     window.location.hash = `/dashboard/${this.project.org}/${this.project.site}`;
+  }
+
+  renderPage(path) {
+    const sitePrefix = `/${this.project.org}/${this.project.site}`;
+    return html`
+      <li class="page">
+        <p class="page-path">${path.replace(sitePrefix, '')}</p>
+        <nx-loc-url-details .path=${path}></nx-loc-url-details>
+      </li>`;
+  }
+
+  renderGroup(group) {
+    const {
+      id, name, location, action, saved, pages,
+    } = group;
+    const isOpen = this._openGroups?.has(id);
+    const count = saved !== undefined && saved < pages.length
+      ? `${saved} of ${pages.length} saved`
+      : `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
+    return html`
+      <details class="page-group" @toggle=${(e) => this.handleToggle(e, id)}>
+        <summary>
+          <span class="group-name">${name}</span>
+          <span class="group-location">${location}</span>
+          <span class="group-action">${ACTION_LABELS[action]}</span>
+          <span class="group-count">${count}</span>
+        </summary>
+        ${isOpen ? html`<ul>${pages.map((path) => this.renderPage(path))}</ul>` : nothing}
+      </details>`;
+  }
+
+  renderPages() {
+    const groups = this._groups;
+    if (!groups.length) return nothing;
+    return html`
+      <section class="pages">
+        <h2>Pages</h2>
+        ${groups.map((group) => this.renderGroup(group))}
+      </section>`;
   }
 
   render() {
@@ -35,6 +95,7 @@ class NxLocComplete extends LitElement {
         <h1>You're all done!</h1>
         <sl-button @click=${this.handleClick} class="accent">Go to dashboard</sl-button>
       </div>
+      ${this.renderPages()}
     `;
   }
 }

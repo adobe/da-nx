@@ -27,7 +27,7 @@ const STALE_EPISODE_MS = 24 * 60 * 60 * 1000;
 // AO-direct / CX Coworker harness: episode history comes from the orchestrator
 // REST API (list + messages + warm session). See docs/chat-ao-controller-decoupling.md.
 export default class CoworkerChatController extends BaseChatController {
-  async checkAccess({ enforceEntitlement = false } = {}) {
+  async checkAccess({ enforceEntitlement = true } = {}) {
     this._access = CHECKING_CHAT_ACCESS;
     this._update();
     const result = enforceEntitlement ? await checkCoworkerAccess() : { allowed: true };
@@ -78,6 +78,7 @@ export default class CoworkerChatController extends BaseChatController {
     this._staleEpisode = undefined;
     // Clear + show a spinner immediately rather than leaving stale messages up.
     this._messages = [];
+    this._tasks = undefined;
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
@@ -91,6 +92,7 @@ export default class CoworkerChatController extends BaseChatController {
     ]);
     if (this._destroyed || this._episodeId !== episodeId) return;
     this._messages = messages;
+    this._tasks = messages.findLast((message) => message.toolCall?.tasks)?.toolCall.tasks;
     this._pendingQuestion = pendingInteraction?.type === 'question' ? pendingInteraction : undefined;
     this._pendingPlanApproval = pendingInteraction?.type === 'plan' ? pendingInteraction : undefined;
     // See docs/chat-ao-component.md#permission-requests — decisions always

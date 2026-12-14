@@ -305,6 +305,24 @@ describe('getStatusAll', () => {
     expect(langs[0].translation.status).to.equal('cancelled');
   });
 
+  it('leaves a partially submitted lang at "error"', async () => {
+    installFetch(allCompleted.items);
+
+    const service = {
+      org: uniq('org'), site: uniq('site'), env: 'prod', tenantId: 'tenant-1', apiEndpoint: 'https://api.sdl.com',
+    };
+    const translation = {
+      projectId: 'proj-1', status: 'error', submissionFailed: true, translated: 0,
+    };
+    const langs = [{ code: 'de-DE', translation }];
+    const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+    await getStatusAll({ service, langs, urls: [{}], actions });
+
+    expect(langs[0].translation.status).to.equal('error');
+    expect(langs[0].translation.translated).to.equal(0);
+  });
+
   it('still updates a lang that is not yet complete', async () => {
     installFetch(allCompleted.items);
 
