@@ -341,7 +341,7 @@ export function normalizeImages(original, modified) {
     const src = img.getAttribute('src');
     const key = canonicalImageKey(src);
     const match = bySrc.get(key);
-    if (!match || match === src) return;
+    if (!match || match === contentDaLiveHrefForAttribute(src)) return;
 
     if (isTranslatedImage(src)) {
       modified.querySelectorAll('img[src]').forEach((modifiedImg) => {
