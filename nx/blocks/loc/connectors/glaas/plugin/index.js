@@ -1,5 +1,6 @@
 import { DA_ORIGIN } from '../../../../../public/utils/constants.js';
-import { getLivePreviewUrl } from '../../../../../utils/utils.js';
+import { getLivePreviewDomain } from '../../../../../utils/utils.js';
+import { previewLogin } from '../../../../../../nx2/utils/site-origin.js';
 import {
   isEligibleMultimodalImageUrl, parseSelections, writeSelections, mergeSelections, toHref,
   parseAemPageHost, aemPageToPreviewDaLiveUrl,
@@ -116,9 +117,10 @@ const thumbnailLogins = new Map();
 function gimmeCookie({ org, repo, ref }, token) {
   const key = `${org}/${repo}/${ref}`;
   if (!thumbnailLogins.has(key)) {
-    const url = `${getLivePreviewUrl(org, repo, ref)}/gimme_cookie`;
-    const opts = { credentials: 'include', headers: { Authorization: `Bearer ${token}` } };
-    thumbnailLogins.set(key, fetch(url, opts).then((resp) => resp.ok).catch(() => false));
+    const login = previewLogin({
+      org, site: repo, ref, domain: getLivePreviewDomain(), token,
+    });
+    thumbnailLogins.set(key, login.then((resp) => resp.ok).catch(() => false));
   }
   return thumbnailLogins.get(key);
 }

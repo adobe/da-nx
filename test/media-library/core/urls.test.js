@@ -6,9 +6,65 @@ import {
   folderPathFromAssetUrl,
   canonicalizeMediaUrl,
   resolveMediaUrl,
+  setMediaHashRuntimeHosts,
+  clearMediaHashRuntimeHost,
+  preferPreviewForMediaUrl,
+  isPreviewPreferredForMediaUrl,
 } from '../../../nx/blocks/media-library/core/urls.js';
 
 describe('urls', () => {
+  describe('initialized media preview host', () => {
+    beforeEach(() => clearMediaHashRuntimeHost());
+    afterEach(() => clearMediaHashRuntimeHost());
+
+    it('resolves hashed images to standard preview for display and authenticated access', () => {
+      setMediaHashRuntimeHosts({ org: 'adobe', repo: 'blog' });
+      const path = '/media_abc.png?width=600#height=300';
+      [
+        path,
+        `https://main--blog--adobe.aem.live${path}`,
+        `https://main--blog--adobe.aem.page${path}`,
+      ].forEach((input) => {
+        expect(resolveMediaUrl(input, 'adobe', 'blog'))
+          .to.equal(`https://main--blog--adobe.aem.page${path}`);
+        expect(resolveMediaUrl(input, 'adobe', 'blog', true))
+          .to.equal(`https://main--blog--adobe.preview.da.live${path}`);
+      });
+    });
+
+    it('keeps hash identity stable when helpers have no site arguments', () => {
+      setMediaHashRuntimeHosts({ org: 'adobe', repo: 'blog' });
+      const input = 'https://main--blog--adobe.aem.live/media_abc.png';
+      expect(canonicalizeMediaUrl(input))
+        .to.equal('https://main--blog--adobe.aem.page/media_abc.png');
+      expect(getDedupeKey(input)).to.equal('media_abc.png');
+    });
+
+    it('preserves named image authoring URLs and external images', () => {
+      setMediaHashRuntimeHosts({ org: 'adobe', repo: 'blog' });
+      const named = 'https://main--blog--adobe.aem.page/assets/hero.png';
+      const external = 'https://cdn.example.com/image.png';
+      expect(resolveMediaUrl(named, 'adobe', 'blog')).to.equal(named);
+      expect(resolveMediaUrl(external, 'adobe', 'blog', true)).to.equal(external);
+    });
+
+    it('clears site preferences and preserves uninitialized worker fallbacks', () => {
+      const input = '/media_abc.png';
+      setMediaHashRuntimeHosts({ org: 'adobe', repo: 'blog' });
+      preferPreviewForMediaUrl(input);
+      clearMediaHashRuntimeHost();
+      expect(isPreviewPreferredForMediaUrl(input)).to.equal(false);
+      expect(resolveMediaUrl(input, 'adobe', 'blog'))
+        .to.equal('https://main--blog--adobe.aem.live/media_abc.png');
+      expect(resolveMediaUrl(input, 'adobe', 'blog', true))
+        .to.equal('https://main--blog--adobe.preview.da.live/media_abc.png');
+
+      setMediaHashRuntimeHosts({ org: 'other', repo: 'site' });
+      expect(resolveMediaUrl(input, 'other', 'site'))
+        .to.equal('https://main--site--other.aem.page/media_abc.png');
+    });
+  });
+
   it('uses the authenticated preview host for same-site named images without rewriting external images', () => {
     expect(resolveMediaUrl('/image.png', 'adobe', 'blog', true))
       .to.equal('https://main--blog--adobe.preview.da.live/image.png');
