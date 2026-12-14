@@ -13,7 +13,7 @@ import {
   isSourceDetectEnabled,
   resolveSourceLang,
 } from '../../utils/utils.js';
-import { getFragmentUrls } from './validate-utils.js';
+import { getFragmentUrls, isRelativeHref } from './validate-utils.js';
 import { MAX_CONCURRENT_READS } from '../../project/index.js';
 
 const style = await loadStyle(import.meta.url);
@@ -70,10 +70,11 @@ class NxLocValidate extends LitElement {
   }
 
   checkDomain(href) {
+    if (isRelativeHref(href)) return true;
     return [...this._originMatches, this.subOrigin].some((origin) => href?.startsWith(origin));
   }
 
-  async findFragments(text) {
+  async findFragments(text, pageUrl) {
     const fragmentUrls = getFragmentUrls(text);
 
     const fragments = fragmentUrls.reduce((acc, href) => {
@@ -85,7 +86,9 @@ class NxLocValidate extends LitElement {
       // Convert href to current project origin
       let url;
       try {
-        url = new URL(href, this.origin);
+        const base = isRelativeHref(href) && pageUrl ? pageUrl.href : this.origin;
+        const resolved = new URL(href.trim(), base);
+        url = new URL(`${resolved.pathname}${resolved.search}${resolved.hash}`, this.origin);
       } catch (e) {
         return acc;
       }
@@ -119,7 +122,7 @@ class NxLocValidate extends LitElement {
     url.extPath = extPath;
     url.fragment = url.pathname.includes('/fragments/');
     url.daEdit = `${DA_LIVE}/edit#/${this._org}/${this._site}${snapshotUrlFragment}${url.pathname}`;
-    if (ok) await this.findFragments(text);
+    if (ok) await this.findFragments(text, url);
     this.requestUpdate();
   }
 

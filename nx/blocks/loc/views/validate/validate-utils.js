@@ -1,6 +1,17 @@
 const FRAGMENT_SELECTOR = 'a[href*="/fragments/"], .fragment a';
 
 /**
+ * Whether an href is relative to the page (no scheme, not protocol-relative).
+ * @param {string} href
+ * @returns {boolean}
+ */
+export function isRelativeHref(href) {
+  const value = href?.trim();
+  if (!value) return false;
+  return !/^[a-z][a-z\d+.-]*:/i.test(value) && !value.startsWith('//');
+}
+
+/**
  * Extracts fragment URLs from image alt attributes in the DOM.
  * @param {Document} dom
  * @returns {string[]}
