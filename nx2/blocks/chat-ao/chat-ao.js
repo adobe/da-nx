@@ -34,6 +34,7 @@ import { showToast } from '../shared/toast/toast.js';
 import '../shared/picker/picker.js';
 import '../shared/chat/new-chat/new-chat.js';
 import './question-card/question-card.js';
+import './share-offer-card/share-offer-card.js';
 import './input.js';
 import { ADOBE_AI_GUIDELINES_URL, ICON_NAMES, MENU_OPTIONS } from '../shared/chat/constants.js';
 
@@ -56,6 +57,7 @@ export default class NxChatAo extends LitElement {
     pendingQuestion: { type: Object },
     pendingPlanApproval: { type: Object },
     pendingPermission: { type: Object },
+    pendingShareOffer: { type: Object },
     loadingEpisode: { type: Boolean },
     staleEpisode: { type: Object },
     access: { state: true },
@@ -193,7 +195,8 @@ export default class NxChatAo extends LitElement {
 
   _onControllerUpdate({
     messages, thinking, streamingText, episodes, episodeId,
-    pendingQuestion, pendingPlanApproval, pendingPermission, loadingEpisode, staleEpisode,
+    pendingQuestion, pendingPlanApproval, pendingPermission, pendingShareOffer,
+    loadingEpisode, staleEpisode,
     access, tasks,
   }) {
     this.messages = streamingText
@@ -212,6 +215,7 @@ export default class NxChatAo extends LitElement {
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
     this.pendingPermission = pendingPermission;
+    this.pendingShareOffer = pendingShareOffer;
     this.loadingEpisode = loadingEpisode;
     this.staleEpisode = staleEpisode;
     this.access = access;
@@ -532,6 +536,14 @@ export default class NxChatAo extends LitElement {
             onApprove: () => this._controller.respondToPlanApproval('approve'),
             onReject: () => this._controller.respondToPlanApproval('reject', this._planFeedback?.trim() ?? ''),
           }) : nothing}
+            ${this.pendingShareOffer ? html`
+              <div class="message message-assistant">
+                <nx-share-offer-card
+                  .pending=${this.pendingShareOffer}
+                  .onDismiss=${() => this._controller.dismissShareOffer()}
+                ></nx-share-offer-card>
+              </div>
+            ` : nothing}
             ${this.thinking && !this.pendingQuestion && !this.pendingPermission && !this.pendingPlanApproval && !this.messages?.at(-1)?.streaming
           ? html`<div class="chat-thinking">Thinking...</div>` : nothing}
           `)}

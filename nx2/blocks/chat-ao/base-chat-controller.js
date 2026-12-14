@@ -43,6 +43,7 @@ const EVENT_HANDLERS = new Map([
   [AO_EVENT.EPISODE_TITLE_UPDATED, '_onEpisodeTitleUpdated'],
   [AO_EVENT.USER_QUESTION, '_onUserQuestion'],
   [AO_EVENT.USER_QUESTION_RESPONSE, '_onUserQuestionResponse'],
+  [AO_EVENT.SHARE_CONVERSATION_OFFER, '_onShareConversationOffer'],
   [AO_EVENT.PLAN_APPROVAL_REQUEST, '_onPlanApprovalRequest'],
   [AO_EVENT.PERMISSION_REQUEST, '_onPermissionRequest'],
   [AO_EVENT.ERROR_CONNECTION, '_onSessionError'],
@@ -80,6 +81,7 @@ export default class BaseChatController {
       pendingQuestion: this._pendingQuestion,
       pendingPlanApproval: this._pendingPlanApproval,
       pendingPermission: this._pendingPermission,
+      pendingShareOffer: this._pendingShareOffer,
       loadingEpisode: this._loadingEpisode,
       staleEpisode: this._staleEpisode,
       access: this._access,
@@ -192,6 +194,7 @@ export default class BaseChatController {
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
+    this._pendingShareOffer = undefined;
     this._tasks = undefined;
     this._thinking = false;
     this._loadingEpisode = false;
@@ -461,6 +464,27 @@ export default class BaseChatController {
       context: evt.data?.context ?? null,
       questions: evt.data?.questions ?? [],
     };
+    this._update();
+  }
+
+  // Surfaces the model's offer_share_conversation call (docs/share-conversation-
+  // offer-spec.md) as a dismissible, non-blocking card: unlike
+  // question/plan/permission, the bridge already resolved the tool call on its
+  // own (no answer owed back to the model), so this never sets `thinking` and
+  // never blocks the input - the user can keep chatting with the card still
+  // showing. Accept/decline is handled entirely client-side (see
+  // share-offer-card.js), so there is no "respond" method here, only dismiss.
+  _onShareConversationOffer(evt) {
+    this._pendingShareOffer = {
+      turnId: evt.turn_id,
+      toolUseId: evt.data?.tool_use_id,
+      reason: evt.data?.reason ?? '',
+    };
+    this._update();
+  }
+
+  dismissShareOffer() {
+    this._pendingShareOffer = undefined;
     this._update();
   }
 

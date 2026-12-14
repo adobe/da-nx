@@ -1,8 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { loadStyle, hashChange, DA_FEEDBACK } from '../../utils/utils.js';
-import { loadIms } from '../../utils/ims.js';
-import { getCoworkerConfig } from '../../utils/ewFlags.js';
-import { loadMessages, getRoomKey } from '../chat/utils/persistence.js';
+import { loadStyle } from '../../utils/utils.js';
+import { submitFeedback } from './utils/feedback-context.js';
 import '../shared/dialog/dialog.js';
 import '../shared/picker/picker.js';
 
@@ -78,41 +76,6 @@ class NxFeedbackDialog extends LitElement {
     if (this._messageError) this._messageError = false;
   }
 
-  // Looks up the current chat's sessionId directly from IndexedDB (same
-  // room key formula ChatController uses - see getRoomKey).
-  async _getChatSessionId({ org, site }) {
-    const { userId } = await loadIms();
-    const room = getRoomKey({ org, site, userId });
-    const { sessionId } = await loadMessages(room);
-    return sessionId;
-  }
-
-  // Best-effort org/site/path context from the current DA/EW hash route.
-  _getContext() {
-    let context;
-    const unsubscribe = hashChange.subscribe((state) => { context = state; });
-    unsubscribe();
-    return {
-      org: context?.org ?? null,
-      site: context?.site ?? null,
-      path: context?.path ?? window.location.pathname,
-    };
-  }
-
-  // Which chat harness (da-agent vs. coworker/CMA-bridge) the org/site is
-  // configured for right now, mirroring the `harness-*` RUM labels used by
-  // chat.js / chat-ao.js. Best-effort: falls back to null on any flag lookup
-  // failure so feedback submission is never blocked by this.
-  async _getHarness({ org, site }) {
-    try {
-      const { enabled, altHarness, activationKey } = await getCoworkerConfig({ org, site });
-      if (!enabled) return 'da-agent';
-      return altHarness ? `coworker-alt:${activationKey}` : 'coworker';
-    } catch {
-      return null;
-    }
-  }
-
   async _handleSubmit() {
     if (this._submitting) return;
 
@@ -125,41 +88,21 @@ class NxFeedbackDialog extends LitElement {
     this._submitting = true;
     this._submitError = undefined;
 
-    const ims = await loadIms();
     const kindLabel = KIND_LABELS[this.kind] ?? KIND_LABELS.idea;
     const categoryOption = CATEGORIES.find((c) => c.value === this._category);
     const categoryLabel = categoryOption?.label ?? this._category;
 
-    const linkChatSession = this._linkChatSession;
-    const context = this._getContext();
-    const sessionId = linkChatSession ? await this._getChatSessionId(context) : null;
-    const harness = await this._getHarness(context);
-
-    const body = {
+    const ok = await submitFeedback({
       category: `${kindLabel} - ${categoryLabel}`,
       message: this._message.value.trim(),
-      context: {
-        ...context,
-        linkChatSession,
-        harness,
-      },
-      ...(sessionId ? { sessionId } : {}),
-      ...(ims?.anonymous ? {} : { user: { email: ims.email, imsId: ims.userId } }),
-    };
-
-    try {
-      const resp = await fetch(DA_FEEDBACK, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!resp.ok) throw new Error(`Feedback submission failed (${resp.status})`);
+      linkChatSession: this._linkChatSession,
+    });
+    if (ok) {
       this.close();
-    } catch {
+    } else {
       this._submitError = 'Sorry, something went wrong sending your feedback. Please try again.';
-    } finally {
-      this._submitting = false;
     }
+    this._submitting = false;
   }
 
   render() {

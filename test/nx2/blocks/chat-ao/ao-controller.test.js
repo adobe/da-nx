@@ -1973,3 +1973,63 @@ describe('ao-controller socket coalescing', () => {
     expect(connectCalls).to.equal(2);
   });
 });
+
+describe('ao-controller share-conversation offer', () => {
+  const sampleOfferEvent = {
+    type: 'share_conversation_offer',
+    turn_id: 't1',
+    context_id: 'c1',
+    data: {
+      tool_use_id: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    },
+  };
+
+  it('surfaces a SHARE_CONVERSATION_OFFER event as pendingShareOffer, without setting thinking', () => {
+    const { controller, updates } = makeController();
+
+    controller._handleServerEvent(sampleOfferEvent);
+
+    expect(updates.at(-1).pendingShareOffer).to.deep.equal({
+      turnId: 't1',
+      toolUseId: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    });
+    expect(updates.at(-1).thinking).to.not.equal(true);
+  });
+
+  it('dismissShareOffer clears pendingShareOffer', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+
+    controller.dismissShareOffer();
+
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+
+  it('is not a blocking state: sendMessage is still allowed while an offer is pending', async () => {
+    const { controller, sent } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+    controller._episodeId = 'e1';
+    controller._ws.readyState = WebSocket.OPEN;
+
+    await controller.sendMessage('still here, trying again');
+
+    expect(sent).to.have.length(1);
+  });
+
+  it('is cleared by a full reset (startNewEpisode) but NOT by a normal turn completion', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+
+    controller._handleServerEvent({ type: 'turn_completed', turn_id: 't1', data: {} });
+    expect(updates.at(-1).pendingShareOffer).to.deep.equal({
+      turnId: 't1',
+      toolUseId: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    });
+
+    controller.startNewEpisode();
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+});
