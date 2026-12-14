@@ -169,7 +169,7 @@ class NxPills extends LitElement {
     ><svg viewBox="0 0 20 20" aria-hidden="true"><use href="${codeBase}/img/icons/s2-icon-close-20-n.svg#icon"></use></svg></button>`;
   }
 
-  _renderPill(item) {
+  _renderPill(item, index) {
     const {
       id, label, thumbnail, type, pinnable, highlighted,
     } = item;
@@ -186,6 +186,7 @@ class NxPills extends LitElement {
     return html`
       <li class="pill ${highlighted ? 'highlighted' : ''}">
         ${action}
+        <slot name="item-${index}"></slot>
         ${showTypeIcon ? this._pillTypeIcon(type, label, thumbnail) : nothing}
         ${labelEl}
       </li>
@@ -196,7 +197,7 @@ class NxPills extends LitElement {
     if (!this._list.length) return nothing;
     return html`
       <ul class="pills-container" aria-label=${this.label || 'Attached items'} aria-live="polite">
-        ${this._list.map((item) => this._renderPill(item))}
+        ${this._list.map((item, index) => this._renderPill(item, index))}
       </ul>
     `;
   }

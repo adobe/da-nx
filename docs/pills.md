@@ -79,6 +79,25 @@ types.items = [
 ];
 ```
 
+### Per-pill content
+
+Each pill exposes a named slot, `item-0`, `item-1`, and so on, using its zero-based position in `items`. The slot appears immediately after the close/pin action and before the type icon and label. It is also available on read-only pills without an action.
+
+```html
+<nx-pills id="members">
+  <button slot="item-0" type="button" aria-label="Details for first member">Details</button>
+</nx-pills>
+```
+
+```js
+document.querySelector('#members').items = [
+  { id: 'first', label: 'First member' },
+  { id: 'second', label: 'Second member', removable: false },
+];
+```
+
+Children remain owned and styled by the consumer, including their event handlers, accessibility, and any overlays they open. Pills do not interpret their content or handle their clicks. Empty slots add no visible content or tab stops. Keep child slot names aligned with `items` when filtering or reordering; position-based slots distinguish duplicate IDs. If children make rows taller, adjust `--nx-pills-max-height` to suit the consumer's layout.
+
 ## Item shape
 
 ```js

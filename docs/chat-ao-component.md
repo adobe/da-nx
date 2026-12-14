@@ -10,6 +10,21 @@ per backend. Which client loads for a given org/site is decided by
 `loadChat()` in `nx2/utils/chat.js` (the `ew.coworker` flag, or the
 `?nx-chat-ao=true` dev override).
 
+Tasks use complete snapshots: live `task_list_update` events carry `data.items`;
+saved tool results carry `metadata.type: "task_list_update"` and `metadata.items`.
+Only the latest list appears above the input, with statuses, results, and a
+completion count. Empty snapshots clear it; session changes clear previous tasks.
+
+Like Coworker, dismissing clears the current task list; the next snapshot can
+show it again, including progress updates. Lists start collapsed only when all
+tasks are complete and collapse on completion. Manual toggles are otherwise
+preserved. There is no persisted dismissal, creation tracking, or reopen control.
+
+Routine task tool cards are hidden; failures and other tools remain visible.
+Long task lists scroll within the composer area, keeping the header and dismissal
+reachable and reserving conversation space. Rows use single-line text with
+full-text tooltips; disclosure changes preserve bottom-pinned conversations.
+
 Because either element can be mounted for a given org/site, `nx-chat-ao`
 exposes `setPrompt(text, { autoSend? })` with the same signature as
 `nx-chat`'s, and listens for the same `CHAT_EVENT.SET_PROMPT` document event
@@ -41,12 +56,11 @@ send is scheduled, and a warning toast asks the user to wait for the response.
 
 `coworker/` owns AO endpoint resolution and the on-demand
 `checkCoworkerAccess()` helper. It checks chat access for the current IMS user
-and organization, returning `{ allowed }` or `{ error, status? }`. ACS uses
-the AO region with a VA7 fallback; only production is supported.
-
-Entitlement enforcement is temporarily bypassed during Coworker startup; no ACS
-request is made. The helper and access handling remain intact. The flow below
-applies when `checkAccess({ enforceEntitlement: true })` is used.
+and organization, returning `{ allowed }` or `{ error, status? }`. It calls
+`GET /api/access` on the same regional/environment AO host as chat, using
+the shared bearer-token and tenant headers plus the active IMS client ID as `x-api-key`.
+AO's boolean `allowed` field determines permission; malformed responses are
+verification errors.
 
 Coworker session startup checks access before loading history or skills and
 opening connections. The standalone input stays hidden until access is permitted,
@@ -62,7 +76,7 @@ Switching org reloads the page and checks access again.
 CMA startup is unchanged. The full panel uses the presentation-only
 `renderChatStatus()` renderer in `shared/chat/status/status.js`. Default status
 mapping and wording live in `shared/chat/access.js` for either harness to reuse;
-the ACS request remains Coworker-specific.
+the access request remains Coworker-specific.
 
 ## Input ownership
 

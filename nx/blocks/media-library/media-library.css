@@ -467,6 +467,49 @@ nx-media-sidebar {
   border-radius: var(--border-radius-100);
 }
 
+.preview-auth-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 20px;
+  overflow: auto;
+  background: light-dark(rgb(248 248 248), rgb(27 27 27));
+}
+
+.preview-auth-dialog {
+  box-sizing: border-box;
+  max-width: 500px;
+  padding: 24px;
+  text-align: center;
+  border-radius: var(--s2-radius-100);
+  background: light-dark(white, var(--s2-gray-800));
+  color: light-dark(var(--s2-gray-900), var(--s2-gray-100));
+}
+
+.preview-auth-dialog h2 {
+  margin-top: 0;
+}
+
+.preview-auth-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.preview-auth-actions .view-btn {
+  color: inherit;
+  text-decoration: none;
+}
+
+.preview-auth-actions .view-btn:focus-visible {
+  outline: 2px solid var(--s2-blue-500);
+  outline-offset: 2px;
+}
+
 .validation-state,
 .error-state {
   display: flex;

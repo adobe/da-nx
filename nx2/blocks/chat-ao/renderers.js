@@ -30,6 +30,60 @@ const PERMISSION_TOOL_LABELS = {
   web_fetch: 'Fetching URL',
 };
 
+export function renderTaskList(tasks, {
+  onDismiss, expanded = true, onToggle,
+} = {}) {
+  if (!tasks?.length) return nothing;
+  const completed = tasks.filter((task) => task.status === 'completed').length;
+  return html`
+    <div class="task-list-wrap">
+      <details class="task-list" ?open=${expanded} @toggle=${(event) => onToggle?.(event.currentTarget.open)}>
+        <summary class="task-list-header" @click=${onToggle ? (event) => {
+    event.preventDefault();
+    onToggle(!expanded);
+  } : nothing}>
+          <svg class="task-list-chevron" viewBox="0 0 10 10" aria-hidden="true"><use href=${CHEVRON_HREF}></use></svg>
+          <span>Tasks</span>
+          <span class="task-list-count" role="status">${completed}/${tasks.length} completed</span>
+        </summary>
+        <ol>
+          ${tasks.map((task, index) => {
+    const done = task.status === 'completed';
+    const active = task.status === 'in_progress';
+    const subject = active && task.active_form ? task.active_form : task.subject;
+    const description = task.result || task.description;
+    const statusLabel = {
+      pending: 'Pending', in_progress: 'In progress', completed: 'Completed',
+    }[task.status];
+    return html`
+            <li class="task-item task-${task.status.replaceAll('_', '-')}">
+              <span class="task-status" role="img" aria-label=${statusLabel}>
+                ${active ? html`<span class="nx-loading-spinner"></span>` : nothing}
+                ${done ? html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8 3 3 5-6"></path></svg>` : nothing}
+              </span>
+              <span class="task-number">${index + 1}</span>
+              <div class="task-detail">
+                <span class="task-subject" title=${subject}>${subject}</span>
+                ${description ? html`<div class="task-result" title=${description}>${description}</div>` : nothing}
+              </div>
+            </li>
+          `;
+  })}
+        </ol>
+      </details>
+      <button
+        type="button"
+        class="task-list-close"
+        aria-label="Dismiss tasks"
+        title="Dismiss tasks"
+        @click=${onDismiss}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"></path></svg>
+      </button>
+    </div>
+  `;
+}
+
 // See docs/chat-ao-component.md#tool-call-activity for why this isn't truncated.
 function formatToolCallDetail(value) {
   if (value == null) return null;
@@ -102,8 +156,18 @@ export function renderQuestionResponseCard({
   `;
 }
 
-export function renderAssistantMessageBody(msg, { onExpandToolCall } = {}) {
-  if (msg.toolCall) return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
+function isRoutineTaskCall(toolCall) {
+  return ['task_create', 'task_update'].includes(toolCall?.toolName)
+    && toolCall.status !== 'error';
+}
+
+export function renderAssistantMessageBody(msg, {
+  onExpandToolCall,
+} = {}) {
+  if (msg.toolCall) {
+    if (isRoutineTaskCall(msg.toolCall)) return nothing;
+    return renderToolCallCard(msg.toolCall, { onExpand: onExpandToolCall });
+  }
   if (msg.uiArtifact) return renderUiArtifact(msg.uiArtifact);
   if (msg.questionResponse) return renderQuestionResponseCard(msg.questionResponse);
   return html`
@@ -135,11 +199,18 @@ function renderPermissionArguments(value) {
   `;
 }
 
-export function renderMessages({ messages = [], thinking, onExpandToolCall } = {}) {
-  const copies = getResponseCopies({ messages, thinking });
-  return messages.map((msg, index) => (msg.role === 'assistant' ? html`
+export function renderMessages({
+  messages = [], thinking, onExpandToolCall,
+} = {}) {
+  const visibleMessages = messages.filter((msg) => (
+    msg.role !== 'assistant' || !isRoutineTaskCall(msg.toolCall)
+  ));
+  const copies = getResponseCopies({ messages: visibleMessages, thinking });
+  return visibleMessages.map((msg, index) => (msg.role === 'assistant' ? html`
     <div class="message message-assistant">
-      ${renderAssistantMessageBody(msg, { onExpandToolCall })}
+      ${renderAssistantMessageBody(msg, {
+    onExpandToolCall,
+  })}
       ${copies.has(index) ? renderCopyButton(copies.get(index)) : nothing}
     </div>
   ` : html`
