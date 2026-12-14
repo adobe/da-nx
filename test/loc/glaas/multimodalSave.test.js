@@ -18,6 +18,7 @@ import {
 import { LOC_SRC_ATTR } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 import { DA_ETC } from '../../../nx/utils/utils.js';
 import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
+import { regionalDiff } from '../../../nx/public/loc/regional-diff.js';
 
 function docWithMain(mainHtml) {
   const doc = document.implementation.createHTMLDocument();
@@ -445,6 +446,29 @@ describe('GLaaS multimodal save', () => {
       normalizeImages(original, modified);
 
       expect(original.querySelector('img').getAttribute('src')).to.equal('./media_aaa111.png');
+    });
+
+    it('leaves the same image untouched when its url has a raw space', () => {
+      const src = 'https://content.da.live/o/s/shared/hero one.png';
+      const original = docWithMain(`<img src="${src}">`);
+      const modified = docWithMain(`<img src="${src}">`);
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(src);
+      expect(modified.querySelector('img').getAttribute('src')).to.equal(src);
+    });
+
+    it('shows no regional diff for the same image with a raw space in its url', async () => {
+      const html = '<div><img src="https://content.da.live/o/s/shared/hero one.png"></div>';
+      const original = docWithMain(html);
+      const modified = docWithMain(html);
+
+      const main = await regionalDiff(original, modified, undefined, undefined, {
+        normalizeImages,
+      });
+
+      expect(main.innerHTML).not.to.include('da-diff');
     });
 
     it('mirrors the adopted src onto a picture source[srcset] sibling', () => {
