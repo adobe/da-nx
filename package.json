@@ -84,7 +84,7 @@
     "stylelint-config-standard": "41.1.0"
   },
   "dependencies": {
-    "@adobe/da-merge": "1.0.0",
+    "@adobe/da-merge": "1.0.1",
     "@adobe/da-parser": "2.3.1",
     "@adobe/da-sc-sdk": "^0.8.0",
     "@adobe/helix-markdown-support": "^7.1.18",

@@ -187,6 +187,30 @@ describe('Shared loc copy', () => {
     expect(saved).not.to.include('<div>keep</div>');
   });
 
+  ['rolloutbase', 'syncstate'].forEach((key) => {
+    ['mergeCopy', 'rolloutCopy', 'publicMergeCopy'].forEach((method) => {
+      it(`${method} copies into an empty destination with ${key}`, async () => {
+        const value = key === 'rolloutbase' ? `${DESTINATION}|abcdef123456` : `1|${DESTINATION}||abcdef123456|`;
+        const target = `<body><main><div></div></main><div class="da-metadata"><div><div>${key}</div><div>${value}</div></div></div></body>`;
+        fetch.callsFake(async (href, opts) => {
+          if (opts?.method === 'POST') return new Response('{}');
+          if (href.endsWith('/.da/translate.json')) return new Response('', { status: 404 });
+          return new Response(href.endsWith(SOURCE) ? html('Upstream') : target);
+        });
+        const url = { source: SOURCE, destination: DESTINATION };
+        const result = method === 'publicMergeCopy'
+          ? await loc.mergeCopy({ fetch, daOrigin: ORIGIN, urlSource: SOURCE, urlTarget: DESTINATION, msg: 'Merge' })
+          : await copy[method](url, 'Merge', NO_BASELINE);
+        expect(result.ok).to.equal(true);
+        const save = fetch.args.find(([href, opts]) => href === `${ORIGIN}/source${DESTINATION}` && opts?.method === 'POST');
+        const saved = await save[1].body.get('data').text();
+        expect(saved).to.include('<p>Upstream</p>');
+        expect(saved).not.to.include('da-diff-');
+        expect(saved).not.to.include(key);
+      });
+    });
+  });
+
   it('retains the 20-second rollout save timeout', async () => {
     const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let notifySaving;
