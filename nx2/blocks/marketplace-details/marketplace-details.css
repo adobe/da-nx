@@ -75,6 +75,27 @@
   color: var(--s2-gray-700);
 }
 
+/* "By Adobe". Copied per block on purpose (also in marketplace and cards):
+   too small for a shared style. */
+.byline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--s2-body-size-s);
+  line-height: 1.5;
+  color: var(--s2-gray-700);
+}
+
+.byline svg {
+  width: 18px;
+  height: 18px;
+}
+
+.byline-text {
+  text-box: trim-both cap alphabetic;
+}
+
 .description {
   margin: 0;
   font-size: var(--s2-body-size-l);
