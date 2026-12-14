@@ -4,6 +4,7 @@ import { loadIms as loadApiIms } from '../../../../nx2/utils/api.js';
 import { AEM_API, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
 import { checkSite } from './source.js';
 import { isRenderedBlock } from './rerender-scope.js';
+import { previewLogin } from '../../../../nx2/utils/site-origin.js';
 
 const DA_LIVE_PREVIEW_ENVS = {
   local: 'localhost:8000',
@@ -30,12 +31,6 @@ function getLivePreviewDomain() {
   return window.location.origin === 'https://da.page' ? env.replace('.live', '.page') : env;
 }
 
-function getLivePreviewUrl(owner, repo) {
-  const domain = getLivePreviewDomain();
-  const protocol = domain.startsWith('localhost') ? 'http' : 'https';
-  return `${protocol}://main--${repo}--${owner}.${domain}`;
-}
-
 // prose2aem resolves ./media_ refs against the portal (sources, linked images); keep them relative.
 export function keepMediaBusImagesRelative(html) {
   const base = new URL('./', document.baseURI).href;
@@ -59,9 +54,8 @@ export function keepMediaBusImagesRelative(html) {
 export async function getImageCookie(owner, repo) {
   const token = await getToken();
   if (token) {
-    return fetch(`${getLivePreviewUrl(owner, repo)}/gimme_cookie`, {
-      credentials: 'include',
-      headers: { Authorization: `Bearer ${token}` },
+    return previewLogin({
+      org: owner, site: repo, domain: getLivePreviewDomain(), token,
     });
   }
   return null;

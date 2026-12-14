@@ -222,19 +222,7 @@
 .ui-artifact-pe-item-action {
   flex-shrink: 0;
   align-self: center;
-  font-size: var(--s2-body-size-xs);
-  font-weight: 500;
-  color: var(--s2-gray-900);
-  background: none;
-  border: 1px solid var(--s2-gray-300);
-  border-radius: var(--s2-corner-radius-200);
-  padding: var(--s2-spacing-50) var(--s2-spacing-100);
-  cursor: pointer;
   white-space: nowrap;
-
-  &:hover {
-    background: var(--s2-gray-100);
-  }
 }
 
 /* --- pagination --- */
@@ -253,53 +241,18 @@
   color: var(--s2-gray-800);
 }
 
-.ui-artifact-pe-paging-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--s2-corner-radius-200);
-  background: none;
-  cursor: pointer;
-  color: var(--s2-gray-600);
-  padding: 0;
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--s2-gray-100);
-  }
-
-  &::after {
-    content: "";
-    display: block;
-    width: 14px;
-    height: 14px;
-    background-color: currentcolor;
-    mask-image: url("/img/icons/s2-icon-chevronup-20-n.svg");
-    mask-size: contain;
-    mask-repeat: no-repeat;
-    mask-position: center;
-  }
-}
-
-.ui-artifact-pe-paging-prev::after {
+.ui-artifact-pe-paging-prev svg {
   transform: rotate(-90deg);
 }
 
-.ui-artifact-pe-paging-next::after {
+.ui-artifact-pe-paging-next svg {
   transform: rotate(90deg);
 }
 
 /* --- modal --- */
 
-/* The modal spec carries several off-token-scale values (13px, 20px, 28px, 6px
-   gap, 10px, 12px radius, 1.6 line-height); those stay raw to match the design. */
+/* The modal spec carries several off-token-scale values (13px, 20px, 10px,
+   12px radius, 1.6 line-height); those stay raw to match the design. */
 
 .ui-artifact-pe-modal-content {
   font-family: var(--s2-font-family, 'Adobe Clean', adobe-clean, sans-serif);
@@ -356,34 +309,6 @@
   margin: 0;
 }
 
-.ui-artifact-pe-modal-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--s2-gray-800);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: var(--s2-spacing-75) 0;
-  margin-top: var(--s2-spacing-75);
-
-  &:hover {
-    color: var(--s2-gray-900);
-  }
-}
-
-.ui-artifact-pe-modal-copy-icon {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  background-color: currentcolor;
-  mask-image: url("/img/icons/s2-icon-copy-20-n.svg");
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-}
-
 .ui-artifact-pe-modal-actions {
   display: flex;
   flex-wrap: wrap;
@@ -391,10 +316,11 @@
   justify-content: space-between;
   gap: var(--s2-spacing-100);
   margin-top: var(--s2-spacing-75);
+}
 
-  .ui-artifact-pe-modal-copy {
-    margin-top: 0;
-  }
+/* Offsets the nx-btn-sm inline padding so the icon aligns with the body text. */
+.ui-artifact-pe-modal-copy {
+  margin-inline-start: -10px;
 }
 
 .ui-artifact-pe-modal-chat-actions {
@@ -441,49 +367,6 @@
   margin-top: 20px;
   padding-top: var(--s2-spacing-300);
   border-top: 1px solid var(--s2-gray-200);
-}
-
-.ui-artifact-pe-modal-paging-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: var(--s2-corner-radius-300);
-  background: none;
-  cursor: pointer;
-  color: var(--s2-gray-600);
-  padding: 0;
-
-  &:disabled {
-    opacity: 0.3;
-    cursor: default;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--s2-gray-100);
-  }
-
-  &::after {
-    content: "";
-    display: block;
-    width: 16px;
-    height: 16px;
-    background-color: currentcolor;
-    mask-image: url("/img/icons/s2-icon-chevronup-20-n.svg");
-    mask-size: contain;
-    mask-repeat: no-repeat;
-    mask-position: center;
-  }
-}
-
-.ui-artifact-pe-modal-paging-prev::after {
-  transform: rotate(-90deg);
-}
-
-.ui-artifact-pe-modal-paging-next::after {
-  transform: rotate(90deg);
 }
 
 .ui-artifact-pe-modal-paging-label {

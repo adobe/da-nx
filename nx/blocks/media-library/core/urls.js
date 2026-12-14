@@ -1,6 +1,5 @@
 import { Domains, MEDIA_UNDERSCORE_PREFIX, DA_ETC_ORIGIN } from './constants.js';
 
-let mediaHashRuntimeHostUrl = null;
 let mediaHashPreviewHostUrl = null;
 const previewPreferredMediaKeys = new Set();
 
@@ -133,16 +132,18 @@ function getMediaIdentityKey(mediaUrl) {
 }
 
 function getMediaHashRuntimeHostUrl(org, repo, preferPreview = false) {
+  if (mediaHashPreviewHostUrl) return mediaHashPreviewHostUrl;
   if (preferPreview) {
-    return mediaHashPreviewHostUrl || getDefaultPreviewRuntimeHostUrl(org, repo);
+    return getDefaultPreviewRuntimeHostUrl(org, repo);
   }
-  return mediaHashRuntimeHostUrl || getDefaultLiveRuntimeHostUrl(org, repo);
+  return getDefaultLiveRuntimeHostUrl(org, repo);
 }
 
 function getKnownMediaHashRuntimeHostUrls(org, repo) {
+  if (mediaHashPreviewHostUrl) return [mediaHashPreviewHostUrl];
   return [
-    mediaHashRuntimeHostUrl || getDefaultLiveRuntimeHostUrl(org, repo),
-    mediaHashPreviewHostUrl || getDefaultPreviewRuntimeHostUrl(org, repo),
+    getDefaultLiveRuntimeHostUrl(org, repo),
+    getDefaultPreviewRuntimeHostUrl(org, repo),
   ].filter(Boolean);
 }
 
@@ -171,27 +172,12 @@ function preferConfiguredHostForMediaHash(url, org, repo, preferPreview = false)
     : applyDefaultLiveHost(url.hostname);
 }
 
-export function setMediaHashRuntimeHosts(
-  hostValue,
-  liveHostValue,
-  previewHostValue,
-  org,
-  repo,
-  _ = '',
-) {
-  // Always use previewHost for media-hash URLs, never the production host
-  // Media-hash files on .aem.page match the audit log content
-  mediaHashRuntimeHostUrl = parseRuntimeHostUrl(previewHostValue)
-    || getDefaultPreviewRuntimeHostUrl(org, repo);
-
-  mediaHashPreviewHostUrl = parseRuntimeHostUrl(previewHostValue)
-    || getDefaultPreviewRuntimeHostUrl(org, repo);
-
-  return mediaHashRuntimeHostUrl;
+export function setMediaHashRuntimeHosts({ org, repo }) {
+  mediaHashPreviewHostUrl = getDefaultPreviewRuntimeHostUrl(org, repo);
+  return mediaHashPreviewHostUrl;
 }
 
 export function clearMediaHashRuntimeHost() {
-  mediaHashRuntimeHostUrl = null;
   mediaHashPreviewHostUrl = null;
   previewPreferredMediaKeys.clear();
 }
@@ -455,9 +441,4 @@ export function etcFetch(href, api, options) {
   const url = `${DA_ETC_ORIGIN}/${api}?url=${encodeURIComponent(href)}`;
   const opts = options || {};
   return fetch(url, opts);
-}
-
-// Preview.da.live URL helper
-export function getLivePreviewUrl(owner, repo) {
-  return `https://main--${repo}--${owner}${Domains.PREVIEW_DA_LIVE}`;
 }

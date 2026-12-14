@@ -391,7 +391,7 @@ menu.items = [
         <div class="sg-demo" id="demo-dialog-container">
           <button class="nx-form-btn-secondary" id="demo-dialog-open">Open dialog</button>
         </div>
-        <pre><code>&lt;nx-dialog title="Delete item" @close=${onClose}&gt;
+        <pre><code>&lt;nx-dialog title="Delete item" closable @close=${onClose}&gt;
   &lt;p&gt;This action cannot be undone.&lt;/p&gt;
   &lt;button slot="actions" class="nx-form-btn-secondary"&gt;Cancel&lt;/button&gt;
   &lt;button slot="actions" class="nx-form-btn-primary"&gt;Delete&lt;/button&gt;
@@ -988,6 +988,7 @@ pills.addEventListener('nx-pill-remove', (e) =&gt; console.log(e.detail.id));</c
     document.querySelector('#demo-dialog-open').addEventListener('click', () => {
       const dialog = document.createElement('nx-dialog');
       dialog.setAttribute('title', 'Delete item');
+      dialog.setAttribute('closable', '');
       dialog.innerHTML = `
           <p>This action cannot be undone.</p>
           <button slot="actions" class="nx-form-btn-secondary" id="demo-dialog-cancel">Cancel</button>
