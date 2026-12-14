@@ -449,11 +449,11 @@ describe('media library source access', () => {
       expect(result.error).to.include('busy');
     });
 
-    it('reports a site whose requests keep failing as busy', async () => {
+    it('reports a site it can\'t reach as busy or unreachable, without waiting', async () => {
       const org = uniqueOrg('hlx6');
       stubFetch([[`${AEM}/${org}/sites/site/source/`, () => { throw new TypeError('Failed to fetch'); }]]);
 
-      const result = await withRetryWaits(() => validateSitePath(`/${org}/site`), 4 * 60000);
+      const result = await validateSitePath(`/${org}/site`);
 
       expect(result.valid).to.equal(false);
       expect(result.error).to.include('busy');

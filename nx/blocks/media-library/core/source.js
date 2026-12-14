@@ -47,16 +47,14 @@ export async function fetchSource(path, opts, pacing) {
   return daFetch(getSourceUrl({ sourceOrigin, path }), opts, pacing);
 }
 
-export async function saveSource({
-  path, json, method = 'PUT', retry = true,
-}) {
+export async function saveSource({ path, json, method = 'PUT' }) {
   const sourceOrigin = await getSourceOrigin(path);
   const opts = toSaveOptions({ sourceOrigin, json, method });
-  return daFetch(getSourceUrl({ sourceOrigin, path }), opts, { retry });
+  return daFetch(getSourceUrl({ sourceOrigin, path }), opts);
 }
 
 export async function deleteSource(path) {
-  return fetchSource(path, { method: 'DELETE' }, { retry: false });
+  return fetchSource(path, { method: 'DELETE' });
 }
 
 export async function listSource(path) {

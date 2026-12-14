@@ -108,7 +108,7 @@ export async function workerDaFetch(url, imsToken, opts = {}) {
   try {
     resp = await (isAemApi ? aemApiFetch(url, opts) : fetch(url, opts));
   } catch (err) {
-    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    // An AEM API call that gives up or can't reach the site reports the site as busy.
     resp = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 

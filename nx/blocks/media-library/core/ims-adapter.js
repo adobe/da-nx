@@ -91,7 +91,7 @@ export const daFetch = async (url, opts = {}, pacing = {}) => {
   try {
     response = await (isAemApi ? aemApiFetch(url, opts, pacing) : fetch(url, opts));
   } catch (err) {
-    // After the pacer's retries, an AEM API network error means the site is still rate limited.
+    // An AEM API call that gives up or can't reach the site reports the site as busy.
     response = new Response(null, { status: isAemApi ? 429 : 500, statusText: err.message });
   }
 

@@ -96,7 +96,7 @@ export async function createIndexLock(sitePath) {
     locked: true,
   }];
   const json = await createSheet(lockData);
-  const resp = await saveSource({ path, json, retry: false });
+  const resp = await saveSource({ path, json });
   if (resp.status === 429) throw rateLimitedError(path);
   if (!resp.ok) {
     logMediaLibraryError(ErrorCodes.LOCK_CREATE_FAILED, { status: resp.status, path });
@@ -119,7 +119,7 @@ export async function refreshIndexLock(sitePath, lockData = {}) {
     ownerId: lockData.ownerId || getIndexLockOwnerId(),
     mode: lockData.mode || '',
   }]);
-  const resp = await saveSource({ path, json, retry: false });
+  const resp = await saveSource({ path, json });
   if (resp.status === 429) throw rateLimitedError(path);
   if (!resp.ok) {
     logMediaLibraryError(ErrorCodes.LOCK_CREATE_FAILED, { status: resp.status, path });
@@ -135,7 +135,7 @@ export async function removeIndexLock(sitePath) {
   const path = getIndexLockPath(sitePath);
   // The source bus moves deleted files to the trash, so release the lock in place.
   const resp = (await getSourceOrigin(path)) === AEM_API_ORIGIN
-    ? await saveSource({ path, json: await createSheet([{ locked: false }]), retry: false })
+    ? await saveSource({ path, json: await createSheet([{ locked: false }]) })
     : await deleteSource(path);
   if (!resp.ok) {
     if (resp.status === 404) return resp;
