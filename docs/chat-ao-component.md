@@ -10,6 +10,21 @@ per backend. Which client loads for a given org/site is decided by
 `loadChat()` in `nx2/utils/chat.js` (the `ew.coworker` flag, or the
 `?nx-chat-ao=true` dev override).
 
+Tasks use complete snapshots: live `task_list_update` events carry `data.items`;
+saved tool results carry `metadata.type: "task_list_update"` and `metadata.items`.
+Only the latest list appears above the input, with statuses, results, and a
+completion count. Empty snapshots clear it; session changes clear previous tasks.
+
+Like Coworker, dismissing clears the current task list; the next snapshot can
+show it again, including progress updates. Lists start collapsed only when all
+tasks are complete and collapse on completion. Manual toggles are otherwise
+preserved. There is no persisted dismissal, creation tracking, or reopen control.
+
+Routine task tool cards are hidden; failures and other tools remain visible.
+Long task lists scroll within the composer area, keeping the header and dismissal
+reachable and reserving conversation space. Rows use single-line text with
+full-text tooltips; disclosure changes preserve bottom-pinned conversations.
+
 Because either element can be mounted for a given org/site, `nx-chat-ao`
 exposes `setPrompt(text, { autoSend? })` with the same signature as
 `nx-chat`'s, and listens for the same `CHAT_EVENT.SET_PROMPT` document event

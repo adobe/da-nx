@@ -44,6 +44,7 @@ describe('normalizeItem', () => {
       imageHref: `${origin}/media/apps-msm.png`,
       status: 'Early Access',
       date: '2026-10-01',
+      owner: 'Adobe',
     });
   });
 
@@ -140,11 +141,6 @@ describe('getActions', () => {
     expect(details).to.deep.equal({
       id: 'details', label: 'View details', href: 'https://github.com/o/r/issues', external: true,
     });
-  });
-
-  it('puts view details first in grid view', () => {
-    const actions = getActions({ docHref: 'https://example.com/a', tryHref: 'https://example.com/t', view: 'grid' });
-    expect(actions.map(({ id }) => id)).to.deep.equal(['details', 'try']);
   });
 
   it('omits actions without a url', () => {

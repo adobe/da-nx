@@ -1,5 +1,18 @@
 # Media Library image insertion
 
+## Hashed-media preview routing
+
+The app and plugin resolve hashed media through the site's standard
+`main--{site}--{org}.aem.page` host rather than the Sidekick configuration's custom
+preview domain. Custom preview domains can impose network restrictions unrelated
+to Adobe sign-in. Protected previews continue to use `.preview.da.live` after
+the preview-access check and login.
+
+One preview host is retained for the selected site because URL and identity
+helpers also run without site arguments. Switching sites clears that host and
+per-image preview preferences. Indexing workers do not initialize this state
+and retain their existing live/preview fallbacks.
+
 ## Protected-site thumbnails
 
 The app and plugin check a site-owned image anonymously before rendering the
