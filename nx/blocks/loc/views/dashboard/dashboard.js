@@ -104,13 +104,15 @@ class NxLocDashboard extends LitElement {
     if (!this._projectData) {
       await this.getCurrentUser();
       this.abortCurrentAndGetNewController();
-      this._projectData = await createProjectData({
+      const projectData = await createProjectData({
         org: this.org,
         site: this.site,
         currentUser: this._currentUser,
         handleError: this.handleError.bind(this),
         initialSignal: this._dataAbortController.signal,
       });
+      if (this._error) throw new Error(this._error.message);
+      this._projectData = projectData;
     }
     await this.updateProjectsToDisplay();
   }
@@ -147,7 +149,7 @@ class NxLocDashboard extends LitElement {
       this._initPromise = this.initializeProjectsAndUser().catch((error) => {
         this._initPromise = undefined;
         this._isLoading = false;
-        this._error = { message: error.message };
+        this._error ??= { message: error.message };
         throw error;
       });
     }

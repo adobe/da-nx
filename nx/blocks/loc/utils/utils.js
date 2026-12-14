@@ -367,8 +367,8 @@ export async function fetchConfig(org, site) {
   const fetchConf = async (request) => {
     try {
       const resp = await request();
-      if (!resp.ok) return { error: 'Options not available.' };
-      return resp.json();
+      if (!resp.ok) return { error: 'Options not available.', status: resp.status };
+      return await resp.json();
     } catch (error) {
       return { loadError: error.message };
     }
@@ -378,8 +378,10 @@ export async function fetchConfig(org, site) {
   let options = await fetchConf(() => getSource(`/${org}/${site}${CONFIG_PATH}`));
 
   // Attempt an org based config (Helix 6 has no org-level source)
-  if (options.error && !(await checkSite(org, site))) {
-    options = await fetchConf(() => daFetch({ url: `${DA_ADMIN}/source/${org}${CONFIG_PATH}` }));
+  if (options.error) {
+    const hlx6 = await checkSite(org, site);
+    if (hlx6 && options.status !== 404) return { loadError: `Reading translation config failed (${options.status})` };
+    if (!hlx6) options = await fetchConf(() => daFetch({ url: `${DA_ADMIN}/source/${org}${CONFIG_PATH}` }));
   }
 
   // Fallback to zero config defaults
