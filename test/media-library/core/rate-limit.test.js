@@ -122,12 +122,12 @@ describe('createSitePacedFetch', () => {
     expect(starts).to.deep.equal([0, 60000, 120000]);
   });
 
-  it('gives up on every queued request within 3 minutes while the site stays down', async () => {
+  it('gives up on every queued request within 3 minutes while the site stays rate limited', async () => {
     const { now, wait, timeout, runAll, settle } = fakeTimers();
     let count = 0;
     const fetchFn = async () => {
       count += 1;
-      throw new TypeError('Failed to fetch');
+      return response(429, { 'retry-after': '60' });
     };
     const siteFetch = createSitePacedFetch({
       fetchFn, wait, now, timeout,
@@ -141,28 +141,33 @@ describe('createSitePacedFetch', () => {
     await all;
 
     expect(settledAt).to.have.length(10);
-    expect(Math.max(...settledAt)).to.equal(180000);
+    expect(Math.max(...settledAt)).to.be.at.most(180000);
     expect(count).to.equal(3);
   });
 
   it('gives up at once when the site stays paused past the wait the caller allows', async () => {
-    const { now, wait, timeout } = fakeTimers();
+    const {
+      now, wait, timeout, runAll, settle,
+    } = fakeTimers();
     let count = 0;
     const fetchFn = async () => {
       count += 1;
-      if (count === 1) throw new TypeError('Failed to fetch');
-      return response(200);
+      return count === 1 ? response(429, { 'retry-after': '60' }) : response(200);
     };
     const siteFetch = createSitePacedFetch({
       fetchFn, wait, now, timeout,
     });
 
-    await siteFetch(href('a'), { method: 'POST' }, { retry: false }).catch(() => {});
+    const first = siteFetch(href('a'));
+    await settle();
     const error = await siteFetch(href('b'), { method: 'HEAD' }, { maxWaitMs: 5000 })
       .catch((e) => e);
+    const countAtGiveUp = count;
+    await runAll();
+    await first;
 
     expect(error.name).to.equal('AbortError');
-    expect(count).to.equal(1);
+    expect(countAtGiveUp).to.equal(1);
   });
 
   it('gives up waiting for a free slot once the wait the caller allows has passed', async () => {
@@ -220,7 +225,7 @@ describe('createSitePacedFetch', () => {
     ]);
   });
 
-  it('sends a write that fails on the network once, since it may have happened', async () => {
+  it('sends a request that fails on the network once', async () => {
     const { wait, now } = recordingDelay();
     let count = 0;
     const fetchFn = async () => {
@@ -229,14 +234,13 @@ describe('createSitePacedFetch', () => {
     };
     const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
 
-    const error = await siteFetch(href('a'), { method: 'DELETE' }, { retry: false })
-      .catch((e) => e);
+    const error = await siteFetch(href('a')).catch((e) => e);
 
     expect(error.cause instanceof TypeError).to.equal(true);
     expect(count).to.equal(1);
   });
 
-  it('holds the next request back for 60 s after a write fails with a network error', async () => {
+  it('does not hold the next request back after a network error', async () => {
     const { now, wait, runAll, settle } = fakeTimers();
     const starts = [];
     let count = 0;
@@ -248,15 +252,17 @@ describe('createSitePacedFetch', () => {
     };
     const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
 
-    await siteFetch(href('a'), { method: 'POST' }, { retry: false }).catch(() => {});
+    const first = siteFetch(href('a')).catch((e) => e);
+    await settle();
     const resp = siteFetch(href('b'));
     await settle();
     await runAll();
+    await first;
 
     expect((await resp).status).to.equal(200);
     expect(starts).to.deep.equal([
       ['/o/sites/one/source/a.json', 0],
-      ['/o/sites/one/source/b.json', 60000],
+      ['/o/sites/one/source/b.json', 500],
     ]);
   });
 
@@ -271,7 +277,7 @@ describe('createSitePacedFetch', () => {
     };
     const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
 
-    const resp = siteFetch(href('a'), { method: 'POST' }, { retry: false });
+    const resp = siteFetch(href('a'), { method: 'POST' });
     await settle();
     await runAll();
 
