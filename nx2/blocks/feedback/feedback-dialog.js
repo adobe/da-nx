@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle, hashChange, DA_FEEDBACK } from '../../utils/utils.js';
 import { loadIms } from '../../utils/ims.js';
+import { getCoworkerConfig } from '../../utils/ewFlags.js';
 import { loadMessages, getRoomKey } from '../chat/utils/persistence.js';
 import '../shared/dialog/dialog.js';
 import '../shared/picker/picker.js';
@@ -12,10 +13,16 @@ const CATEGORIES = [
   { value: 'general', label: 'General Feedback' },
   { value: 'ui', label: 'User Interface' },
   { value: 'assistant', label: 'AI Assistant' },
+  { value: 'assistant-backend', label: 'AI Assistant – Connection/Timeout' },
+  { value: 'assistant-response-quality', label: 'AI Assistant – Response Quality' },
+  { value: 'sync', label: 'Sync/Save Failures' },
+  { value: 'performance', label: 'Performance/Slowness' },
   { value: 'permissions', label: 'Permissions' },
   { value: 'extensions', label: 'Extensions' },
   { value: 'other', label: 'Other' },
 ];
+
+const ASSISTANT_CATEGORIES = new Set(['assistant', 'assistant-backend', 'assistant-response-quality']);
 
 const KIND_LABELS = { idea: 'Idea', bug: 'Bug' };
 
@@ -54,7 +61,7 @@ class NxFeedbackDialog extends LitElement {
 
   _onCategoryChange({ detail: { value } }) {
     this._category = value;
-    if (value === 'assistant') this._linkChatSession = true;
+    if (ASSISTANT_CATEGORIES.has(value)) this._linkChatSession = true;
   }
 
   _onLinkChatSessionChange({ target: { checked } }) {
@@ -92,6 +99,20 @@ class NxFeedbackDialog extends LitElement {
     };
   }
 
+  // Which chat harness (da-agent vs. coworker/CMA-bridge) the org/site is
+  // configured for right now, mirroring the `harness-*` RUM labels used by
+  // chat.js / chat-ao.js. Best-effort: falls back to null on any flag lookup
+  // failure so feedback submission is never blocked by this.
+  async _getHarness({ org, site }) {
+    try {
+      const { enabled, altHarness, activationKey } = await getCoworkerConfig({ org, site });
+      if (!enabled) return 'da-agent';
+      return altHarness ? `coworker-alt:${activationKey}` : 'coworker';
+    } catch {
+      return null;
+    }
+  }
+
   async _handleSubmit() {
     if (this._submitting) return;
 
@@ -112,6 +133,7 @@ class NxFeedbackDialog extends LitElement {
     const linkChatSession = this._linkChatSession;
     const context = this._getContext();
     const sessionId = linkChatSession ? await this._getChatSessionId(context) : null;
+    const harness = await this._getHarness(context);
 
     const body = {
       category: `${kindLabel} - ${categoryLabel}`,
@@ -119,6 +141,7 @@ class NxFeedbackDialog extends LitElement {
       context: {
         ...context,
         linkChatSession,
+        harness,
       },
       ...(sessionId ? { sessionId } : {}),
       ...(ims?.anonymous ? {} : { user: { email: ims.email, imsId: ims.userId } }),

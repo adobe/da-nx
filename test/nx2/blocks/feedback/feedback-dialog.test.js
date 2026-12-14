@@ -43,6 +43,18 @@ describe('nx-feedback-dialog checkbox auto-select', () => {
     expect(checkbox.checked).to.be.true;
   });
 
+  it('auto-checks the checkbox for the new assistant sub-categories', async () => {
+    const backendEl = await createDialog();
+    selectCategory(backendEl, 'assistant-backend');
+    await backendEl.updateComplete;
+    expect(backendEl.shadowRoot.getElementById('feedback-include-chat').checked).to.be.true;
+
+    const qualityEl = await createDialog();
+    selectCategory(qualityEl, 'assistant-response-quality');
+    await qualityEl.updateComplete;
+    expect(qualityEl.shadowRoot.getElementById('feedback-include-chat').checked).to.be.true;
+  });
+
   it('does not uncheck the checkbox when switching away from AI Assistant', async () => {
     const el = await createDialog();
     selectCategory(el, 'assistant');
