@@ -41,7 +41,6 @@ import { getMessage } from './core/messages.js';
 import { isSignInRedirectPending } from './core/ims-adapter.js';
 import { initService, disposeService, triggerBuild } from './indexing/coordinator.js';
 import { handleIndexingEvent } from './core/indexing-adapter.js';
-import { fetchSidekickConfig } from './indexing/admin-api.js';
 import './ui/views/topbar/topbar.js';
 import './ui/views/sidebar/sidebar.js';
 import './ui/views/grid/grid.js';
@@ -228,20 +227,6 @@ class NxMediaLibrary extends LitElement {
       }
     }
     super.update(changedProperties);
-  }
-
-  async initializeMediaHashRuntimeHost(org, repo, generation) {
-    const config = await fetchSidekickConfig(org, repo, 'main');
-    if (generation !== this._previewGeneration) return;
-    const route = Array.isArray(config?.routes) ? config.routes[0] : config?.routes;
-    setMediaHashRuntimeHosts(
-      config?.host,
-      config?.liveHost,
-      config?.previewHost,
-      org,
-      repo,
-      route,
-    );
   }
 
   updated(changedProperties) {
@@ -636,8 +621,7 @@ class NxMediaLibrary extends LitElement {
       const org = validation.org || this.org;
       const repo = validation.repo || this.repo;
 
-      await this.initializeMediaHashRuntimeHost(org, repo, generation);
-      if (generation !== this._previewGeneration) return;
+      setMediaHashRuntimeHosts({ org, repo });
       this.siteAuthInfo = {};
 
       updateAppState({
