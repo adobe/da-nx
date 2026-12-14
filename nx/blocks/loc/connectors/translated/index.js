@@ -24,6 +24,13 @@ const MAX_CONTENT_ID_LENGTH = 255;
 const MAX_ORDER_ID_LENGTH = 255;
 const MAX_ORDER_GROUP_LENGTH = 255;
 const MAX_INTAKE_NAME_LENGTH = 255;
+// `/orders` statuses after which the held items can't be confirmed and new ones are needed.
+const ORDER_RESTART_STATUSES = [404, 409, 422];
+const ORDER_RESTART_HINTS = {
+  404: 'Some pages expired before the order was confirmed. Send the project again.',
+  409: 'The held requests expired. Send the project again.',
+  422: 'Some pages already belong to another order. Send the project again to create a new order.',
+};
 const MAX_ORDER_ITEM_EXTERNAL_ID_LENGTH = 255;
 const TOS_APP_ORIGIN = 'https://os.translated.com';
 const DEFAULT_SOURCE_LANGUAGE = 'en-US';
@@ -149,18 +156,20 @@ export function orderGroupHref({ orgId, orderGroup }) {
 
 /**
  * Returns the persisted submission to retry when it matches this payload and its idempotency
- * key is still valid, otherwise a new one. Reusing the key makes Translated replay the original
- * response instead of creating a duplicate order.
- * @param {Object} service - The service config.
- * @param {string} hash - The payload fingerprint.
- * @returns {{ key: string, fingerprint: string, createdAt: number }}
+ * key is still valid. Reusing the key and order items makes Translated replay the original
+ * `/translate` response and accept the same `/orders` body instead of creating a duplicate order.
+ * @param {Object} conf
+ * @param {Object} conf.service - The service config.
+ * @param {string} conf.hash - The payload fingerprint, without order item ids.
+ * @param {number} conf.itemCount - The number of order items the payload needs.
+ * @returns {{ key: string, fingerprint: string, createdAt: number, itemIds: string[] }|undefined}
  */
-function resolveSubmission(service, hash) {
+function resolveSubmission({ service, hash, itemCount }) {
   const pending = readMap(service, 'pendingSubmission');
   const reusable = pending.key && pending.fingerprint === hash
+    && pending.itemIds?.length === itemCount
     && Date.now() - pending.createdAt < IDEMPOTENCY_KEY_TTL_MS;
-  if (reusable) return pending;
-  return { key: crypto.randomUUID(), fingerprint: hash, createdAt: Date.now() };
+  return reusable ? pending : undefined;
 }
 
 /**
@@ -501,7 +510,9 @@ function validateSendConfig({
  * @param {string} conf.sourceLanguage
  * @param {Object[]} conf.langs
  * @param {Function} conf.sendMessage
- * @returns {Promise<Set<string>|null>}
+ * @returns {Promise<Map<string, string>|undefined|null>} The accepted codes from
+ *  `fetchLanguageCodes` (undefined when they couldn't be loaded), or null when a code is
+ *  unsupported.
  */
 async function validateLanguageSupport({
   service, sourceLanguage, langs, sendMessage,
@@ -524,7 +535,7 @@ async function validateLanguageSupport({
  * @param {string} conf.title
  * @param {Object[]} conf.urls
  * @param {Object[]} conf.langs
- * @param {Set<string>} conf.accepted
+ * @param {Map<string, string>|undefined} conf.accepted - From `fetchLanguageCodes`.
  * @param {string} conf.sourceLanguage
  * @param {string} conf.serviceType
  * @param {Object|undefined} conf.context
@@ -557,7 +568,7 @@ function buildTranslatePayload({
     service_type: serviceType,
     ...(context && { context }),
     ...billing,
-    id_order: orderId,
+    id_order: `${orderId}:${url.daBasePath}`.slice(0, MAX_ORDER_ID_LENGTH),
     id_order_group: orderGroup,
     ...(requester && { requested_by: requester }),
   }));
@@ -595,26 +606,39 @@ async function createOrderItems({
 }
 
 /**
+ * Builds the order name shown in TranslationOS. Uses the submission time so a retry sends the
+ * same name.
+ * @param {Object} conf
+ * @param {string} [conf.title]
+ * @param {number} conf.createdAt
+ * @returns {string} `<title>, <YYYY-MM-DD HH:MM> UTC`, up to 255 characters.
+ */
+function toOrderName({ title, createdAt }) {
+  const date = `${new Date(createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  return [title?.trim(), date].filter(Boolean).join(', ').slice(0, MAX_INTAKE_NAME_LENGTH);
+}
+
+/**
  * Confirms the intake order after translation requests are submitted.
  * @param {Object} conf
  * @param {Object} conf.service
- * @param {string} conf.orderGroup
+ * @param {string} conf.orderName
  * @param {string[]} conf.itemIds
  * @param {string} conf.submissionKey
  * @param {Function} conf.sendMessage
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ confirmed: boolean, restart?: boolean }>} `restart` when the items can't
+ *  be confirmed anymore and the next send must create new ones.
  */
 async function confirmOrder({
   service,
-  orderGroup,
+  orderName,
   itemIds,
   submissionKey,
   sendMessage,
 }) {
-  const intakeName = orderGroup.slice(0, MAX_INTAKE_NAME_LENGTH);
   const orderBody = {
     item_ids: itemIds,
-    name: intakeName,
+    name: orderName,
     external_id: submissionKey,
   };
   sendMessage({ text: `Confirming order with ${itemIds.length} items in Translated.` });
@@ -623,16 +647,11 @@ async function confirmOrder({
     status: orderStatus,
   } = await apiPost(service, '/v2/orders', orderBody, {}, { isRetryable: isSubmitRetryable });
   if (orderError) {
-    let hint = '';
-    if (orderStatus === 404 || orderStatus === 409) {
-      hint = ' Restart from step 1 (create order items).';
-    } else if (orderStatus === 422) {
-      hint = ' Check that each item id is unique for this intake and was sent in step 2.';
-    }
+    const hint = ORDER_RESTART_HINTS[orderStatus] ? ` ${ORDER_RESTART_HINTS[orderStatus]}` : '';
     sendMessage({ text: `Could not confirm the Translated order: ${orderError}.${hint}`, type: 'error' });
-    return false;
+    return { confirmed: false, restart: ORDER_RESTART_STATUSES.includes(orderStatus) };
   }
-  return true;
+  return { confirmed: true };
 }
 
 /**
@@ -693,15 +712,19 @@ export async function sendAllLanguages({
     return;
   }
 
-  const itemIds = await createOrderItems({
+  const hash = await fingerprint(payload);
+  const reused = resolveSubmission({ service, hash, itemCount: payload.length });
+  const itemIds = reused?.itemIds ?? await createOrderItems({
     service, payload, urls, sendMessage,
   });
   if (!itemIds) return;
   const translatePayload = payload.map((order, i) => ({ ...order, id_tos_order_item: itemIds[i] }));
 
-  // Persist the key before sending so a retry after a lost response or a reload
-  // replays the same order instead of creating a duplicate.
-  const submission = resolveSubmission(service, await fingerprint(translatePayload));
+  // Persist the key and items before sending so a retry after a lost response or a reload
+  // resends the same requests and order instead of creating a duplicate.
+  const submission = reused ?? {
+    key: crypto.randomUUID(), fingerprint: hash, createdAt: Date.now(), itemIds,
+  };
   options.service.pendingSubmission = { value: JSON.stringify(submission) };
   try {
     await saveState({ options }, { waitForSave: true });
@@ -726,14 +749,18 @@ export async function sendAllLanguages({
     return;
   }
 
-  const confirmed = await confirmOrder({
+  const { confirmed, restart } = await confirmOrder({
     service,
-    orderGroup,
+    orderName: toOrderName({ title, createdAt: submission.createdAt }),
     itemIds,
     submissionKey: submission.key,
     sendMessage,
   });
   if (!confirmed) {
+    if (restart) {
+      delete options.service.pendingSubmission;
+      await saveState({ options });
+    }
     return;
   }
 
