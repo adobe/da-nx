@@ -167,7 +167,12 @@ describe('api.js', () => {
     });
 
     it('leaves auth headers to a given fetch', async () => {
-      await daFetch({ url: `${HLX_ADMIN}/ping/x/y`, fetch: (url, opts) => window.fetch(url, opts) });
+      const plainFetch = (url, opts) => window.fetch(url, opts);
+      await daFetch({ url: `${HLX_ADMIN}/ping/x/y`, fetch: plainFetch });
+      expect(lastCall().headers.Authorization).to.be.undefined;
+      expect(lastCall().headers['x-content-source-authorization']).to.be.undefined;
+
+      await daFetch({ url: `${AEM_API}/some/path`, fetch: plainFetch });
       expect(lastCall().headers.Authorization).to.be.undefined;
       expect(lastCall().headers['x-content-source-authorization']).to.be.undefined;
     });
@@ -1071,9 +1076,7 @@ describe('api.js', () => {
       restoreFetch();
       installFetch({ pingHlx6: true });
       const { org: o, site: s } = makeOrgSite();
-      const resp = await source.get({
-        org: o, site: s, path: '/index.html', fetch: sdkFetch,
-      });
+      const resp = await source.get({ org: o, site: s, path: '/index.html', fetch: sdkFetch });
       expect(resp.ok).to.equal(true);
       expect(calls.map((c) => c.url)).to.deep.equal([
         `${HLX_ADMIN}/ping/${o}/${s}`,
@@ -1084,17 +1087,18 @@ describe('api.js', () => {
 
     it('source.list sends site and org-level listings through a given fetch', async () => {
       const { org: o, site: s } = makeOrgSite();
-      await source.list({
-        org: o, site: s, path: '/folder', fetch: sdkFetch,
-      });
+      const hlx6 = makeOrgSite({ hlx6: true });
+      await source.list({ org: o, site: s, path: '/folder', fetch: sdkFetch });
       await source.list({ org: o, fetch: sdkFetch });
+      await source.list({ ...hlx6, path: '/folder', fetch: sdkFetch });
       expect(calls.map((c) => c.url).sort()).to.deep.equal([
         `${AEM_API}/${o}/source/`,
+        `${AEM_API}/${hlx6.org}/sites/${hlx6.site}/source/folder/`,
         `${DA_ADMIN}/list/${o}`,
         `${DA_ADMIN}/list/${o}/${s}/folder`,
         `${HLX_ADMIN}/ping/${o}/${s}`,
       ].sort());
-      expect(authHeaders()).to.deep.equal(Array(4).fill('Bearer sdk-token'));
+      expect(authHeaders()).to.deep.equal(Array(5).fill('Bearer sdk-token'));
     });
 
     it('source.save sends hlx6 and legacy saves through a given fetch', async () => {
@@ -1143,15 +1147,34 @@ describe('api.js', () => {
       await source.copy(`/${src.org}/${src.site}/a.html`, {
         destination: `/${dest.org}/${dest.site}/a.html`, fetch: sdkFetch,
       });
-      expect(calls.map((c) => c.method)).to.deep.equal(['PUT', 'GET', 'POST']);
-      expect(authHeaders()).to.deep.equal(Array(3).fill('Bearer sdk-token'));
+      const legacy = makeOrgSite();
+      await source.copy(`/${legacy.org}/${legacy.site}/a.html`, {
+        destination: `/${legacy.org}/${legacy.site}/b.html`, fetch: sdkFetch,
+      });
+      expect(calls.map((c) => `${c.method} ${new URL(c.url).origin}`)).to.deep.equal([
+        `PUT ${AEM_API}`,
+        `GET ${AEM_API}`,
+        `POST ${AEM_API}`,
+        `GET ${HLX_ADMIN}`,
+        `POST ${DA_ADMIN}`,
+      ]);
+      expect(authHeaders()).to.deep.equal(Array(5).fill('Bearer sdk-token'));
     });
 
-    it('source.move hlx6 sends the copy and the delete through a given fetch', async () => {
+    it('source.move sends hlx6 and legacy moves through a given fetch', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      const legacy = makeOrgSite();
       await source.move(`/${o}/${s}/a.html`, { destination: `/${o}/${s}/b.html`, fetch: sdkFetch });
-      expect(calls.map((c) => c.method)).to.deep.equal(['PUT', 'DELETE']);
-      expect(authHeaders()).to.deep.equal(['Bearer sdk-token', 'Bearer sdk-token']);
+      await source.move(`/${legacy.org}/${legacy.site}/a.html`, {
+        destination: `/${legacy.org}/${legacy.site}/b.html`, fetch: sdkFetch,
+      });
+      expect(calls.map((c) => `${c.method} ${new URL(c.url).origin}`)).to.deep.equal([
+        `PUT ${AEM_API}`,
+        `DELETE ${AEM_API}`,
+        `GET ${HLX_ADMIN}`,
+        `POST ${DA_ADMIN}`,
+      ]);
+      expect(authHeaders()).to.deep.equal(Array(4).fill('Bearer sdk-token'));
     });
 
     it('source folder methods go through a given fetch', async () => {
@@ -1159,8 +1182,16 @@ describe('api.js', () => {
       await source.createFolder(`/${o}/${s}/folder`, { fetch: sdkFetch });
       await source.deleteFolder(`/${o}/${s}/folder`, { fetch: sdkFetch });
       await source.copyFolder(`/${o}/${s}/folder`, { destination: '/copy', fetch: sdkFetch });
-      expect(calls.map((c) => c.method)).to.deep.equal(['POST', 'DELETE', 'PUT']);
-      expect(authHeaders()).to.deep.equal(Array(3).fill('Bearer sdk-token'));
+      const legacy = makeOrgSite();
+      await source.copyFolder(`/${legacy.org}/${legacy.site}/folder`, { destination: '/copy', fetch: sdkFetch });
+      expect(calls.map((c) => `${c.method} ${new URL(c.url).origin}`)).to.deep.equal([
+        `POST ${AEM_API}`,
+        `DELETE ${AEM_API}`,
+        `PUT ${AEM_API}`,
+        `GET ${HLX_ADMIN}`,
+        `POST ${DA_ADMIN}`,
+      ]);
+      expect(authHeaders()).to.deep.equal(Array(5).fill('Bearer sdk-token'));
     });
   });
 
@@ -1369,11 +1400,19 @@ describe('api.js', () => {
       expect(last.body).to.be.undefined;
     });
 
-    it('versions.list hlx6 reads versions and history through a given fetch', async () => {
+    it('versions.list sends hlx6 and legacy listings through a given fetch', async () => {
+      const hlx6 = makeOrgSite({ hlx6: true });
+      const legacy = makeOrgSite();
+      await versions.list(`/${legacy.org}/${legacy.site}/x.html`, { fetch: sdkFetch });
       installListingFetch();
-      const { org: o, site: s } = makeOrgSite({ hlx6: true });
-      await versions.list(`/${o}/${s}/x.html`, { fetch: sdkFetch });
-      expect(authHeaders()).to.deep.equal(['Bearer sdk-token', 'Bearer sdk-token']);
+      await versions.list(`/${hlx6.org}/${hlx6.site}/x.html`, { fetch: sdkFetch });
+      expect(calls.map((c) => new URL(c.url).pathname)).to.deep.equal([
+        `/ping/${legacy.org}/${legacy.site}`,
+        `/versionlist/${legacy.org}/${legacy.site}/x.html`,
+        `/${hlx6.org}/sites/${hlx6.site}/source/x.html/.versions`,
+        `/${hlx6.org}/sites/${hlx6.site}/source/x.html/.history`,
+      ]);
+      expect(authHeaders()).to.deep.equal(Array(4).fill('Bearer sdk-token'));
     });
 
     it('versions.get and versions.create go through a given fetch', async () => {
