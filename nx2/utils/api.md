@@ -560,18 +560,31 @@ Imported from `./utils.js`:
 | `AEM_API`       | `https://api.aem.live`              | New AEM admin (hlx6)  |
 | `ALLOWED_TOKEN` | array of origins                    | Auth header allowlist |
 
-
 Defined locally:
 
+| Constant      | Value                             | Used for                                                               |
+| ------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `REF`         | `'main'`                          | Hardcoded ref for legacy AEM URLs                                      |
+| `STORAGE_KEY` | `'hlx6-upgrade'`                  | localStorage key for hlx6 cache                                        |
+| `TYPE_MAP`    | extension-to-MIME map (see below) | Content-Type lookup for `source.save` and `source.uploadMedia` on hlx6 |
 
-| Constant      | Value                                              | Used for                                        |
-| ------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `REF`         | `'main'`                                           | Hardcoded ref for legacy AEM URLs               |
-| `STORAGE_KEY` | `'hlx6-upgrade'`                                   | localStorage key for hlx6 cache                 |
-| `TYPE_MAP`    | extension → MIME map (see below)                   | Content-Type sniffing for `source.save` on hlx6 |
+`TYPE_MAP` entries:
 
-`TYPE_MAP` entries: `.html` → `text/html`, `.json` → `application/json`, `.link` → `application/json`, `.svg` → `image/svg+xml`, `.ico` → `image/x-icon`, `.jpg`/`.jpeg` → `image/jpeg`, `.png` → `image/png`, `.gif` → `image/gif`, `.mp4` → `video/mp4`, `.pdf` → `application/pdf`.
-
+| Extension | Content-Type       |
+| --------- | ------------------ |
+| `.html`   | `text/html`        |
+| `.json`   | `application/json` |
+| `.link`   | `application/json` |
+| `.svg`    | `image/svg+xml`    |
+| `.ico`    | `image/x-icon`     |
+| `.jpg`    | `image/jpeg`       |
+| `.jpeg`   | `image/jpeg`       |
+| `.png`    | `image/png`        |
+| `.gif`    | `image/gif`        |
+| `.webp`   | `image/webp`       |
+| `.avif`   | `image/avif`       |
+| `.mp4`    | `video/mp4`        |
+| `.pdf`    | `application/pdf`  |
 
 ---
 
