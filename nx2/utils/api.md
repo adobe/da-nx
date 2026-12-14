@@ -101,7 +101,7 @@ const upgraded = await isHlx6('adobe', 'aem-boilerplate');
 
 `isHlx6(org, site)` returns a `Promise<boolean>`. It memoizes per `(org, site)` in module memory and persists positive results in `localStorage` under the key `hlx6-upgrade`. Detection works by pinging `${HLX_ADMIN}/ping/{org}/{site}` and looking for the `x-api-upgrade-available` header.
 
-Returns `false` immediately when `site` is missing.
+Returns `false` without a ping when `site` is missing or `.da` (org-level paths such as `/{org}/.da/...`).
 
 Most callers don't call `isHlx6` directly — they let the namespace methods do the routing.
 
@@ -560,18 +560,31 @@ Imported from `./utils.js`:
 | `AEM_API`       | `https://api.aem.live`              | New AEM admin (hlx6)  |
 | `ALLOWED_TOKEN` | array of origins                    | Auth header allowlist |
 
-
 Defined locally:
 
+| Constant      | Value                             | Used for                                                               |
+| ------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `REF`         | `'main'`                          | Hardcoded ref for legacy AEM URLs                                      |
+| `STORAGE_KEY` | `'hlx6-upgrade'`                  | localStorage key for hlx6 cache                                        |
+| `TYPE_MAP`    | extension-to-MIME map (see below) | Content-Type lookup for `source.save` and `source.uploadMedia` on hlx6 |
 
-| Constant      | Value                                              | Used for                                        |
-| ------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `REF`         | `'main'`                                           | Hardcoded ref for legacy AEM URLs               |
-| `STORAGE_KEY` | `'hlx6-upgrade'`                                   | localStorage key for hlx6 cache                 |
-| `TYPE_MAP`    | extension → MIME map (see below)                   | Content-Type sniffing for `source.save` on hlx6 |
+`TYPE_MAP` entries:
 
-`TYPE_MAP` entries: `.html` → `text/html`, `.json` → `application/json`, `.link` → `application/json`, `.svg` → `image/svg+xml`, `.ico` → `image/x-icon`, `.jpg`/`.jpeg` → `image/jpeg`, `.png` → `image/png`, `.gif` → `image/gif`, `.mp4` → `video/mp4`, `.pdf` → `application/pdf`.
-
+| Extension | Content-Type       |
+| --------- | ------------------ |
+| `.html`   | `text/html`        |
+| `.json`   | `application/json` |
+| `.link`   | `application/json` |
+| `.svg`    | `image/svg+xml`    |
+| `.ico`    | `image/x-icon`     |
+| `.jpg`    | `image/jpeg`       |
+| `.jpeg`   | `image/jpeg`       |
+| `.png`    | `image/png`        |
+| `.gif`    | `image/gif`        |
+| `.webp`   | `image/webp`       |
+| `.avif`   | `image/avif`       |
+| `.mp4`    | `video/mp4`        |
+| `.pdf`    | `application/pdf`  |
 
 ---
 

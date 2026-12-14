@@ -1,3 +1,24 @@
+## [1.80.3](https://github.com/adobe/da-nx/compare/v1.80.2...v1.80.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** map avif and webp mime types ([#1139](https://github.com/adobe/da-nx/issues/1139)) ([34023e5](https://github.com/adobe/da-nx/commit/34023e5b5eea826021b351766d18788b8a7c3690))
+
+## [1.80.2](https://github.com/adobe/da-nx/compare/v1.80.1...v1.80.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **dialog:** prevent inherited heading tooltips ([2f8f34f](https://github.com/adobe/da-nx/commit/2f8f34fdb0bcc1b6203f479d0b18c9e64b529f55))
+
+## [1.80.1](https://github.com/adobe/da-nx/compare/v1.80.0...v1.80.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** skip the helix 6 check for org-level .da paths ([#1072](https://github.com/adobe/da-nx/issues/1072)) ([5b875e7](https://github.com/adobe/da-nx/commit/5b875e704aae62861d7ad9384df2963839e35220))
+
 # [1.80.0](https://github.com/adobe/da-nx/compare/v1.79.0...v1.80.0) (2026-12-11)
 
 
