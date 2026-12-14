@@ -83,6 +83,7 @@ export const AO_EVENT = {
   TOOL_CALL_DETECTED: 'tool_call_detected',
   TOOL_CALL_START: 'tool_call_start',
   TOOL_CALL_END: 'tool_call_end',
+  TASK_LIST_UPDATE: 'task_list_update',
 };
 
 // AO's abort is async — dropped while stop() is waiting for its confirming
@@ -96,6 +97,7 @@ export const IGNORED_WHILE_INTERRUPTING = new Set([
   AO_EVENT.TOOL_CALL_DETECTED,
   AO_EVENT.TOOL_CALL_START,
   AO_EVENT.TOOL_CALL_END,
+  AO_EVENT.TASK_LIST_UPDATE,
   AO_EVENT.USER_QUESTION,
   AO_EVENT.PLAN_APPROVAL_REQUEST,
   AO_EVENT.PERMISSION_REQUEST,
