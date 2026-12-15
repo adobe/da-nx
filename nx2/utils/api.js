@@ -311,9 +311,12 @@ export const source = {
     return source._saveDA(opts);
   }),
 
-  _saveHlx6: withArgs(async ({ org, site, path, body }) => {
+  _saveHlx6: withArgs(async ({
+    org, site, path, body, opts: callerOpts,
+  }) => {
     const url = await getDaApiPath(SOURCE, org, site, path);
     const opts = {
+      ...callerOpts,
       method: 'POST',
       body,
     };
@@ -335,11 +338,14 @@ export const source = {
       : resp;
   }),
 
-  _saveDA: withArgs(async ({ org, site, path, body }) => {
+  _saveDA: withArgs(async ({
+    org, site, path, body, opts: callerOpts,
+  }) => {
     const url = await getDaApiPath(SOURCE, org, site, path);
     const formData = new FormData();
     formData.append('data', new Blob([body], { type: findContentType(path) }));
     const opts = {
+      ...callerOpts,
       method: 'POST',
       body: formData,
     };

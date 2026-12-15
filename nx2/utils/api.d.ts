@@ -125,12 +125,13 @@ export const source: {
   /**
    * Save a document. Accepts either calling style:
    *
-   * - **Object:** `save({ org, site, path, body })`
-   * - **Path:** `save('/org/site/file/path', { body })`
+   * - **Object:** `save({ org, site, path, body, opts? })`
+   * - **Path:** `save('/org/site/file/path', { body, opts? })`
    *
    * `body` is file contents (string, Blob, or File). `Content-Type` is set
    * from the path extension via `TYPE_MAP`. On legacy DA, `body` is wrapped
-   * in a `multipart/form-data` field named `data`.
+   * in a `multipart/form-data` field named `data`. `opts` (e.g. `signal`)
+   * goes to the fetch.
    *
    * Returns an augmented `Response`.
    */
