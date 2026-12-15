@@ -28,6 +28,7 @@ class NxLocValidate extends LitElement {
     _snapshot: { state: true },
     _urls: { state: true },
     _configSheet: { state: true },
+    _configError: { state: true },
     _message: { state: true },
   };
 
@@ -132,7 +133,11 @@ class NxLocValidate extends LitElement {
     try {
       this._originMatches = await this.getOriginMatches();
     } catch (error) {
-      this._message = { type: 'error', text: error.message };
+      this._configError = {
+        type: 'error',
+        text: `Could not read the translation config (${error.message}). Reload the page to try again.`,
+      };
+      this._message = this._configError;
       return;
     }
 
@@ -192,6 +197,7 @@ class NxLocValidate extends LitElement {
   }
 
   async getUpdates() {
+    if (this._configError) return { message: this._configError };
     const checked = this._urls.filter((url) => url.checked);
     if (checked.some((url) => (url.status === 'error'))) {
       return { message: { type: 'error', text: 'Uncheck error URLs below.' } };
