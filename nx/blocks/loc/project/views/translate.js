@@ -164,7 +164,11 @@ class NxLocTranslate extends LitElement {
       const text = await resp.text();
       const extension = url.srcPath.split('.').pop();
       const dntOpts = { fileType: extension, path: url.basePath };
-      url.content = await this._service.dnt.addDnt(text, siteConfig, dntOpts);
+      try {
+        url.content = await this._service.dnt.addDnt(text, siteConfig, dntOpts);
+      } catch (e) {
+        url.error = e.message;
+      }
     }));
 
     // Check for errors

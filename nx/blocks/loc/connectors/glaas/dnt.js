@@ -217,7 +217,7 @@ function makeUrlRelative(originalSrc) {
 // rewriteContentDaLiveImageUrls look at <source>) gets LOC_SRC_ATTR, and only when marked -
 // that's the sole case where losing the absolute src here would silently drop translation.
 function makeImagesRelative(document, markedHrefs) {
-  const els = document.querySelectorAll('img[src*="media_"], source[srcset*="media_"]');
+  const els = document.querySelectorAll(`img[src*="media_"]:not(${VALUE_SELECTOR} *), source[srcset*="media_"]:not(${VALUE_SELECTOR} *)`);
   els.forEach((el) => {
     if (el.nodeName === 'IMG') {
       const relativeSrc = makeUrlRelative(el.src);
@@ -283,7 +283,7 @@ const resetAltText = (document) => {
 };
 
 function resetIcons(doc) {
-  const icons = doc.querySelectorAll('span.icon');
+  const icons = doc.querySelectorAll(`span.icon:not(${VALUE_SELECTOR} *)`);
   icons.forEach((icon) => {
     const parent = icon.parentElement;
     const iconClass = [...icon.classList].find((cls) => cls.startsWith('icon-'));
