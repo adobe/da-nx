@@ -85,6 +85,19 @@ describe('cma-controller reload resume', () => {
     expect(sessionStorage.getItem('nx2:cma-episode:o/s:user-a')).to.equal('ep-a');
   });
 
+  it('keeps no pointer when IMS returns no user id', async () => {
+    setMockIms({ userId: '' });
+    sessionStorage.setItem('nx2:cma-episode:o/s:', 'ep-shared');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+
+    await controller.loadEpisodes();
+    expect(controller._resuming).to.not.equal(true);
+
+    controller._onSessionReady({ episode_id: 'ep-new' });
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:')).to.equal('ep-shared');
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith('nx2:cma-episode:'))).to.have.length(1);
+  });
+
   it('resumes the stored session (no REST list) and marks the attempt', async () => {
     sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-stored');
     const { controller } = makeController({ context: { org: 'o', site: 's' } });

@@ -120,9 +120,9 @@ export default class CmaChatController extends BaseChatController {
 
   // Resume pointer for this tab, keyed by site and IMS user: sessionStorage
   // survives an in-tab account switch, which must not inherit another user's
-  // session. Null until the identity resolves, so no unscoped key is used.
+  // session. Null until the identity resolves, or with no user id, so no unscoped key is used.
   _episodeStorageKey() {
-    if (this._isolated || this._identityKey === undefined) return null;
+    if (this._isolated || !this._identityKey) return null;
     const { org, site } = this._context ?? {};
     return org && site ? `nx2:cma-episode:${org}/${site}:${this._identityKey}` : null;
   }
