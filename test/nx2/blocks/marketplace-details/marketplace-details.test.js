@@ -14,6 +14,7 @@ const ROWS = [
     'Try Url': 'https://example.com/try',
     Category: 'Extension',
     Status: 'Early Access',
+    Owner: 'Adobe',
     Image: HERO,
     Date: '2026-10-01',
   },
@@ -110,6 +111,8 @@ describe('nx-marketplace-details', () => {
     expect(shadowRoot.querySelector('.hero').getAttribute('src')).to.equal(HERO);
     expect(shadowRoot.querySelector('.info h1').textContent.trim()).to.equal('Trello');
     expect(shadowRoot.querySelector('.status').textContent.trim()).to.equal('Early Access');
+    expect(shadowRoot.querySelector('.status + .byline').textContent.trim()).to.equal('By Adobe');
+    expect(shadowRoot.querySelector('.byline + .description')).to.not.equal(null);
     expect(shadowRoot.querySelector('.description').textContent.trim()).to.equal('Cards on boards');
     expect(shadowRoot.querySelector('.item-icon')).to.equal(null);
     const links = [...shadowRoot.querySelectorAll('.info a')];
@@ -157,6 +160,7 @@ describe('nx-marketplace-details', () => {
     await waitForRender(el);
     expect(el.shadowRoot.querySelector('.hero')).to.equal(null);
     expect(el.shadowRoot.querySelector('.status')).to.equal(null);
+    expect(el.shadowRoot.querySelector('.byline')).to.equal(null);
     expect(getMeta(el)).to.deep.equal([['Created by', 'o']]);
   });
 
