@@ -1,3 +1,107 @@
+# [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** set CMA for every site unless ew.coworker is "true" ([#1121](https://github.com/adobe/da-nx/issues/1121)) ([ca25985](https://github.com/adobe/da-nx/commit/ca2598598f37941f8ae08292db5416e4bb8deb02))
+
+## [1.80.3](https://github.com/adobe/da-nx/compare/v1.80.2...v1.80.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** map avif and webp mime types ([#1139](https://github.com/adobe/da-nx/issues/1139)) ([34023e5](https://github.com/adobe/da-nx/commit/34023e5b5eea826021b351766d18788b8a7c3690))
+
+## [1.80.2](https://github.com/adobe/da-nx/compare/v1.80.1...v1.80.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **dialog:** prevent inherited heading tooltips ([2f8f34f](https://github.com/adobe/da-nx/commit/2f8f34fdb0bcc1b6203f479d0b18c9e64b529f55))
+
+## [1.80.1](https://github.com/adobe/da-nx/compare/v1.80.0...v1.80.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** skip the helix 6 check for org-level .da paths ([#1072](https://github.com/adobe/da-nx/issues/1072)) ([5b875e7](https://github.com/adobe/da-nx/commit/5b875e704aae62861d7ad9384df2963839e35220))
+
+# [1.80.0](https://github.com/adobe/da-nx/compare/v1.79.0...v1.80.0) (2026-12-11)
+
+
+### Features
+
+* **loc:** list translated pages on complete view ([#1134](https://github.com/adobe/da-nx/issues/1134)) ([fc90588](https://github.com/adobe/da-nx/commit/fc9058852775260b2253da5b890482840a37368a))
+
+# [1.79.0](https://github.com/adobe/da-nx/compare/v1.78.1...v1.79.0) (2026-12-11)
+
+
+### Features
+
+* **marketplace:** show by adobe badge on cards and details page ([#1132](https://github.com/adobe/da-nx/issues/1132)) ([a8637bd](https://github.com/adobe/da-nx/commit/a8637bde417b1eb21d8c4a3e53d5a5b26c40b6ad))
+
+## [1.78.1](https://github.com/adobe/da-nx/compare/v1.78.0...v1.78.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** validate app host and pin IMS token postMessage origin ([#1126](https://github.com/adobe/da-nx/issues/1126)) ([dea062c](https://github.com/adobe/da-nx/commit/dea062cd9bbfae14ea23b31b003b6feaee8603b3)), closes [#1127](https://github.com/adobe/da-nx/issues/1127)
+
+# [1.78.0](https://github.com/adobe/da-nx/compare/v1.77.0...v1.78.0) (2026-12-11)
+
+
+### Features
+
+* show task update in chat ([#1089](https://github.com/adobe/da-nx/issues/1089)) ([2c8ab83](https://github.com/adobe/da-nx/commit/2c8ab83c8547d765f45761c67ea29e8e20778a5b))
+
+# [1.77.0](https://github.com/adobe/da-nx/compare/v1.76.3...v1.77.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **media-library:** use standard preview hosts for media ([#1128](https://github.com/adobe/da-nx/issues/1128)) ([b990501](https://github.com/adobe/da-nx/commit/b9905019a26639dd7055f9bf719e8d9047b978fa))
+
+
+### Features
+
+* **aem-assets:** add formatExternalBrief for content advisor recommendations ([#882](https://github.com/adobe/da-nx/issues/882)) ([087662a](https://github.com/adobe/da-nx/commit/087662a99c88465f47500d18faddffb08538edfd))
+
+## [1.76.3](https://github.com/adobe/da-nx/compare/v1.76.2...v1.76.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **chat:** align copy suggestion with popup content ([6b0271f](https://github.com/adobe/da-nx/commit/6b0271f709bcb07fb8d4b1b0d93a2f118c005928))
+* **chat:** use shared buttons in page evaluation card and add dialog close button ([f8c6309](https://github.com/adobe/da-nx/commit/f8c630909447ef14c10dff2cf65e0c59c569c995)), closes [#860](https://github.com/adobe/da-nx/issues/860)
+
+## [1.76.2](https://github.com/adobe/da-nx/compare/v1.76.1...v1.76.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **nx2:** preview and publish Helix 6 structured content as JSON ([#1100](https://github.com/adobe/da-nx/issues/1100)) ([8be3b58](https://github.com/adobe/da-nx/commit/8be3b58067e0972edcb0dce4c94b4f65f6853c21))
+
+## [1.76.1](https://github.com/adobe/da-nx/compare/v1.76.0...v1.76.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* replace dot with badge on whats new ([#1123](https://github.com/adobe/da-nx/issues/1123)) ([8f5d752](https://github.com/adobe/da-nx/commit/8f5d7520bd2040870bfabf0408c20d2c512217a1))
+
+# [1.76.0](https://github.com/adobe/da-nx/compare/v1.75.1...v1.76.0) (2026-12-10)
+
+
+### Features
+
+* expand feedback into a help and feedback menu ([#1056](https://github.com/adobe/da-nx/issues/1056)) ([203ea3f](https://github.com/adobe/da-nx/commit/203ea3f30f6c341d558c6159afe4839e67738ab7))
+
+## [1.75.1](https://github.com/adobe/da-nx/compare/v1.75.0...v1.75.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** delete a helix 6 site root without a double slash ([#1117](https://github.com/adobe/da-nx/issues/1117)) ([72582ad](https://github.com/adobe/da-nx/commit/72582ad9ab0879246ba2d3ce6bf370568bc0c570))
+
 # [1.75.0](https://github.com/adobe/da-nx/compare/v1.74.0...v1.75.0) (2026-12-09)
 
 

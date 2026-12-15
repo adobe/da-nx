@@ -5,8 +5,10 @@ import { resolveChatBases } from './endpoints.js';
 
 const SKILLS_CACHE_PREFIX = 'da-chat-ao-skills';
 
-function getSkillsCacheKey(tenantId) {
-  return tenantId ? `${SKILLS_CACHE_PREFIX}--${tenantId}` : null;
+// scope separates lists that differ within a tenant (e.g. per site).
+function getSkillsCacheKey(tenantId, scope) {
+  if (!tenantId) return null;
+  return scope ? `${SKILLS_CACHE_PREFIX}--${tenantId}--${scope}` : `${SKILLS_CACHE_PREFIX}--${tenantId}`;
 }
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9_-]{1,60}$/i;
@@ -51,10 +53,10 @@ function parseSkillsListResponse(json) {
     .map((s) => ({ name: s?.name, description: pickDescription(s ?? {}) })));
 }
 
-export async function loadCachedSkills() {
+export async function loadCachedSkills(scope) {
   try {
     const { projectedProductContext } = await loadIms();
-    const key = getSkillsCacheKey(getOrgId(projectedProductContext));
+    const key = getSkillsCacheKey(getOrgId(projectedProductContext), scope);
     if (!key) return null;
     const raw = localStorage.getItem(key);
     const skills = raw ? JSON.parse(raw) : null;
@@ -64,9 +66,9 @@ export async function loadCachedSkills() {
   }
 }
 
-function saveCachedSkills(skills, tenantId) {
+function saveCachedSkills(skills, tenantId, scope) {
   try {
-    const key = getSkillsCacheKey(tenantId);
+    const key = getSkillsCacheKey(tenantId, scope);
     if (key) localStorage.setItem(key, JSON.stringify(skills));
   } catch {
     // localStorage can throw (quota, private mode)
@@ -76,19 +78,26 @@ function saveCachedSkills(skills, tenantId) {
 // Best-effort catalog lookup; returns null on error, leaving the cache intact.
 // With the CMA harness, skills route to the bridge (needs explicit x-user-id)
 // instead of Agent Orchestrator.
-export async function fetchSkills({ org, site, harness } = {}) {
+export async function fetchSkills({
+  org, site, harness, manifestId: explicitManifestId, cacheScope,
+} = {}) {
   try {
     const {
       headers, tenantId, userId, projectedProductContext,
     } = await aoContext();
     const isCma = harness === 'cma';
     const { httpBase } = resolveChatBases({ harness, projectedProductContext });
-    const skillsHeaders = isCma && userId ? { ...headers, 'x-user-id': userId } : headers;
-    const { manifestId } = await resolveManifestId({ org, site });
+    // The bridge lists a site's DA skills only when it knows the site.
+    const skillsHeaders = {
+      ...headers,
+      ...(isCma && userId && { 'x-user-id': userId }),
+      ...(isCma && org && site && { 'x-site': `${org}/${site}` }),
+    };
+    const manifestId = explicitManifestId ?? (await resolveManifestId({ org, site })).manifestId;
     const resp = await fetch(`${httpBase}/api/v1/skills?manifest_id=${manifestId}`, { headers: skillsHeaders });
     if (!resp.ok) return null;
     const skills = parseSkillsListResponse(await resp.json());
-    if (skills) saveCachedSkills(skills, tenantId);
+    if (skills) saveCachedSkills(skills, tenantId, cacheScope);
     return skills;
   } catch {
     return null;

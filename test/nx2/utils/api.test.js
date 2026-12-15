@@ -177,6 +177,13 @@ describe('api.js', () => {
       const pingCalls = calls.filter((c) => c.url.includes(`${HLX_ADMIN}/ping/`));
       expect(pingCalls).to.have.lengthOf(0);
     });
+
+    it('returns false for the reserved .da folder without pinging', async () => {
+      const result = await isHlx6(uniq('org'), '.da').catch(() => undefined);
+      expect(result).to.equal(false);
+      const pingCalls = calls.filter((c) => c.url.includes(`${HLX_ADMIN}/ping/`));
+      expect(pingCalls).to.have.lengthOf(0);
+    });
   });
 
   describe('source', () => {
@@ -582,6 +589,32 @@ describe('api.js', () => {
       expect(lastCall().headers['content-type']).to.equal('application/octet-stream');
     });
 
+    it('source.uploadMedia hlx6 sets image/avif content-type for .avif paths', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.avif`, meta: {} }),
+      });
+      const blob = new Blob(['binary'], { type: 'application/octet-stream' });
+
+      await source.uploadMedia({ org: o, site: s, path: '/img.avif', body: blob });
+
+      expect(lastCall().headers['content-type']).to.equal('image/avif');
+    });
+
+    it('source.uploadMedia hlx6 sets image/webp content-type for .webp paths', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.webp`, meta: {} }),
+      });
+      const blob = new Blob(['binary']);
+
+      await source.uploadMedia({ org: o, site: s, path: '/img.webp', body: blob });
+
+      expect(lastCall().headers['content-type']).to.equal('image/webp');
+    });
+
     it('source.uploadMedia hlx6 normalizes contentUrl by stripping the site aem.page prefix', async () => {
       restoreFetch();
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
@@ -953,6 +986,14 @@ describe('api.js', () => {
       await source.deleteFolder({ org: o, site: s, path: '/folder' });
       const last = lastCall();
       expect(last.url).to.equal(`${AEM_API}/${o}/sites/${s}/source/folder/`);
+      expect(last.method).to.equal('DELETE');
+    });
+
+    it('source.deleteFolder on a site root DELETEs without a double slash', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      await source.deleteFolder(`/${o}/${s}`);
+      const last = lastCall();
+      expect(last.url).to.equal(`${AEM_API}/${o}/sites/${s}/source/`);
       expect(last.method).to.equal('DELETE');
     });
 
