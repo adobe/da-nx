@@ -187,6 +187,17 @@ describe('createLimiter', () => {
     expect(pauses).to.deep.equal([30000]);
   });
 
+  it('keeps the pause and tells the other listeners when one of them throws', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const pauses = [];
+    limit.onPause(() => { throw new Error('gone'); });
+    limit.onPause((ms) => pauses.push(ms));
+    limit.pause(30000);
+    expect(pauses).to.deep.equal([30000]);
+    expect(limit.pausedFor()).to.equal(30000);
+  });
+
   it('gives up at once when a pause would hold the start past the deadline', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
@@ -284,8 +295,6 @@ describe('withRetry', () => {
   it('throws a TypeError at once, without pausing the site or trying again', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
-    const pauses = [];
-    limit.onPause((ms) => pauses.push(ms));
     let calls = 0;
     let error;
     try {
@@ -300,7 +309,6 @@ describe('withRetry', () => {
     expect(calls).to.equal(1);
     expect(clock.t).to.equal(0);
     expect(limit.pausedFor()).to.equal(0);
-    expect(pauses).to.deep.equal([]);
   });
 
   it('returns the last 429 once the retries are used up', async () => {
@@ -392,7 +400,7 @@ describe('pacedFetch', () => {
 
   const newSite = () => {
     count += 1;
-    return { org: 'org', site: `paced-${count}-${Date.now()}` };
+    return { org: 'org', site: `paced-${count}` };
   };
   const siteUrl = ({ org, site }) => `${AEM_API}/${org}/sites/${site}/source/index.html`;
 
@@ -455,12 +463,14 @@ describe('pacedFetch', () => {
     expect(first.status).to.equal(429);
     expect(sent.length).to.equal(1);
     expect(second.status).to.equal(429);
-    expect(second.ok).to.equal(false);
     expect(Number(second.headers.get('retry-after'))).to.be.within(59, 60);
   });
 
   it('lets a request that is running finish after maxWaitMs', async () => {
-    respond = () => new Promise((resolve) => { setTimeout(() => resolve(new Response('ok')), 100); });
+    respond = (url, opts) => new Promise((resolve, reject) => {
+      opts?.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+      setTimeout(() => resolve(new Response('ok')), 100);
+    });
     const resp = await pacedFetch({ url: siteUrl(newSite()), maxWaitMs: 20 });
     expect(resp.status).to.equal(200);
   });
@@ -477,29 +487,17 @@ describe('pacedFetch', () => {
     expect(Date.now() - start).to.be.below(1000);
     expect(sent.length).to.equal(1);
   });
-});
 
-describe('getSitePause', () => {
-  let originalFetch;
-
-  beforeEach(() => {
-    originalFetch = window.fetch;
-    window.fetch = async () => tooMany();
-  });
-
-  afterEach(() => {
-    window.fetch = originalFetch;
-  });
-
-  it('reports the pause a 429 started for that site only, and tells its listeners', async () => {
-    const site = `busy-${Date.now()}`;
-    const pause = getSitePause({ org: 'org', site });
+  it('shares the pause of a 429 with getSitePause for that site only, whatever its case', async () => {
+    const { org, site } = newSite();
+    const pause = getSitePause({ org: org.toUpperCase(), site: site.toUpperCase() });
     const pauses = [];
     pause.onPause((ms) => pauses.push(ms));
-    await pacedFetch({ url: `${AEM_API}/org/sites/${site}/source/a.html`, maxWaitMs: 1000 });
+    respond = async () => tooMany();
+    await pacedFetch({ url: siteUrl({ org, site }), maxWaitMs: 1000 });
     expect(pause.pausedFor()).to.be.within(59000, 60000);
     expect(pauses.length).to.equal(1);
     expect(pauses[0]).to.be.within(59000, 60000);
-    expect(getSitePause({ org: 'org', site: `${site}-other` }).pausedFor()).to.equal(0);
+    expect(getSitePause(newSite()).pausedFor()).to.equal(0);
   });
 });

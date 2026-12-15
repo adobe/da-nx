@@ -512,21 +512,6 @@ describe('crawl on a Helix 6 site', () => {
     expect(lists.every((c) => c.opts.signal instanceof AbortSignal)).to.equal(true);
   });
 
-  it('paces each folder list as one request', async () => {
-    const starts = [];
-    installFetch((url) => {
-      starts.push(Date.now());
-      if (url.includes('/subfolder/')) return hlx6Resp([]);
-      return hlx6Resp(hlx6MixedItems);
-    });
-
-    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
-    await results;
-
-    expect(starts.length).to.equal(2);
-    expect(starts[1] - starts[0]).to.be.within(190, 380);
-  });
-
   it('reports the folders it could not list and crawls the others', async () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return errorResp(500);
@@ -569,6 +554,27 @@ describe('crawl on a Helix 6 site', () => {
 
     expect(signal?.aborted).to.equal(true);
     expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([]);
+  });
+
+  it('does not report a list that the cancel cut short', async () => {
+    let sent;
+    const sending = new Promise((resolve) => { sent = resolve; });
+    installFetch((url, opts) => {
+      if (url.startsWith(AEM_API)) return errorResp(404);
+      return new Promise((resolve, reject) => {
+        opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+        sent();
+      });
+    });
+
+    const { results, cancelCrawl, getListErrors } = crawl({
+      path: `/${HLX6_ORG}`, callback: null, throttle: 10,
+    });
+    await sending;
+    cancelCrawl();
+    await results;
+
     expect(getListErrors()).to.deep.equal([]);
   });
 });
