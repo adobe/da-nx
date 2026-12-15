@@ -34,7 +34,31 @@ function findRanges(text, { open, close }) {
   return ranges;
 }
 
-export function addInlineDnt({ root, rules }) {
+function findContentRanges(text, content) {
+  const ranges = [];
+  let start = text.indexOf(content);
+  while (start !== -1) {
+    ranges.push({ start, end: start + content.length });
+    start = text.indexOf(content, start + content.length);
+  }
+  return ranges;
+}
+
+const byStartThenLongest = (a, b) => a.start - b.start || b.end - a.end;
+const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+
+const removeOverlaps = (ranges) => ranges.reduce((kept, range) => (
+  kept.some((other) => overlaps(other, range)) ? kept : [...kept, range]
+), []);
+
+const mergeOverlaps = (ranges) => ranges.reduce((merged, range) => {
+  const last = merged.at(-1);
+  return last && overlaps(last, range)
+    ? [...merged.slice(0, -1), { start: last.start, end: Math.max(last.end, range.end) }]
+    : [...merged, range];
+}, []);
+
+export function addInlineDnt({ root, rules, contentRules = [] }) {
   if (!rules.length) return;
 
   const doc = root.ownerDocument;
@@ -49,15 +73,21 @@ export function addInlineDnt({ root, rules }) {
 
   nodes.forEach((node) => {
     const text = node.textContent;
-    // Collect matches before wrapping, preferring the longest at the same start.
-    const ranges = rules.flatMap((rule) => findRanges(text, rule))
-      .sort((a, b) => a.start - b.start || b.end - a.end);
-    if (!ranges.length) return;
+    const inlineRanges = rules.flatMap((rule) => findRanges(text, rule));
+    if (!inlineRanges.length) return;
+
+    // Content rules must be applied here; inline spans would split their text.
+    const contentRanges = removeOverlaps(contentRules.filter(Boolean)
+      .flatMap((content) => findContentRanges(text, content))
+      .sort(byStartThenLongest));
+    const ranges = mergeOverlaps([
+      ...contentRanges,
+      ...removeOverlaps(inlineRanges.sort(byStartThenLongest)),
+    ].sort(byStartThenLongest));
 
     const fragment = doc.createDocumentFragment();
     let cursor = 0;
     ranges.forEach(({ start, end }) => {
-      if (start < cursor) return;
       fragment.append(doc.createTextNode(text.slice(cursor, start)));
       const span = doc.createElement('span');
       span.className = 'dnt-text';

@@ -22,6 +22,7 @@ For example, the brace rule protects `{inventory}` and `{count}` in `Only {inven
 - Overlapping matches use the leftmost match, preferring the longest match at the same position.
 - Matches must fit within a single text segment. Existing pipe-separated cells are processed segment by segment.
 - Whole-sheet, row, column, and whole-cell DNT exclusions take precedence. Existing `dnt` rules keep their whole-cell behavior.
+- Literal `dnt-content-rules` that overlap an inline match are combined with it into one protected span, so neither is partly exposed. With `Hello {name}` as content the whole phrase is protected; with `name` as content `{name}` is still protected whole.
 
 ## Errors
 

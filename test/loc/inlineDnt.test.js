@@ -117,6 +117,39 @@ const tokens = (doc) => [...doc.querySelectorAll('.dnt-text')]
       expect(doc.querySelector('.dnt-text .dnt-text')).to.equal(null);
     });
 
+    it('keeps overlapping literal content exclusions intact ahead of inline protection', async () => {
+      const json = sheet(['Hello {name}, {count} left', 'Hello {name} | Hello {name} again']);
+      const html = await connector.addDnt(JSON.stringify(json), {
+        ...config([rule('between({, })')]),
+        'dnt-content-rules': { data: [{ content: 'Hello {name}' }] },
+      }, { fileType: 'json', reset: true });
+      const doc = parse(html);
+      expect(tokens(doc)).to.deep.equal(['Hello {name}', '{count}', 'Hello {name}', 'Hello {name}']);
+      expect(doc.querySelector('.dnt-text .dnt-text')).to.equal(null);
+      expect(JSON.parse(await remove(html))).to.deep.equal(json);
+    });
+
+    it('combines content rules with overlapping tokens without exposing either', async () => {
+      const cases = [
+        [['Hello {name}'], ['name'], ['{name}']],
+        [['Only {a} of {b} left'], ['} of {'], ['{a} of {b}']],
+        [['Hello Adobe, {count} left'], ['Adobe'], ['Adobe', '{count}']],
+        [['Keep <tag> & {count}'], ['<tag> &'], ['<tag> &', '{count}']],
+        [['Adobe Express {x}'], ['Adobe', 'Adobe Express'], ['Adobe Express', '{x}']],
+      ];
+      for (const [values, content, expected] of cases) {
+        const json = sheet(values);
+        const html = await connector.addDnt(JSON.stringify(json), {
+          ...config([rule('between({, })')]),
+          'dnt-content-rules': { data: content.map((value) => ({ content: value })) },
+        }, { fileType: 'json', reset: true });
+        const doc = parse(html);
+        expect(tokens(doc)).to.deep.equal(expected);
+        expect(doc.querySelector('.dnt-text .dnt-text')).to.equal(null);
+        expect(JSON.parse(await remove(html))).to.deep.equal(json);
+      }
+    });
+
     it('keeps existing whole-cell and row exclusions ahead of inline protection', async () => {
       const json = sheet(['https://example.com/{id}', 'Leave {name} alone', 'Hello {name}']);
       json.data[1][':translate'] = 'no';

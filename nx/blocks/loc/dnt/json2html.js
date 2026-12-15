@@ -33,6 +33,7 @@ const json2html = (json, dntConfig, path) => {
 
   const inlineRules = sheetRules?.filter((rule) => rule.action === 'dnt-inline')
     .map((rule) => parseInlineRule(rule)) || [];
+  const contentRules = dntConfig?.contentRules || dntConfig?.get?.('contentRules') || [];
   const isMultiSheet = json[':type'] === 'multi-sheet';
 
   // Path rules match a single-tab sheet by its `:sheetname` (DA's default is `data`).
@@ -110,7 +111,7 @@ const json2html = (json, dntConfig, path) => {
           } else {
             colDiv.textContent = text;
           }
-          addInlineDnt({ root: colDiv, rules: inlineRules });
+          addInlineDnt({ root: colDiv, rules: inlineRules, contentRules });
         });
       });
     }
