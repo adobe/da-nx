@@ -225,7 +225,7 @@ describe('createSitePacedFetch', () => {
     ]);
   });
 
-  it('sends a request that fails on the network once', async () => {
+  it('sends a write that fails on the network once', async () => {
     const { wait, now } = recordingDelay();
     let count = 0;
     const fetchFn = async () => {
@@ -234,10 +234,48 @@ describe('createSitePacedFetch', () => {
     };
     const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
 
-    const error = await siteFetch(href('a')).catch((e) => e);
+    const error = await siteFetch(href('a'), { method: 'PUT' }).catch((e) => e);
 
     expect(error.cause instanceof TypeError).to.equal(true);
     expect(count).to.equal(1);
+  });
+
+  it('resends a read once after a network error, without a pause', async () => {
+    const { now, wait, runAll, settle } = fakeTimers();
+    const starts = [];
+    let count = 0;
+    const fetchFn = async (url) => {
+      starts.push([new URL(url).pathname, now()]);
+      count += 1;
+      if (count === 1) throw new TypeError('Failed to fetch');
+      return response(200);
+    };
+    const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
+
+    const resp = siteFetch(href('a'));
+    await settle();
+    await runAll();
+
+    expect((await resp).status).to.equal(200);
+    expect(starts).to.deep.equal([
+      ['/o/sites/one/source/a.json', 0],
+      ['/o/sites/one/source/a.json', 500],
+    ]);
+  });
+
+  it('gives up on a read after a second network error', async () => {
+    const { wait, now } = recordingDelay();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      throw new TypeError('Failed to fetch');
+    };
+    const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
+
+    const error = await siteFetch(href('a'), { method: 'HEAD' }).catch((e) => e);
+
+    expect(error.cause instanceof TypeError).to.equal(true);
+    expect(count).to.equal(2);
   });
 
   it('does not hold the next request back after a network error', async () => {
@@ -252,7 +290,7 @@ describe('createSitePacedFetch', () => {
     };
     const siteFetch = createSitePacedFetch({ fetchFn, wait, now });
 
-    const first = siteFetch(href('a')).catch((e) => e);
+    const first = siteFetch(href('a'), { method: 'PUT' }).catch((e) => e);
     await settle();
     const resp = siteFetch(href('b'));
     await settle();
