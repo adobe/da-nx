@@ -109,14 +109,17 @@ function getPrefixes(org, repo, path, json) {
  * Resolves the current page's language and its rollout targets from the translate config.
  * @param {string} org - Org name.
  * @param {string} repo - Repo name.
- * @param {Function} fetch - The DA SDK's actions.daFetch.
+ * @param {Function|string} fetch - The DA SDK's actions.daFetch, or an IMS access token.
  * @param {string} path - Current page path.
  * @returns {Promise<object|null>} Prefix details (isSourceStore: root targets the source
  *   language store; smartOverwrite: the site offers smart overwrite), or null if no translate
  *   config exists.
  */
 export default async function getPrefixDetails(org, repo, fetch, path) {
-  const json = await fetchConf(org, repo, fetch);
+  const authFetch = typeof fetch === 'string'
+    ? (url, opts = {}) => window.fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${fetch}` } })
+    : fetch;
+  const json = await fetchConf(org, repo, authFetch);
   if (!json) return null;
   return { ...getPrefixes(org, repo, path, json), smartOverwrite: !!isSmartOverwriteEnabled(json) };
 }

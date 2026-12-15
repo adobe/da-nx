@@ -305,7 +305,7 @@ function resetHrefs(doc, org, repo) {
 // keepMediaRefs: Helix 6 pages store media bus images as ./media_ refs, so only an image DNT
 // stashed (LOC_SRC_ATTR) goes back to its original src there.
 function resetImages(doc, org, repo, { keepMediaRefs = false } = {}) {
-  const imgs = doc.querySelectorAll('[src^="./media_"], [srcset^="./media_"]');
+  const imgs = doc.querySelectorAll(`[src^="./media_"]:not(${VALUE_SELECTOR} *), [srcset^="./media_"]:not(${VALUE_SELECTOR} *)`);
   imgs.forEach((img) => {
     if (img.src) {
       // A marked image whose translation never completed the rewrite (still relative):
