@@ -256,6 +256,56 @@ describe('NxLocTranslate - checkAndSaveLangs serialization', () => {
   });
 });
 
+describe('NxLocTranslate - Copy All errors', () => {
+  it('shows the copy errors', async () => {
+    const el = createTranslateEl();
+    el.project = { org: 'org', site: 'site', title: 'title', options: { 'copy.conflict.behavior': 'overwrite' } };
+    el._copyLangs = [{ code: 'fr', location: '/fr' }];
+    el.fetchUrls = async () => ({
+      urls: [],
+      langsWithUrls: [{ urls: [{ suppliedPath: '/a', daDestPath: '/a.html', content: '<p>hello</p>' }] }],
+    });
+    el.handleSaveLangs = () => {};
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('', { status: 400 });
+    try {
+      await el.handleCopyAll();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(el._urlErrors.map(({ error }) => error)).to.deep.equal(['/org/site/fr/a.html: Save failed (400)']);
+  });
+
+  it('retries the save after a failed attempt and clears the errors', async () => {
+    const el = createTranslateEl();
+    el.project = { org: 'org', site: 'site', title: 'title', options: { 'copy.conflict.behavior': 'overwrite' } };
+    el._copyLangs = [{ code: 'fr', location: '/fr' }];
+    el.fetchUrls = async () => ({
+      urls: [],
+      langsWithUrls: [{ urls: [{ suppliedPath: '/a', daDestPath: '/a.html', content: '<p>hello</p>' }] }],
+    });
+    el.handleSaveLangs = () => {};
+    const originalFetch = globalThis.fetch;
+    let status = 400;
+    let saves = 0;
+    globalThis.fetch = async () => {
+      saves += 1;
+      return new Response('', { status });
+    };
+    try {
+      await el.handleCopyAll();
+      expect(el._urlErrors).to.have.lengthOf(1);
+      const afterFirst = saves;
+      status = 200;
+      await el.handleCopyAll();
+      expect(saves).to.be.greaterThan(afterFirst);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(el._urlErrors || []).to.have.lengthOf(0);
+  });
+});
+
 /**
  * Creates an unattached translate element with the collaborators of
  * `handleGetStatus` stubbed out.

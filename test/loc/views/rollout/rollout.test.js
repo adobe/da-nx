@@ -4,6 +4,7 @@ import { render } from 'da-lit';
 import { setImsDetails } from '../../../../nx/utils/daFetch.js';
 import '../../../../nx/blocks/loc/views/rollout/rollout.js';
 import { getBlockHashes } from '../../../../nx/public/loc/regional-diff.js';
+import { getDiffHash } from '../../../../nx/public/loc/hashes.js';
 
 const sheet = (rows) => ({ total: rows.length, offset: 0, limit: rows.length, data: rows });
 const CONFIG = {
@@ -126,7 +127,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const posts = globalThis.fetch.getCalls()
       .filter(({ args }) => args[1]?.method === 'POST' && args[0].includes('/source/org/smart/en-nl/page.html'));
     const body = await posts[0].args[1].body.get('data').text();
-    expect(body).to.include('rolloutbase');
+    expect(body).to.include('syncstate');
     expect(body).to.include('da-diff');
   });
 
@@ -174,7 +175,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const filled = document.implementation.createHTMLDocument();
     filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
-    expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
+    expect(body).to.include(`/org/optin/en-nl/page.html||${hashes.join(';')}|`);
     const versions = posts('/versionsource/org/optin/en-nl/page.html');
     expect(JSON.parse(versions[0].args[1].body).label).to.equal('Sync point set');
   });
@@ -235,7 +236,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     const checked = document.implementation.createHTMLDocument();
     checked.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: checked, site: 'site', config: {} });
-    expect(body).to.include(`/org/optin/en-nl/page.html|${hashes.join(',')}`);
+    expect(body).to.include(`/org/optin/en-nl/page.html||${hashes.join(';')}|`);
   });
 
   it('does not save mark in sync state with the project', async () => {
@@ -292,7 +293,7 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(link.textContent).to.equal('/en-nl/page');
   });
 
-  it('lists pages where upstream removed an edited block or reordered blocks, each linking to the editor', async () => {
+  it('lists pages where source removed an edited block or reordered blocks, each linking to the editor', async () => {
     siteConfig = OPTED_IN;
     const synced = document.implementation.createHTMLDocument();
     synced.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1><p>B</p><p>C</p></div></main>';
@@ -310,8 +311,8 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(container.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
     const notes = [...container.querySelectorAll('.review-note')].map((note) => note.textContent);
     expect(notes).to.deep.equal([
-      'Upstream removed a block these pages edited (local version kept):',
-      'Upstream reordered blocks on these pages (some moves not applied):',
+      'Source removed a block these pages edited (local version kept):',
+      'Source reordered blocks on these pages (some moves not applied):',
     ]);
     const links = [...container.querySelectorAll('.review-list a')].map((link) => link.getAttribute('href'));
     expect(links).to.deep.equal(['https://da.live/edit#/org/optin/en-nl/page', 'https://da.live/edit#/org/optin/en-nl/other']);
@@ -329,20 +330,6 @@ describe('nx-loc-rollout smart overwrite', () => {
     const el = newRollout('smart-overwrite', lang);
     await el.handleRolloutLang(lang);
     expect(lang.locales[0].reordered).to.deep.equal(['/org/optin/en-nl/page.html']);
-  });
-
-  it('lists source pages that left a locale without a sync point, each linking to the editor', async () => {
-    siteConfig = OPTED_IN;
-    sourcePage = '<body><header></header><main><div><h1>Fedex {{country}}</h1></div>Loose</main><footer></footer></body>';
-    const lang = newLang();
-    const el = newRollout('merge', lang);
-    await el.handleRolloutLang(lang);
-    expect(lang.locales[0].noSync).to.deep.equal(['/org/optin/langstore/en/page.html']);
-    const container = renderLocales(el, lang);
-    expect(container.querySelector('.skipped-count').textContent).to.equal('1 without sync point');
-    const link = container.querySelector('.review-list a');
-    expect(link.getAttribute('href')).to.equal('https://da.live/edit#/org/optin/langstore/en/page');
-    expect(link.textContent).to.equal('/langstore/en/page');
   });
 
   it('counts unchanged pages and replaces the previous rollout report', async () => {
@@ -389,7 +376,9 @@ describe('nx-loc-rollout smart overwrite', () => {
     const filled = document.implementation.createHTMLDocument();
     filled.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1></div></main>';
     const hashes = await getBlockHashes({ doc: filled, site: 'site', config: {} });
-    expect(body).to.include(`<div>rolloutbase</div><div>/org/optin/en-nl/page.html|${hashes.join(',')}</div>`);
+    const base = `/org/optin/en-nl/page.html|${hashes.join(',')}`;
+    expect(body).to.include(`<div>syncstate</div><div>1|/org/optin/en-nl/page.html||${hashes.join(';')};#g1|g1=&gt;|${getDiffHash(base)}</div>`);
+    expect(body).to.include(`<div>rolloutbase</div><div>${base}</div>`);
   });
 });
 
@@ -406,11 +395,11 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
     originalFetch = globalThis.fetch;
     globalThis.fetch = sinon.stub().callsFake(async () => ({ ok: false, status: 404, text: async () => '' }));
     const baseDoc = document.implementation.createHTMLDocument();
-    baseDoc.body.innerHTML = '<main><div><h1>Old</h1></div></main>';
-    const base = await getBlockHashes({ doc: baseDoc, site: 'site', config: {} });
-    const metadata = `<div class="da-metadata"><div><div>rolloutbase</div><div>/org/smart/en-nl/page.html|${base}</div></div></div>`;
+    baseDoc.body.innerHTML = '<main><div><h1>Fedex Netherlands</h1><p>B</p></div></main>';
+    const [section, title, removed] = await getBlockHashes({ doc: baseDoc, site: 'site', config: {} });
+    const metadata = `<div class="da-metadata"><div><div>syncstate</div><div>1|/org/smart/en-nl/page.html||${section};${title};${removed}:-|</div></div></div>`;
     const pages = {
-      '/en-nl/page.html': `<body><header></header><main><div><h1>Local</h1></div></main>${metadata}<footer></footer></body>`,
+      '/en-nl/page.html': `<body><header></header><main><div><h1>Fedex Netherlands</h1></div></main>${metadata}<footer></footer></body>`,
     };
     globalThis.fetch = sinon.stub().callsFake(async (url, opts = {}) => {
       const headers = new Headers({ 'x-da-actions': 'read=true' });
@@ -419,7 +408,7 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
         return { ok: true, status: 200, headers, json: async () => SMART_SITE };
       }
       if (url.endsWith('/.da/rollout-placeholders.json')) return { ok: true, status: 200, headers, json: async () => CONFIG };
-      if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE };
+      if (url.includes('/langstore/en/')) return { ok: true, status: 200, headers, text: async () => SOURCE.replace('</h1>', '</h1><p>B2</p>') };
       const dest = Object.keys(pages).find((path) => url.endsWith(path));
       if (dest) return { ok: true, status: 200, headers, text: async () => pages[dest] };
       return { ok: false, status: 404, headers, text: async () => '' };
@@ -446,10 +435,11 @@ describe('nx-loc-rollout smart overwrite skipped pages', () => {
 
     expect(lang.rollout.saved).to.equal(2);
     expect(lang.locales[0].skipped).to.equal(1);
+    expect(lang.locales[0]).to.not.have.property('review');
 
     el._urls = el.project.urls;
     const container = document.createElement('div');
     render(el.renderLocales(lang.rollout, lang.locales), container);
-    expect(container.querySelector('.skipped-count').textContent).to.include('1 skipped (localized)');
+    expect(container.querySelector('.skipped-count').textContent).to.equal('1 skipped (localized)');
   });
 });

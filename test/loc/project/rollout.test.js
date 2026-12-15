@@ -112,6 +112,6 @@ describe('legacy nx-loc-rollout on a smart-overwrite site', () => {
 
     const saved = Object.entries(bodies).find(([url]) => url.endsWith('/source/org/legacy/en-nl/page.html'))?.[1];
     expect(saved).to.include('<h1>Fedex Netherlands</h1>');
-    expect(saved).to.include('<div>rolloutbase</div><div>/org/legacy/en-nl/page.html|');
+    expect(saved).to.include('<div>syncstate</div><div>1|/org/legacy/en-nl/page.html|');
   });
 });
