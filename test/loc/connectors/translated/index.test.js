@@ -466,6 +466,14 @@ describe('translated connector', () => {
       });
     });
 
+    it('sends origin AEM-EDS on every order', async () => {
+      installFetch(submitHandler());
+      await send();
+
+      const { body } = lastCall('/v2/translate');
+      expect(body.map((order) => order.origin)).to.deep.equal(['AEM-EDS', 'AEM-EDS']);
+    });
+
     describe('order id', () => {
       it('combines the trimmed order id with each page path', async () => {
         installFetch(submitHandler());
