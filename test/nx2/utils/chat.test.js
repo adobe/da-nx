@@ -70,6 +70,13 @@ describe('useAoChat', () => {
       expect(await useAoChat()).to.equal(false);
     });
   });
+
+  it('uses an explicit context instead of the hash', async () => {
+    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } });
+    await withUrl('', '', async () => {
+      expect(await useAoChat({ context: { org: 'chat-org3', site: 'chat-site3' } })).to.equal(true);
+    });
+  });
 });
 
 describe('loadChat — ew.coworker=cma harness selection', () => {
