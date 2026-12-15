@@ -63,7 +63,7 @@ async function getChildren(path, { signal } = {}) {
       break;
     }
     if (!result.ok) {
-      error = { path, status: result.status };
+      if (!signal?.aborted) error = { path, status: result.status };
       break;
     }
 

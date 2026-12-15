@@ -6,6 +6,7 @@ const RETRIES = 2;
 const NEAR_LIMIT_SHARE = 0.7;
 const SLOW_DOWN_MS = 1000;
 const MAX_WAIT_MS = 120000;
+// Not AEM_API from utils.js, which reads window on load, so a worker can import this module.
 const API_ORIGIN = 'https://api.aem.live';
 
 class WaitTooLong extends Error {
@@ -46,7 +47,8 @@ export function createLimiter({
   const waiting = [];
   const listeners = new Set();
 
-  const delay = () => Math.max(nextStart, pausedUntil) - now();
+  const startsAt = () => Math.max(nextStart, pausedUntil);
+  const delay = () => startsAt() - now();
 
   const acquire = (signal, deadline) => new Promise((resolve, reject) => {
     if (active < maxInFlight) {
@@ -54,23 +56,25 @@ export function createLimiter({
       resolve();
       return;
     }
-    const timer = new AbortController();
+    const stopDeadline = new AbortController();
     const entry = {};
     const settle = (done) => {
-      timer.abort();
+      stopDeadline.abort();
       signal?.removeEventListener('abort', entry.abort);
       done();
     };
     const leave = (reason) => {
-      waiting.splice(waiting.indexOf(entry), 1);
+      const index = waiting.indexOf(entry);
+      if (index < 0) return;
+      waiting.splice(index, 1);
       settle(() => reject(reason));
     };
     entry.resolve = () => settle(resolve);
     entry.abort = () => leave(signal.reason);
     signal?.addEventListener('abort', entry.abort, { once: true });
     if (deadline < Infinity) {
-      wait(deadline - now(), timer.signal)
-        .then(() => leave(new WaitTooLong(Math.max(delay(), SLOW_DOWN_MS))), () => {});
+      wait(deadline - now(), stopDeadline.signal)
+        .then(() => leave(new WaitTooLong(Math.max(delay(), 0))), () => {});
     }
     waiting.push(entry);
   });
@@ -91,7 +95,7 @@ export function createLimiter({
     try {
       signal?.throwIfAborted();
       while (delay() > 0) {
-        if (now() + delay() > deadline) throw new WaitTooLong(delay());
+        if (startsAt() > deadline) throw new WaitTooLong(delay());
         // eslint-disable-next-line no-await-in-loop
         await wait(delay(), signal);
         signal?.throwIfAborted();
@@ -108,7 +112,14 @@ export function createLimiter({
   limit.pausedFor = () => Math.max(0, pausedUntil - now());
   limit.pause = (ms) => {
     pausedUntil = Math.max(pausedUntil, now() + ms);
-    listeners.forEach((listener) => listener(limit.pausedFor()));
+    const pausedFor = limit.pausedFor();
+    listeners.forEach((listener) => {
+      try {
+        listener(pausedFor);
+      } catch {
+        // A broken "site busy" message mustn't stop the requests.
+      }
+    });
   };
   limit.onPause = (listener) => {
     listeners.add(listener);
@@ -142,37 +153,38 @@ export async function withRetry(task, {
 
 const limiters = {};
 
-const getLimiter = (key) => {
+const getLimiter = ({ org, site }) => {
+  const key = `/${org}/${site}`.toLowerCase();
   limiters[key] ??= createLimiter();
   return limiters[key];
 };
 
 // Calls to a Helix 6 site on the API count toward that site's limit.
-function getSiteKey(url) {
+function getSite(url) {
   const { origin, pathname } = new URL(url);
   const [, org, sites, site] = pathname.split('/');
-  return origin === API_ORIGIN && sites === 'sites' && site ? `/${org}/${site}` : undefined;
+  return origin === API_ORIGIN && sites === 'sites' && site ? { org, site } : undefined;
 }
 
 export async function pacedFetch({ url, opts, maxWaitMs = MAX_WAIT_MS }) {
   const send = () => fetch(url, opts);
-  const key = getSiteKey(url);
-  if (!key) return send();
+  const site = getSite(url);
+  if (!site) return send();
   try {
     return await withRetry(send, {
-      limit: getLimiter(key),
+      limit: getLimiter(site),
       signal: opts?.signal,
       deadline: Date.now() + maxWaitMs,
     });
   } catch (e) {
     if (!(e instanceof WaitTooLong)) throw e;
-    const retryAfter = `${Math.ceil(e.waitMs / 1000)}`;
+    const retryAfter = `${Math.max(1, Math.ceil(e.waitMs / 1000))}`;
     return new Response(null, { status: 429, headers: { 'retry-after': retryAfter } });
   }
 }
 
 // How long calls to the site wait, for a "site busy" message.
 export function getSitePause({ org, site }) {
-  const { pausedFor, onPause } = getLimiter(`/${org}/${site}`);
+  const { pausedFor, onPause } = getLimiter({ org, site });
   return { pausedFor, onPause };
 }
