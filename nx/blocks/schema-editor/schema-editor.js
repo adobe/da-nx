@@ -2,6 +2,7 @@ import { html, LitElement, nothing } from 'da-lit';
 import { loadStyle } from '../../../nx2/utils/utils.js';
 import { loadHrefSvg } from '../../../nx2/utils/svg.js';
 import { loadSchemas, saveSchema, deleteSchema, loadCodeMirror, updateCodeMirror } from './utils/utils.js';
+import renderVisualEditor from './visual-editor.js';
 
 import '../../../nx2/public/sl/components.js';
 import '../shared/path/path.js';
@@ -13,12 +14,24 @@ const ALERT_ICONS = {
 };
 
 const EL_NAME = 'nx-schema-editor';
+const METADATA_SCHEMA_REF = 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0';
 const DEFAULT_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
+  title: 'New schema',
   type: 'object',
-  properties: {},
+  properties: {
+    metadata: { title: 'Metadata', $ref: METADATA_SCHEMA_REF },
+    data: { title: 'New schema', type: 'object', properties: {} },
+  },
+  required: ['metadata', 'data'],
+  additionalProperties: false,
 };
 
+/**
+ * Format SDK schema issues with a readable schema location.
+ * @param {Object[]} issues Validation issues with `message`, `reason`, and `schemaPath` fields.
+ * @returns {string[]} Deduplicated issue descriptions.
+ */
 function describeSchemaIssues(issues) {
   const lines = issues.map((issue) => {
     // The SDK supplies the human `message` and points at the schema source via
@@ -47,6 +60,10 @@ class SchemaEditor extends LitElement {
     _schemas: { state: true },
     _currentSchema: { state: true },
     _createNew: { state: true },
+    _formSchema: { state: true },
+    _activeTab: { state: true },
+    _selectedPath: { state: true },
+    _collapsedPaths: { state: true },
   };
 
   connectedCallback() {
@@ -55,29 +72,50 @@ class SchemaEditor extends LitElement {
     this.shadowRoot.append(...icons);
   }
 
+  /**
+   * Synchronize schema state with CodeMirror after Lit updates changed properties.
+   * @param {Map<string, unknown>} props Lit map of changed reactive properties.
+   */
   updated(props) {
-    if (!(props.has('_currentSchema') || props.has('_createNew'))) return;
-    if (!this.codeEditor) return;
+    if (props.has('_currentSchema') || props.has('_createNew')) {
+      const entry = this._schemas?.[this._currentSchema];
+      // A malformed schema keeps its raw text so it can be repaired in the editor;
+      // anything else renders the parsed schema (falling back to a new one).
+      const doc = entry?.status === 'invalid-json'
+        ? entry.raw
+        : JSON.stringify(entry?.schema ?? DEFAULT_SCHEMA, null, 2);
 
-    const entry = this._schemas?.[this._currentSchema];
+      this._formSchema = entry?.status === 'loaded'
+        ? JSON.parse(JSON.stringify(entry.schema))
+        : JSON.parse(JSON.stringify(DEFAULT_SCHEMA));
+      this._activeTab = entry?.status === 'invalid-json' ? 'json' : 'form';
+      this._selectedPath = [];
+      this._collapsedPaths = [];
+      if (this.codeEditor) {
+        if (!this._editor) {
+          this._editor = loadCodeMirror(this.codeEditor, doc);
+        } else {
+          updateCodeMirror(this._editor, doc);
+        }
+      }
 
-    // A malformed schema keeps its raw text so it can be repaired in the editor;
-    // anything else renders the parsed schema (falling back to a new one).
-    const doc = entry?.status === 'invalid-json'
-      ? entry.raw
-      : JSON.stringify(entry?.schema ?? DEFAULT_SCHEMA, null, 2);
-
-    if (!this._editor) {
-      this._editor = loadCodeMirror(this.codeEditor, doc);
-    } else {
-      updateCodeMirror(this._editor, doc);
+      // Flag a saved schema that's broken so the author isn't editing it blind.
+      if (this._currentSchema) this.validateCurrent();
+      return;
     }
 
-    // Flag a saved schema that's broken so the author isn't editing it blind.
-    if (this._currentSchema) this.validateCurrent();
+    // Keep both tabs in sync while the visual form is active.
+    if (props.has('_formSchema') && this._activeTab === 'form' && this._editor) {
+      updateCodeMirror(this._editor, JSON.stringify(this._formSchema, null, 2));
+    }
   }
 
   // Lazily loaded on first use to keep the SDK bundle out of the editor's load.
+  /**
+   * Validate a schema with the structured-content SDK.
+   * @param {Object} schema JSON Schema document to validate.
+   * @returns {Promise<Object>} SDK validation result, including `valid` and `schemaIssues`.
+   */
   async runValidation(schema) {
     const { validateSchema } = await import('../../deps/da-sc-sdk/dist/index.js');
     return validateSchema({ schema });
@@ -96,14 +134,22 @@ class SchemaEditor extends LitElement {
     const { valid, schemaIssues } = await this.runValidation(entry.schema);
     // Selection may have changed while the validator loaded.
     if (this._currentSchema !== id) return;
-    this._schemaErrors = valid
-      ? undefined
-      : {
+    if (!valid) {
+      this._activeTab = 'json';
+      this._schemaErrors = {
         message: 'This schema has validation errors:',
         issues: describeSchemaIssues(schemaIssues),
       };
+      return;
+    }
+    this._schemaErrors = undefined;
   }
 
+  /**
+   * Load schemas for the org and optional site reported by the detail event.
+   * @param {{detail: {org?: string, site?: string}}} event
+   * Event carrying the selected org and site.
+   */
   async handleDetail({ detail }) {
     this._org = detail.org;
     this._site = detail.site;
@@ -157,6 +203,235 @@ class SchemaEditor extends LitElement {
       return;
     }
     this._currentSchema = target.value;
+    this._schemaErrors = undefined;
+  }
+
+  /**
+   * Switch editor modes, validating JSON before opening the visual editor.
+   * @param {'form'|'json'} tab Tab to activate.
+   */
+  async handleTabChange(tab) {
+    if (tab === this._activeTab) return;
+    if (tab === 'form') {
+      let schema;
+      try {
+        schema = JSON.parse(this._editor.state.doc.toString());
+      } catch (e) {
+        this._schemaErrors = { message: 'Fix the JSON syntax before opening the visual editor:', issues: [e.message] };
+        return;
+      }
+      const { valid, schemaIssues } = await this.runValidation(schema);
+      if (!valid) {
+        this._schemaErrors = {
+          message: 'This schema uses features the visual editor cannot edit:',
+          issues: describeSchemaIssues(schemaIssues),
+        };
+        return;
+      }
+      this._formSchema = schema;
+    }
+    this._activeTab = tab;
+    this._schemaErrors = undefined;
+  }
+
+  /**
+   * Set or remove a value at a path in the current schema.
+   * @param {string[]} path Schema object path expressed as key segments.
+   * @param {*} value Value to assign; `undefined` removes the path's final key.
+   */
+  setSchemaValue(path, value) {
+    const schema = JSON.parse(JSON.stringify(this._formSchema ?? DEFAULT_SCHEMA));
+    let node = schema;
+    path.slice(0, -1).forEach((key) => {
+      node[key] ??= {};
+      node = node[key];
+    });
+    const [key] = path.slice(-1);
+    if (value === undefined) delete node[key];
+    else node[key] = value;
+    this._formSchema = schema;
+  }
+
+  /**
+   * Add a string property to an object schema and select the new field.
+   * @param {string[]} path Path segments to the object schema receiving the property.
+   */
+  addProperty(path) {
+    const schema = JSON.parse(JSON.stringify(this._formSchema ?? DEFAULT_SCHEMA));
+    const parent = path.reduce((node, key) => node?.[key], schema);
+    const properties = parent.properties ?? {};
+    let key = 'field';
+    let suffix = 2;
+    while (Object.hasOwn(properties, key)) {
+      key = `field-${suffix}`;
+      suffix += 1;
+    }
+    parent.properties = { ...properties, [key]: { type: 'string' } };
+    this._formSchema = schema;
+    this._selectedPath = [...path, 'properties', key];
+  }
+
+  /**
+   * Remove a property and its required-list entry from an object schema.
+   * @param {string[]} path Path segments to the parent object schema.
+   * @param {string} key Property name to remove.
+   */
+  removeProperty(path, key) {
+    const schema = JSON.parse(JSON.stringify(this._formSchema ?? DEFAULT_SCHEMA));
+    const parent = path.reduce((node, segment) => node?.[segment], schema);
+    const properties = { ...(parent.properties ?? {}) };
+    delete properties[key];
+    parent.properties = properties;
+    parent.required = (parent.required ?? []).filter((name) => name !== key);
+    if (!parent.required.length) delete parent.required;
+    this._formSchema = schema;
+    this._selectedPath = path;
+  }
+
+  /**
+   * Rename a property while preserving its schema and required status.
+   * @param {string[]} path Path segments to the parent object schema.
+   * @param {string} oldKey Current property name.
+   * @param {string} newKey Requested property name.
+   */
+  renameProperty(path, oldKey, newKey) {
+    const key = newKey.trim();
+    if (!key || key === oldKey) return;
+    const schema = JSON.parse(JSON.stringify(this._formSchema ?? DEFAULT_SCHEMA));
+    const parent = path.reduce((node, segment) => node?.[segment], schema);
+    const properties = { ...(parent.properties ?? {}) };
+    if (Object.hasOwn(properties, key)) return;
+    properties[key] = properties[oldKey];
+    delete properties[oldKey];
+    parent.properties = properties;
+    parent.required = (parent.required ?? []).map((name) => (name === oldKey ? key : name));
+    this._formSchema = schema;
+    this._selectedPath = [...path, 'properties', key];
+  }
+
+  /**
+   * Add or remove a property name from an object's `required` list.
+   * @param {string[]} path Path segments to the parent object schema.
+   * @param {string} key Property name whose required state changes.
+   * @param {boolean} required Whether the property must be present.
+   */
+  setRequired(path, key, required) {
+    const schema = JSON.parse(JSON.stringify(this._formSchema ?? DEFAULT_SCHEMA));
+    const parent = path.reduce((node, segment) => node?.[segment], schema);
+    const names = new Set(parent.required ?? []);
+    if (required) names.add(key);
+    else names.delete(key);
+    parent.required = [...names];
+    if (!parent.required.length) delete parent.required;
+    this._formSchema = schema;
+  }
+
+  /**
+   * Change a field's schema type, initializing the object, array, or ref shape.
+   * @param {string[]} path Path segments to the field schema being changed.
+   * @param {string} type New visual-editor field type: string, number, integer, boolean,
+   * object, array, or reference.
+   */
+  changeFieldType(path, type) {
+    const current = path.reduce((node, key) => node?.[key], this._formSchema);
+    const next = {
+      title: current?.title,
+      description: current?.description,
+      readOnly: current?.readOnly,
+      default: current?.default,
+    };
+    if (type === 'reference') next.$ref = current?.$ref ?? '';
+    else {
+      next.type = type;
+      if (type === 'object') next.properties = {};
+      if (type === 'array') next.items = { type: 'string' };
+    }
+    this.setSchemaValue(path, next);
+  }
+
+  /**
+   * Read a schema node by its key-segment path.
+   * @param {string[]} path Path segments from the schema root.
+   * @returns {Object|undefined} Schema node at the path, if present.
+   */
+  getSchemaNode(path) {
+    return path.reduce((node, key) => node?.[key], this._formSchema);
+  }
+
+  /**
+   * Select a schema node for editing in the inspector.
+   * @param {string[]} path Path segments to the node.
+   */
+  selectSchemaNode(path) {
+    this._selectedPath = path;
+  }
+
+  /**
+   * Check whether a schema path is selected in the inspector.
+   * @param {string[]} path Path segments to compare with the current selection.
+   * @returns {boolean} Whether the path is selected.
+   */
+  isSelected(path) {
+    return JSON.stringify(this._selectedPath ?? []) === JSON.stringify(path);
+  }
+
+  /**
+   * Check whether the children at a schema path are collapsed in the tree.
+   * @param {string[]} path Path segments to the object or array schema.
+   * @returns {boolean} Whether the path's children are collapsed.
+   */
+  isCollapsed(path) {
+    return (this._collapsedPaths ?? []).includes(JSON.stringify(path));
+  }
+
+  /**
+   * Toggle the collapsed state of a schema node's children.
+   * @param {string[]} path Path segments to the object or array schema.
+   */
+  toggleChildren(path) {
+    const key = JSON.stringify(path);
+    const collapsed = new Set(this._collapsedPaths ?? []);
+    if (collapsed.has(key)) collapsed.delete(key);
+    else collapsed.add(key);
+    this._collapsedPaths = [...collapsed];
+  }
+
+  /**
+   * Check whether a field can contain nested schema nodes.
+   * @param {Object} field Schema node to inspect.
+   * @returns {boolean} Whether the field is an object or array.
+   */
+  hasSchemaChildren(field) {
+    return field.type === 'object' || field.type === 'array';
+  }
+
+  /**
+   * Render the expand/collapse control for a schema tree node.
+   * @param {string[]} path Path segments to the node whose children are toggled.
+   */
+  renderTreeToggle(path) {
+    const collapsed = this.isCollapsed(path);
+    return html`<button type="button" class="tree-toggle" aria-label=${collapsed ? 'Expand fields' : 'Collapse fields'}
+      aria-expanded=${!collapsed} @click=${() => this.toggleChildren(path)}>
+      <span aria-hidden="true">${collapsed ? '›' : '⌄'}</span>
+    </button>`;
+  }
+
+  /**
+   * Get the visual-editor label for a field's schema type.
+   * @param {Object} field Schema node to label.
+   * @returns {string} Human-readable field type label.
+   */
+  getFieldType(field) {
+    if (field?.$ref) return 'Reference';
+    return ({
+      string: 'Text',
+      number: 'Number',
+      integer: 'Whole number',
+      boolean: 'Yes / no',
+      object: 'Group',
+      array: 'List',
+    })[field?.type] ?? 'Text';
   }
 
   async handleDelete() {
@@ -171,13 +446,19 @@ class SchemaEditor extends LitElement {
     this.setDefault();
   }
 
+  /**
+   * Validate and save the current schema, creating it when requested.
+   * @param {boolean} isUpdate Whether to save over the currently selected schema.
+   */
   async handleSave(isUpdate) {
     const id = isUpdate && this._currentSchema ? this._currentSchema : this.newInput?.value;
     if (this._createNew && !id) {
       this._alert = { type: 'warning', message: 'Please enter a schema name before saving.' };
       return;
     }
-    const content = this._editor.state.doc.toString();
+    const content = this._activeTab === 'form'
+      ? JSON.stringify(this._formSchema, null, 2)
+      : this._editor.state.doc.toString();
 
     let parsed;
     try {
@@ -269,7 +550,21 @@ class SchemaEditor extends LitElement {
         ${!this._schemas || this._createNew ? this.renderNewSchema() : this.renderSelectSchema()}
       </div>
       ${this.renderSchemaErrors()}
-      <div class="nx-codemirror"></div>
+      <div class="schema-editor-tabs" role="tablist" aria-label="Schema editing mode">
+        <button type="button" role="tab" aria-selected=${this._activeTab === 'form'}
+          class=${this._activeTab === 'form' ? 'active' : ''} @click=${() => this.handleTabChange('form')}>Visual editor</button>
+        <button type="button" role="tab" aria-selected=${this._activeTab === 'json'}
+          class=${this._activeTab === 'json' ? 'active' : ''} @click=${() => this.handleTabChange('json')}>JSON</button>
+      </div>
+      <div role="tabpanel" ?hidden=${this._activeTab !== 'form'}>
+        ${this._formSchema ? renderVisualEditor({
+          editor: this,
+          schema: this._formSchema,
+          selectedPath: this._selectedPath,
+          setSchemaError: (error) => { this._schemaErrors = error; },
+        }) : nothing}
+      </div>
+      <div class="nx-codemirror" role="tabpanel" ?hidden=${this._activeTab !== 'json'}></div>
     `;
   }
 
