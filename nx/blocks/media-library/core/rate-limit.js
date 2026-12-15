@@ -6,6 +6,8 @@ const COUNTED_RATE = 4;
 const COST = 2;
 const MAX_WAIT_MS = 180_000;
 
+const isRead = (opts) => ['GET', 'HEAD'].includes((opts?.method ?? 'GET').toUpperCase());
+
 export function createSitePacedFetch({
   fetchFn, wait = sleep, now = () => Date.now(), timeout = (ms) => AbortSignal.timeout(ms),
 }) {
@@ -22,18 +24,24 @@ export function createSitePacedFetch({
         return await fetchFn(url, opts);
       } catch (e) {
         if (!(e instanceof TypeError)) throw e;
-        // A network error isn't a rate limit, and a write may have happened: don't pause or resend.
+        // A network error isn't a rate limit: don't pause.
         throw new Error(e.message, { cause: e });
       }
     };
     const onPause = (ms) => {
       if (now() + ms > giveUpAt) pausedTooLong.abort();
     };
-    return withRetry(send, {
+    const paced = () => withRetry(send, {
       limit,
       cost: COST,
       signal: AbortSignal.any([pausedTooLong.signal, timeout(maxWaitMs)]),
       onPause,
+    });
+    if (!isRead(opts)) return paced();
+    // Only a read is sent again after a network error: a write may have run.
+    return paced().catch((e) => {
+      if (!(e.cause instanceof TypeError)) throw e;
+      return paced();
     });
   };
 }
