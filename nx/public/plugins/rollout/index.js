@@ -21,7 +21,7 @@ export function createRolloutCopy(fetch) {
 async function fetchConf(org, repo, fetch) {
   try {
     const resp = await loadSource(`/${org}/${repo}${DA_TRANSLATE}`, { fetch });
-    return resp.json();
+    return await resp.json();
   } catch {
     // eslint-disable-next-line no-console
     console.log('Error fetching translation info.');

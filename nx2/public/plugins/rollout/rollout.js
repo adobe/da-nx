@@ -42,9 +42,11 @@ export default class DaRollout extends LitElement {
 
   async getRolloutInfo() {
     const { org, repo, path, daFetch } = this;
+    const details = await getPrefixDetails(org, repo, daFetch, path);
+    if (!details) return;
     const {
       currPrefix, prefixes, isLocale, isSourceStore, smartOverwrite,
-    } = await getPrefixDetails(org, repo, daFetch, path);
+    } = details;
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
