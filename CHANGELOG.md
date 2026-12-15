@@ -1,3 +1,10 @@
+# [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** set CMA for every site unless ew.coworker is "true" ([#1121](https://github.com/adobe/da-nx/issues/1121)) ([ca25985](https://github.com/adobe/da-nx/commit/ca2598598f37941f8ae08292db5416e4bb8deb02))
+
 ## [1.80.3](https://github.com/adobe/da-nx/compare/v1.80.2...v1.80.3) (2026-12-14)
 
 
