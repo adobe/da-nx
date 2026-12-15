@@ -150,6 +150,49 @@ describe('api.js', () => {
       await daFetch({ url: 'https://example.com/foo' });
       expect(lastCall().referrerPolicy).to.be.undefined;
     });
+
+    describe('pacing', () => {
+      const starts = [];
+      const siteUrl = () => {
+        const { org: o, site: s } = makeOrgSite();
+        return `${AEM_API}/${o}/sites/${s}/source/index.html`;
+      };
+
+      beforeEach(() => {
+        restoreFetch();
+        starts.length = 0;
+        installFetch();
+        const recorded = window.fetch;
+        window.fetch = (url, opts) => {
+          starts.push(Date.now());
+          return recorded(url, opts);
+        };
+      });
+
+      it('paces the requests to a Helix 6 site on the API', async () => {
+        const url = siteUrl();
+        await daFetch({ url });
+        await daFetch({ url });
+        expect(starts[1] - starts[0]).to.be.at.least(190);
+      });
+
+      it('sends at once with pace: false', async () => {
+        const url = siteUrl();
+        await daFetch({ url, pace: false });
+        await daFetch({ url, pace: false });
+        expect(starts[1] - starts[0]).to.be.below(100);
+      });
+
+      it('answers a 429 without sending once the site stays paused past maxWaitMs', async () => {
+        const url = siteUrl();
+        restoreFetch();
+        installFetch({ status: 429, headers: { 'retry-after': '60' } });
+        await daFetch({ url, maxWaitMs: 1000 });
+        const resp = await daFetch({ url, maxWaitMs: 1000 });
+        expect(resp.status).to.equal(429);
+        expect(calls.length).to.equal(1);
+      });
+    });
   });
 
   describe('isHlx6', () => {
@@ -200,6 +243,19 @@ describe('api.js', () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       await source.get({ org: o, site: s, path: '/index.html' });
       expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/source/index.html`);
+    });
+
+    it('source.get sends its opts, such as an abort signal', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      let sentSignal;
+      window.fetch = async (url, opts = {}) => {
+        if (url.toString().startsWith(AEM_API)) sentSignal = opts.signal;
+        return new Response('');
+      };
+      const { signal } = new AbortController();
+      await source.get({ org: o, site: s, path: '/index.html', opts: { signal } });
+      expect(sentSignal === signal).to.equal(true);
     });
 
     it('source.list uses /list on legacy', async () => {

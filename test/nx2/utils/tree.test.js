@@ -487,7 +487,7 @@ describe('crawl', () => {
   });
 });
 
-describe('crawl with a limit', () => {
+describe('crawl on a Helix 6 site', () => {
   beforeEach(() => {
     resetMockIms();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
@@ -498,27 +498,38 @@ describe('crawl with a limit', () => {
     localStorage.removeItem(STORAGE_KEY);
   });
 
-  it('sends each list through the limit at cost 2', async () => {
+  it('passes its abort signal to each list request', async () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
     });
-    const limited = [];
-    const limit = async (task, opts) => {
-      limited.push({ signal: opts.signal instanceof AbortSignal, cost: opts.cost });
-      return task();
-    };
 
-    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit });
-    const files = await results;
+    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
+    await results;
 
-    expect(files.length).to.equal(1);
-    expect(limited).to.deep.equal([{ signal: true, cost: 2 }, { signal: true, cost: 2 }]);
+    const lists = calls.filter((c) => c.url.startsWith(AEM_API));
+    expect(lists.length).to.equal(2);
+    expect(lists.every((c) => c.opts.signal instanceof AbortSignal)).to.equal(true);
+  });
+
+  it('paces each folder list as one request', async () => {
+    const starts = [];
+    installFetch((url) => {
+      starts.push(Date.now());
+      if (url.includes('/subfolder/')) return hlx6Resp([]);
+      return hlx6Resp(hlx6MixedItems);
+    });
+
+    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
+    await results;
+
+    expect(starts.length).to.equal(2);
+    expect(starts[1] - starts[0]).to.be.within(190, 380);
   });
 
   it('reports the folders it could not list and crawls the others', async () => {
     installFetch((url) => {
-      if (url.includes('/subfolder/')) return errorResp(429);
+      if (url.includes('/subfolder/')) return errorResp(500);
       return hlx6Resp(hlx6MixedItems);
     });
 
@@ -526,7 +537,7 @@ describe('crawl with a limit', () => {
     const files = await results;
 
     expect(files.length).to.equal(1);
-    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content/subfolder`, status: 429 }]);
+    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content/subfolder`, status: 500 }]);
   });
 
   it('reports a folder whose list throws', async () => {
@@ -539,22 +550,24 @@ describe('crawl with a limit', () => {
     expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content`, status: 0 }]);
   });
 
-  it('aborts lists that wait in the limit when the crawl is cancelled', async () => {
-    installFetch(() => hlx6Resp(hlx6MixedItems));
+  it('aborts the list requests when the crawl is cancelled', async () => {
     let signal;
-    const limit = (task, opts) => new Promise((resolve, reject) => {
+    let sent;
+    const sending = new Promise((resolve) => { sent = resolve; });
+    installFetch((url, opts) => new Promise((resolve, reject) => {
       signal = opts.signal;
-      opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
-    });
+      opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+      sent();
+    }));
 
     const { results, cancelCrawl, getListErrors } = crawl({
-      path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit,
+      path: `${HLX6_BASE}/content`, callback: null, throttle: 10,
     });
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await sending;
     cancelCrawl();
     const files = await results;
 
-    expect(signal.aborted).to.equal(true);
+    expect(signal?.aborted).to.equal(true);
     expect(files.length).to.equal(0);
     expect(getListErrors()).to.deep.equal([]);
   });

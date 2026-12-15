@@ -1,8 +1,8 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  createLimiter, withRetry, getSiteLimiter, sleep,
+  createLimiter, withRetry, pacedFetch, getSitePause, sleep,
 } from '../../../nx2/utils/rate-limit.js';
-import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
+import { AEM_API, HLX_ADMIN } from '../../../nx2/utils/utils.js';
 
 function fakeClock() {
   const clock = { t: 0 };
@@ -17,14 +17,14 @@ const rated = (rate) => new Response('', {
 });
 
 describe('createLimiter', () => {
-  it('spaces starts by the cost of each request', async () => {
+  it('spaces starts by the rate', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
     const starts = [];
-    for (const cost of [1, 2, 1, 1]) {
-      await limit(async () => { starts.push(clock.t); }, { cost });
+    for (let i = 0; i < 4; i += 1) {
+      await limit(async () => { starts.push(clock.t); });
     }
-    expect(starts).to.deep.equal([0, 200, 600, 800]);
+    expect(starts).to.deep.equal([0, 200, 400, 600]);
   });
 
   it('waits at least a second after a result whose site rate reaches 70% of the limit', async () => {
@@ -175,6 +175,58 @@ describe('createLimiter', () => {
     await limit(async () => {});
     expect(ran).to.equal(false);
   });
+
+  it('tells its pause listeners how long a new pause holds, until they unsubscribe', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const pauses = [];
+    const unsubscribe = limit.onPause((ms) => pauses.push(ms));
+    limit.pause(30000);
+    unsubscribe();
+    limit.pause(60000);
+    expect(pauses).to.deep.equal([30000]);
+  });
+
+  it('gives up at once when a pause would hold the start past the deadline', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    limit.pause(60000);
+    let ran = false;
+    let error;
+    try {
+      await limit(async () => { ran = true; }, { deadline: 30000 });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('WaitTooLong');
+    expect(error?.waitMs).to.equal(60000);
+    expect(ran).to.equal(false);
+    expect(clock.t).to.equal(0);
+  });
+
+  it('waits out a pause that ends before the deadline', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    limit.pause(30000);
+    const starts = [];
+    await limit(async () => { starts.push(clock.t); }, { deadline: 30000 });
+    expect(starts).to.deep.equal([30000]);
+  });
+
+  it('gives up when no slot frees before the deadline, and lets the next call have it', async () => {
+    const limit = createLimiter({ rate: 1000, maxInFlight: 1 });
+    let finish;
+    const busy = limit(() => new Promise((resolve) => { finish = resolve; }));
+    const start = Date.now();
+    const error = await limit(async () => {}, { deadline: start + 50 }).catch((e) => e);
+    expect(error?.name).to.equal('WaitTooLong');
+    expect(Date.now() - start).to.be.below(1000);
+    finish();
+    await busy;
+    let ran = false;
+    await limit(async () => { ran = true; });
+    expect(ran).to.equal(true);
+  });
 });
 
 describe('sleep', () => {
@@ -205,11 +257,12 @@ describe('withRetry', () => {
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
     const starts = [];
     const pauses = [];
+    limit.onPause((ms) => pauses.push(ms));
     const responses = [tooMany(), new Response('ok')];
     const resp = await withRetry(async () => {
       starts.push(clock.t);
       return responses.shift();
-    }, { limit, onPause: (ms) => pauses.push(ms) });
+    }, { limit });
     expect(resp.status).to.equal(200);
     expect(starts).to.deep.equal([0, 60000]);
     expect(pauses).to.deep.equal([60000]);
@@ -228,52 +281,18 @@ describe('withRetry', () => {
     expect(starts).to.deep.equal([0, 60000]);
   });
 
-  it('reports a pause the call has to wait for, also when another call started it', async () => {
-    const clock = fakeClock();
-    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
-    const pauses = [];
-    limit.pause(30000);
-    const resp = await withRetry(async () => new Response('ok'), {
-      limit,
-      onPause: (ms) => pauses.push(ms),
-    });
-    expect(resp.status).to.equal(200);
-    expect(pauses).to.deep.equal([30000]);
-    expect(clock.t).to.equal(30000);
-  });
-
-  it('does not report a pause once the signal has aborted', async () => {
-    const clock = fakeClock();
-    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
-    const controller = new AbortController();
-    controller.abort();
-    limit.pause(30000);
-    const pauses = [];
-    let error;
-    try {
-      await withRetry(async () => new Response('ok'), {
-        limit,
-        signal: controller.signal,
-        onPause: (ms) => pauses.push(ms),
-      });
-    } catch (e) {
-      error = e;
-    }
-    expect(error?.name).to.equal('AbortError');
-    expect(pauses).to.deep.equal([]);
-  });
-
   it('throws a TypeError at once, without pausing the site or trying again', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
     const pauses = [];
+    limit.onPause((ms) => pauses.push(ms));
     let calls = 0;
     let error;
     try {
       await withRetry(async () => {
         calls += 1;
         throw new TypeError('Failed to fetch');
-      }, { limit, onPause: (ms) => pauses.push(ms) });
+      }, { limit });
     } catch (e) {
       error = e;
     }
@@ -308,6 +327,25 @@ describe('withRetry', () => {
     const second = limit(async () => { starts.push(clock.t); });
     await Promise.all([first, second]);
     expect(starts).to.deep.equal([60500]);
+  });
+
+  it('gives up without another try when the pause of a 429 ends after the deadline', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    let calls = 0;
+    let error;
+    try {
+      await withRetry(async () => {
+        calls += 1;
+        return tooMany();
+      }, { limit, deadline: 30000 });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('WaitTooLong');
+    expect(error?.waitMs).to.equal(60000);
+    expect(calls).to.equal(1);
+    expect(clock.t).to.equal(0);
   });
 
   it('returns other errors at once', async () => {
@@ -346,38 +384,122 @@ describe('withRetry', () => {
   });
 });
 
-describe('getSiteLimiter', () => {
+describe('pacedFetch', () => {
   let originalFetch;
+  let sent;
+  let respond;
+  let count = 0;
+
+  const newSite = () => {
+    count += 1;
+    return { org: 'org', site: `paced-${count}-${Date.now()}` };
+  };
+  const siteUrl = ({ org, site }) => `${AEM_API}/${org}/sites/${site}/source/index.html`;
 
   beforeEach(() => {
     originalFetch = window.fetch;
-    window.fetch = async (url) => {
-      const href = url.toString();
-      if (href === `${HLX_ADMIN}/ping/org/hlx6-site`) {
-        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
-      }
-      if (href === `${HLX_ADMIN}/ping/org/down-site`) throw new TypeError('Failed to fetch');
-      return new Response('');
+    sent = [];
+    respond = async () => new Response('ok');
+    window.fetch = async (url, opts) => {
+      sent.push({ url: url.toString(), opts, at: Date.now() });
+      return respond(url, opts);
     };
   });
 
   afterEach(() => {
     window.fetch = originalFetch;
-    localStorage.removeItem('hlx6-upgrade');
   });
 
-  it('shares one limiter per Helix 6 site', async () => {
-    const first = await getSiteLimiter({ org: 'org', site: 'hlx6-site' });
-    const second = await getSiteLimiter({ org: 'org', site: 'hlx6-site' });
-    expect(first).to.be.a('function');
-    expect(second).to.equal(first);
+  it('paces the requests to one Helix 6 site on the API', async () => {
+    const url = siteUrl(newSite());
+    await pacedFetch({ url });
+    await pacedFetch({ url });
+    expect(sent.length).to.equal(2);
+    expect(sent[1].at - sent[0].at).to.be.at.least(190);
   });
 
-  it('returns nothing for a legacy DA site', async () => {
-    expect(await getSiteLimiter({ org: 'org', site: 'legacy-site' })).to.equal(undefined);
+  it('sends other URLs at once', async () => {
+    const urls = [
+      `${HLX_ADMIN}/status/org/site/main/index`,
+      `${AEM_API}/org/source/`,
+      'https://example.com/foo',
+      'https://example.com/foo',
+    ];
+    for (const url of urls) {
+      await pacedFetch({ url });
+    }
+    expect(sent.length).to.equal(4);
+    expect(sent[3].at - sent[0].at).to.be.below(100);
   });
 
-  it('treats a failed site check as a legacy DA site', async () => {
-    expect(await getSiteLimiter({ org: 'org', site: 'down-site' })).to.equal(undefined);
+  it('sends the request with its options', async () => {
+    const opts = { method: 'POST', body: 'x' };
+    await pacedFetch({ url: siteUrl(newSite()), opts });
+    expect(sent[0].opts).to.equal(opts);
+  });
+
+  it('tries a 429 again after its retry-after, also for a POST', async () => {
+    const responses = [new Response('', { status: 429, headers: { 'retry-after': '1' } }), new Response('ok')];
+    respond = async () => responses.shift();
+    const resp = await pacedFetch({ url: siteUrl(newSite()), opts: { method: 'POST' } });
+    expect(resp.status).to.equal(200);
+    expect(sent.length).to.equal(2);
+    expect(sent[1].at - sent[0].at).to.be.at.least(990);
+  });
+
+  it('answers a 429 without sending when the site stays paused past maxWaitMs', async () => {
+    const url = siteUrl(newSite());
+    respond = async () => tooMany();
+    const first = await pacedFetch({ url, maxWaitMs: 1000 });
+    const second = await pacedFetch({ url, maxWaitMs: 1000 });
+    expect(first.status).to.equal(429);
+    expect(sent.length).to.equal(1);
+    expect(second.status).to.equal(429);
+    expect(second.ok).to.equal(false);
+    expect(Number(second.headers.get('retry-after'))).to.be.within(59, 60);
+  });
+
+  it('lets a request that is running finish after maxWaitMs', async () => {
+    respond = () => new Promise((resolve) => { setTimeout(() => resolve(new Response('ok')), 100); });
+    const resp = await pacedFetch({ url: siteUrl(newSite()), maxWaitMs: 20 });
+    expect(resp.status).to.equal(200);
+  });
+
+  it('stops waiting when the signal of its options aborts', async () => {
+    const url = siteUrl(newSite());
+    respond = async () => tooMany();
+    await pacedFetch({ url, maxWaitMs: 1000 });
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    const start = Date.now();
+    const error = await pacedFetch({ url, opts: { signal: controller.signal } }).catch((e) => e);
+    expect(error?.name).to.equal('AbortError');
+    expect(Date.now() - start).to.be.below(1000);
+    expect(sent.length).to.equal(1);
+  });
+});
+
+describe('getSitePause', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = window.fetch;
+    window.fetch = async () => tooMany();
+  });
+
+  afterEach(() => {
+    window.fetch = originalFetch;
+  });
+
+  it('reports the pause a 429 started for that site only, and tells its listeners', async () => {
+    const site = `busy-${Date.now()}`;
+    const pause = getSitePause({ org: 'org', site });
+    const pauses = [];
+    pause.onPause((ms) => pauses.push(ms));
+    await pacedFetch({ url: `${AEM_API}/org/sites/${site}/source/a.html`, maxWaitMs: 1000 });
+    expect(pause.pausedFor()).to.be.within(59000, 60000);
+    expect(pauses.length).to.equal(1);
+    expect(pauses[0]).to.be.within(59000, 60000);
+    expect(getSitePause({ org: 'org', site: `${site}-other` }).pausedFor()).to.equal(0);
   });
 });
