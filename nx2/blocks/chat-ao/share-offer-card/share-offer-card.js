@@ -17,7 +17,7 @@ import { loadIms } from '../../../utils/ims.js';
 const styles = await loadStyle(import.meta.url);
 const buttonStyle = await loadStyle(new URL('../../../styles/buttons.css', import.meta.url).href);
 
-// The model's offer_share_conversation card. See docs/chat-ao-share-offer.md.
+// Card for the model's offer_share_conversation call.
 class NxShareOfferCard extends LitElement {
   static properties = {
     pending: { attribute: false },
