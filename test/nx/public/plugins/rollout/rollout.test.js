@@ -43,7 +43,7 @@ describe('Rollout plugin getPrefixDetails', () => {
     ['nx2', nx2GetPrefixDetails],
   ].forEach(([name, getPrefixDetails]) => {
     describe(name, () => {
-      const run = (path) => getPrefixDetails('org', 'repo', 'token', path);
+      const run = (path) => getPrefixDetails('org', 'repo', (...args) => window.fetch(...args), path);
 
       it('Returns null when the translate config cannot be fetched', async () => {
         window.fetch = async () => { throw new Error('network'); };

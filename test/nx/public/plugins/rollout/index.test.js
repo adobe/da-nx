@@ -24,7 +24,7 @@ const conf = (behavior) => ({
 
     const run = (json) => {
       globalThis.fetch = sinon.stub().resolves({ ok: true, json: async () => json });
-      return fn('org', 'site', 'token', '/en/page');
+      return fn('org', 'site', (...args) => globalThis.fetch(...args), '/en/page');
     };
 
     it('enables smart overwrite only when listed in the site config', async () => {

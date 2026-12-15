@@ -2,9 +2,14 @@ import { expect } from '@esm-bundle/chai';
 import getPrefixDetails, { createRolloutCopy, loadSource } from '../../../nx/public/plugins/rollout/index.js';
 import getPrefixDetailsNx2 from '../../../nx2/public/plugins/rollout/index.js';
 import { fetchPageHtml, saveSelections } from '../../../nx/blocks/loc/connectors/glaas/plugin/index.js';
+import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 import {
   AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch,
 } from './mock-fetch.js';
+
+// Dynamic-expression import so the import-map plugin does not rewrite it.
+const imsPath = '../../../nx2/utils/ims.js';
+const { setMockIms, resetMockIms } = await import(imsPath);
 
 const CONFIG = {
   config: { data: [{ key: 'source.language', value: 'English' }] },
@@ -18,96 +23,119 @@ const respondWithPage = ({ url, method }) => {
   return new Response('', { status: 404 });
 };
 
+const SDK_AUTH = 'Bearer sdk-token';
+const sdkCalls = [];
+// Like the DA SDK's actions.daFetch: adds the editor's token to every request.
+const sdkFetch = (url, opts = {}) => {
+  sdkCalls.push(url);
+  return window.fetch(url, { ...opts, headers: { ...opts.headers, Authorization: SDK_AUTH } });
+};
+const authed = () => calls.map(({ method, url, headers }) => `${headers.Authorization} ${method} ${url}`);
+
+// A plugin's page has no IMS session of its own.
 describe('loc plugins', () => {
-  afterEach(() => restoreFetch());
+  beforeEach(() => {
+    setMockIms({ token: null });
+    sdkCalls.length = 0;
+  });
+
+  afterEach(() => {
+    resetMockIms();
+    restoreFetch();
+  });
 
   describe('rollout plugin on a Helix 6 site', () => {
     [['nx', getPrefixDetails], ['nx2', getPrefixDetailsNx2]].forEach(([name, fn]) => {
-      it(`${name}: reads the translate config from the source bus`, async () => {
+      it(`${name}: reads the translate config from the source bus with the SDK fetch`, async () => {
         installFetch(() => new Response(JSON.stringify(CONFIG), { status: 200 }));
         const { org, site } = makeSite({ hlx6: true });
-        const details = await fn(org, site, 'token', '/en/page');
+        const details = await fn(org, site, sdkFetch, '/en/page');
         expect(details.prefixes.map(({ destination }) => destination))
           .to.deep.equal([`/${org}/${site}/apac/page.html`]);
-        expect(calls.map(({ url }) => url))
-          .to.deep.equal([`${AEM_API}/${org}/sites/${site}/source/.da/translate.json`]);
+        expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+        expect(authed())
+          .to.deep.equal([`${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/.da/translate.json`]);
       });
     });
 
-    it('loads rollout sources from the source bus', async () => {
+    it('loads rollout sources from the source bus with the SDK fetch', async () => {
       installFetch(respondWithPage);
       const { org, site } = makeSite({ hlx6: true });
-      const resp = await loadSource(`/${org}/${site}/en/page.html`, 'token');
+      const resp = await loadSource(`/${org}/${site}/en/page.html`, { fetch: sdkFetch });
       expect(await resp.text()).to.equal(PAGE);
-      expect(calls.map(({ url }) => url))
-        .to.deep.equal([`${AEM_API}/${org}/sites/${site}/source/en/page.html`]);
+      expect(authed())
+        .to.deep.equal([`${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/en/page.html`]);
     });
 
     it('rolls a page out and saves its version on the source bus', async function rollsOut() {
       this.timeout(5000);
       installFetch(respondWithPage);
       const { org, site } = makeSite({ hlx6: true });
-      const legacy = [];
       const url = { source: `/${org}/${site}/en/page.html`, destination: `/${org}/${site}/apac/page.html` };
-      const copy = createRolloutCopy(async (href) => { legacy.push(href); });
-      await copy.overwriteCopy(url, 'Rollout', { recordBaseline: true });
+      await createRolloutCopy(sdkFetch).overwriteCopy(url, 'Rollout', { recordBaseline: true });
       expect(url.status).to.equal('success');
-      expect(legacy).to.deep.equal([]);
-      expect(calls.map(({ method, url: href }) => `${method} ${new URL(href).pathname}`)).to.deep.equal([
-        `GET /${org}/sites/${site}/source/.da/translate.json`,
-        `GET /${org}/sites/${site}/source/en/page.html`,
-        `POST /${org}/sites/${site}/source/apac/page.html`,
-        `POST /${org}/sites/${site}/source/apac/page.html/.versions`,
+      expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+      const bus = `${AEM_API}/${org}/sites/${site}/source`;
+      expect(authed()).to.deep.equal([
+        `${SDK_AUTH} GET ${bus}/.da/translate.json`,
+        `${SDK_AUTH} GET ${bus}/en/page.html`,
+        `${SDK_AUTH} POST ${bus}/apac/page.html`,
+        `${SDK_AUTH} POST ${bus}/apac/page.html/.versions`,
       ]);
     });
   });
 
   describe('rollout plugin on a legacy DA site', () => {
-    it('rolls a page out through admin.da.live with the plugin fetch', async () => {
-      installFetch();
+    it('reads the translate config from admin.da.live with the SDK fetch', async () => {
+      installFetch(() => new Response(JSON.stringify(CONFIG), { status: 200 }));
       const { org, site } = makeSite();
-      const legacy = [];
-      const legacyFetch = async (href, opts = {}) => {
-        const method = opts.method || 'GET';
-        legacy.push(`${method} ${href}`);
-        return respondWithPage({ url: href, method });
-      };
+      const details = await getPrefixDetails(org, site, sdkFetch, '/en/page');
+      expect(details.prefixes.map(({ destination }) => destination))
+        .to.deep.equal([`/${org}/${site}/apac/page.html`]);
+      expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+      expect(authed()).to.deep.equal([`${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`]);
+    });
+
+    it('rolls a page out through admin.da.live with the SDK fetch', async () => {
+      installFetch(respondWithPage);
+      const { org, site } = makeSite();
       const url = { source: `/${org}/${site}/en/page.html`, destination: `/${org}/${site}/apac/page.html` };
-      await createRolloutCopy(legacyFetch).overwriteCopy(url, 'Rollout', { recordBaseline: true });
+      await createRolloutCopy(sdkFetch).overwriteCopy(url, 'Rollout', { recordBaseline: true });
       expect(url.status).to.equal('success');
-      expect(calls).to.deep.equal([]);
-      expect(legacy).to.deep.equal([
-        `GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`,
-        `GET ${DA_ADMIN}/source/${org}/.da/translate.json`,
-        `GET ${DA_ADMIN}/source/${org}/${site}/en/page.html`,
-        `POST ${DA_ADMIN}/source/${org}/${site}/apac/page.html`,
-        `POST ${DA_ADMIN}/versionsource/${org}/${site}/apac/page.html`,
+      expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+      expect(authed()).to.deep.equal([
+        `${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`,
+        `${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/.da/translate.json`,
+        `${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/${site}/en/page.html`,
+        `${SDK_AUTH} POST ${DA_ADMIN}/source/${org}/${site}/apac/page.html`,
+        `${SDK_AUTH} POST ${DA_ADMIN}/versionsource/${org}/${site}/apac/page.html`,
       ]);
     });
   });
 
   describe('GLaaS image plugin on a Helix 6 site', () => {
-    it('reads the page from the source bus', async () => {
+    it('reads the page from the source bus with the SDK fetch', async () => {
       installFetch(() => new Response(PAGE, { status: 200 }));
       const { org, site } = makeSite({ hlx6: true });
       const html = await fetchPageHtml({
-        org, site, path: '/en/page', token: 'token',
+        org, site, path: '/en/page', token: 'token', fetch: sdkFetch,
       });
       expect(html).to.equal(PAGE);
-      expect(calls.map(({ url }) => url))
-        .to.deep.equal([`${AEM_API}/${org}/sites/${site}/source/en/page.html`]);
+      expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+      expect(authed())
+        .to.deep.equal([`${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/en/page.html`]);
     });
 
-    it('saves the selections to the source bus', async () => {
+    it('saves the selections to the source bus with the SDK fetch', async () => {
       installFetch(respondWithPage);
       const { org, site } = makeSite({ hlx6: true });
       const result = await saveSelections({
-        org, site, path: '/en/page', token: 'token', initialRows: [], currentRows: [],
+        org, site, path: '/en/page', token: 'token', fetch: sdkFetch, initialRows: [], currentRows: [],
       });
       expect(result.ok).to.equal(true);
-      expect(calls.map(({ method, url }) => `${method} ${url}`)).to.deep.equal([
-        `GET ${AEM_API}/${org}/sites/${site}/source/en/page.html`,
-        `POST ${AEM_API}/${org}/sites/${site}/source/en/page.html`,
+      expect(authed()).to.deep.equal([
+        `${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/en/page.html`,
+        `${SDK_AUTH} POST ${AEM_API}/${org}/sites/${site}/source/en/page.html`,
       ]);
     });
   });
