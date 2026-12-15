@@ -16,11 +16,19 @@ export const isStructuredContent = (json) => !json?.[':type'] && !!json?.data
 const escapeKey = (key) => key.replaceAll('~', '~0').replaceAll('/', '~1');
 const unescapeKey = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 
+function mergeSchemas(base, extra) {
+  if (!base?.properties || !extra.properties) return { ...base, ...extra };
+  const properties = Object.entries(extra.properties).reduce((acc, [key, prop]) => ({
+    ...acc, [key]: acc[key] ? mergeSchemas(acc[key], prop) : prop,
+  }), base.properties);
+  return { ...base, ...extra, properties };
+}
+
 function resolve(node, root, depth = 0) {
   if (!node?.$ref?.startsWith('#/') || depth > 32) return node;
   const { $ref, ...rest } = node;
   const target = $ref.slice(2).split('/').map(unescapeKey).reduce((obj, key) => obj?.[key], root);
-  return target && { ...resolve(target, root, depth + 1), ...rest };
+  return target && mergeSchemas(resolve(target, root, depth + 1), rest);
 }
 
 const isText = (node) => [node?.type].flat().includes('string')
