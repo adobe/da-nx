@@ -3,7 +3,6 @@ import { LitElement, html, nothing } from '../../deps/lit/dist/index.js';
 import getStyle from '../../utils/styles.js';
 import getSvg from '../../utils/svg.js';
 import { createRolloutResolver } from '../../../blocks/loc/utils/placeholders.js';
-import { setImsDetails } from '../../../../nx2/utils/api.js';
 import getPrefixDetails, { createRolloutCopy, loadSource, rolloutPrefix } from './index.js';
 
 const ICONS = [
@@ -42,10 +41,10 @@ export default class DaRollout extends LitElement {
   }
 
   async getRolloutInfo() {
-    const { org, repo, path, token } = this;
+    const { org, repo, path, daFetch } = this;
     const {
       currPrefix, prefixes, isLocale, isSourceStore, smartOverwrite,
-    } = await getPrefixDetails(org, repo, token, path);
+    } = await getPrefixDetails(org, repo, daFetch, path);
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
@@ -58,9 +57,9 @@ export default class DaRollout extends LitElement {
     const formData = new FormData(e.target);
     const { behavior, label } = Object.fromEntries(formData);
     const copyLabel = label === '' ? 'Adhoc' : label;
-    const { org, repo, token } = this;
+    const { org, repo, daFetch } = this;
     const resolver = !this._isSourceStore && createRolloutResolver({
-      load: (path) => loadSource(path, token),
+      load: (path) => loadSource(path, { fetch: daFetch }),
       sitePath: `/${org}/${repo}`,
     });
     if (this._busy) return;
@@ -189,13 +188,12 @@ export default class DaRollout extends LitElement {
 customElements.define('da-rollout', DaRollout);
 
 (async function init() {
-  const { context, token, actions } = await DA_SDK;
-  setImsDetails(token);
+  const { context, actions } = await DA_SDK;
 
   const daRollout = document.createElement('da-rollout');
   daRollout.copy = createRolloutCopy(actions.daFetch);
+  daRollout.daFetch = actions.daFetch;
   daRollout.path = context.path;
-  daRollout.token = token;
   daRollout.repo = context.repo;
   daRollout.org = context.org;
   document.body.append(daRollout);

@@ -42,6 +42,7 @@ describe('GLaaS image and video selector', () => {
     panel.site = 'test-site';
     panel.path = '/some/page';
     panel.token = 'test-token';
+    panel.actions = { daFetch: (...args) => window.fetch(...args) };
     const setup = sinon.spy(panel, 'setup');
     document.body.append(panel);
     await setup.firstCall.returnValue;

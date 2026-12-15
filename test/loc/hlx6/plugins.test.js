@@ -75,12 +75,11 @@ describe('loc plugins', () => {
       await createRolloutCopy(sdkFetch).overwriteCopy(url, 'Rollout', { recordBaseline: true });
       expect(url.status).to.equal('success');
       expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
-      const bus = `${AEM_API}/${org}/sites/${site}/source`;
-      expect(authed()).to.deep.equal([
-        `${SDK_AUTH} GET ${bus}/.da/translate.json`,
-        `${SDK_AUTH} GET ${bus}/en/page.html`,
-        `${SDK_AUTH} POST ${bus}/apac/page.html`,
-        `${SDK_AUTH} POST ${bus}/apac/page.html/.versions`,
+      expect(calls.map(({ method, url: href, headers }) => `${headers.Authorization} ${method} ${new URL(href).pathname}`)).to.deep.equal([
+        `${SDK_AUTH} GET /${org}/sites/${site}/source/.da/translate.json`,
+        `${SDK_AUTH} GET /${org}/sites/${site}/source/en/page.html`,
+        `${SDK_AUTH} POST /${org}/sites/${site}/source/apac/page.html`,
+        `${SDK_AUTH} POST /${org}/sites/${site}/source/apac/page.html/.versions`,
       ]);
     });
   });

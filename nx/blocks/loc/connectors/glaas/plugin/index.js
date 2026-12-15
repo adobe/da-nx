@@ -16,10 +16,12 @@ function buildSourceUrl(page) {
 }
 
 // Helix 6 sites read and save through the source bus; legacy DA sites keep admin.da.live.
-export async function fetchPageHtml({ org, site, path, token }) {
+export async function fetchPageHtml({
+  org, site, path, token, fetch: sdkFetch,
+}) {
   const opts = { headers: { Authorization: `Bearer ${token}` } };
-  const resp = await (await checkSite(org, site)
-    ? getSource(pagePath({ org, site, path }))
+  const resp = await (await checkSite(org, site, { fetch: sdkFetch })
+    ? getSource(pagePath({ org, site, path }), { fetch: sdkFetch })
     : fetch(buildSourceUrl({ org, site, path }), opts));
   if (!resp.ok) return null;
   return resp.text();
@@ -50,9 +52,11 @@ async function fetchAuthenticatedThumbnail(href, token) {
   }
 }
 
-async function savePageHtml({ org, site, path, token, html }) {
-  if (await checkSite(org, site)) {
-    const resp = await saveSource(pagePath({ org, site, path }), html);
+async function savePageHtml({
+  org, site, path, token, fetch: sdkFetch, html,
+}) {
+  if (await checkSite(org, site, { fetch: sdkFetch })) {
+    const resp = await saveSource(pagePath({ org, site, path }), html, { fetch: sdkFetch });
     return { ok: resp.ok, status: resp.status };
   }
   const blob = new Blob([html], { type: 'text/html' });
@@ -166,9 +170,11 @@ function mergeVideoSelections({ doc, initialRows, currentRows }) {
 
 // Re-fetches before writing so a concurrent change elsewhere survives (see mergeSelections).
 export async function saveSelections({
-  org, site, path, token, initialRows, currentRows, initialVideoRows, currentVideoRows,
+  org, site, path, token, fetch, initialRows, currentRows, initialVideoRows, currentVideoRows,
 }) {
-  const latestHtml = await fetchPageHtml({ org, site, path, token });
+  const latestHtml = await fetchPageHtml({
+    org, site, path, token, fetch,
+  });
   if (latestHtml === null) return { error: 'Could not fetch the latest page content.' };
 
   const latestDoc = new DOMParser().parseFromString(latestHtml, 'text/html');
@@ -189,5 +195,7 @@ export async function saveSelections({
       currentRows: currentVideoRows,
     }))
     : imageHtml;
-  return savePageHtml({ org, site, path, token, html: updatedHtml });
+  return savePageHtml({
+    org, site, path, token, fetch, html: updatedHtml,
+  });
 }

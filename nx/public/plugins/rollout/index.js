@@ -1,32 +1,26 @@
-import { DA_ORIGIN } from '../../utils/constants.js';
 import { createCopy, isSmartOverwriteEnabled } from '../../loc/copy.js';
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
-import { fromPath } from '../../../../nx2/utils/api.js';
-import {
-  checkSite, createCopyConfigLoader, getSource, sourceFetch,
-} from '../../../blocks/loc/utils/source.js';
+import { createCopyConfigLoader, getSource, sourceFetch } from '../../../blocks/loc/utils/source.js';
 
 const DA_TRANSLATE = '/.da/translate.json';
 
-// Helix 6 sites read from the source bus; legacy DA sites keep admin.da.live and the plugin token.
-export async function loadSource(path, token) {
-  const { org, site } = fromPath(path);
-  if (await checkSite(org, site)) return getSource(path);
-  return fetch(`${DA_ORIGIN}/source${path}`, { headers: { Authorization: `Bearer ${token}` } });
+// Helix 6 sites read from the source bus, legacy DA sites from admin.da.live.
+export function loadSource(path, { fetch } = {}) {
+  return getSource(path, { fetch });
 }
 
 // Same copy engine setup as the translation app: Helix 6 pages and versions go to the source bus.
-export function createRolloutCopy(legacyFetch) {
+export function createRolloutCopy(fetch) {
   return createCopy({
-    fetch: (url, opts) => sourceFetch(url, opts, { legacyFetch }),
+    fetch: (url, opts) => sourceFetch(url, opts, { fetch }),
     daOrigin: DA_ADMIN,
-    loadConfig: createCopyConfigLoader({ legacyFetch }),
+    loadConfig: createCopyConfigLoader({ fetch }),
   });
 }
 
-async function fetchConf(org, repo, token) {
+async function fetchConf(org, repo, fetch) {
   try {
-    const resp = await loadSource(`/${org}/${repo}${DA_TRANSLATE}`, token);
+    const resp = await loadSource(`/${org}/${repo}${DA_TRANSLATE}`, { fetch });
     return resp.json();
   } catch {
     // eslint-disable-next-line no-console
@@ -115,14 +109,14 @@ function getPrefixes(org, repo, path, json) {
  * Resolves the current page's language and its rollout targets from the translate config.
  * @param {string} org - Org name.
  * @param {string} repo - Repo name.
- * @param {string} token - IMS access token.
+ * @param {Function} fetch - The DA SDK's actions.daFetch.
  * @param {string} path - Current page path.
  * @returns {Promise<object|null>} Prefix details (isSourceStore: root targets the source
  *   language store; smartOverwrite: the site offers smart overwrite), or null if no translate
  *   config exists.
  */
-export default async function getPrefixDetails(org, repo, token, path) {
-  const json = await fetchConf(org, repo, token);
+export default async function getPrefixDetails(org, repo, fetch, path) {
+  const json = await fetchConf(org, repo, fetch);
   if (!json) return null;
   return { ...getPrefixes(org, repo, path, json), smartOverwrite: !!isSmartOverwriteEnabled(json) };
 }

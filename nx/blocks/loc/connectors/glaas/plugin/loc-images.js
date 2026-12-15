@@ -1,6 +1,5 @@
 import { html, LitElement } from 'da-lit';
 import DA_SDK from '../../../../../utils/sdk.js';
-import { setImsDetails } from '../../../../../../nx2/utils/api.js';
 import getStyle from '../../../../../utils/styles.js';
 import {
   fetchPageHtml, buildImageRows, buildVideoRows, ensureThumbnailLogins,
@@ -44,11 +43,11 @@ class NxGlaasLocImages extends LitElement {
 
   async setup() {
     const {
-      org, site, path, token,
+      org, site, path, token, actions,
     } = this;
     try {
       const pageHtml = await fetchPageHtml({
-        org, site, path, token,
+        org, site, path, token, fetch: actions.daFetch,
       });
       if (pageHtml === null) {
         this._status = { text: 'Could not load this page.', type: 'error' };
@@ -84,6 +83,7 @@ class NxGlaasLocImages extends LitElement {
         site: this.site,
         path: this.path,
         token: this.token,
+        fetch: this.actions.daFetch,
         initialRows: this._initialRows,
         currentRows: this._rows,
         initialVideoRows: this._initialVideoRows,
@@ -186,7 +186,6 @@ customElements.define('nx-glaas-loc-images', NxGlaasLocImages);
 
 (async function init() {
   const { context, token, actions } = await DA_SDK;
-  setImsDetails(token);
 
   const panel = document.createElement('nx-glaas-loc-images');
   panel.org = context.org;

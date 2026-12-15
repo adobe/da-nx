@@ -53,9 +53,6 @@ export function daFetch(args: {
   fetch?: AuthFetch;
 }): Promise<ApiResponse>;
 
-/** Token a DA SDK plugin got from the editor; `daFetch` uses it instead of signing in. A falsy token clears it. */
-export function setImsDetails(token?: string): void;
-
 /** `fetch` sends the ping through an `AuthFetch`; the first call for a site is cached. */
 export function isHlx6(org: string, site: string, options?: { fetch?: AuthFetch }): Promise<boolean>;
 
