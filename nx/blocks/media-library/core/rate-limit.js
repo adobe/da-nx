@@ -19,6 +19,7 @@ export function createSitePacedFetch({
     const limit = limiters[key];
     const giveUpAt = now() + maxWaitMs;
     const pausedTooLong = new AbortController();
+    const signal = AbortSignal.any([pausedTooLong.signal, timeout(maxWaitMs)]);
     const send = async () => {
       try {
         return await fetchFn(url, opts);
@@ -34,7 +35,7 @@ export function createSitePacedFetch({
     const paced = () => withRetry(send, {
       limit,
       cost: COST,
-      signal: AbortSignal.any([pausedTooLong.signal, timeout(maxWaitMs)]),
+      signal,
       onPause,
     });
     if (!isRead(opts)) return paced();
