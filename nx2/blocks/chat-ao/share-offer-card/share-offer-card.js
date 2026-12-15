@@ -48,10 +48,10 @@ class NxShareOfferCard extends LitElement {
     const offer = this.pending;
     this._submitting = true;
     this._submitError = undefined;
-    const ok = await this._submit(offer);
+    const isShared = await this._submit(offer);
     if (this.pending !== offer) return;
     this._submitting = false;
-    if (ok) {
+    if (isShared) {
       this._accepted = true;
     } else {
       this._submitError = 'Sorry, something went wrong sharing this conversation. Please try again, or use Help & Feedback instead.';

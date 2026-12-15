@@ -13,8 +13,8 @@ const CATEGORIES = [
   { value: 'general', label: 'General Feedback' },
   { value: 'ui', label: 'User Interface' },
   { value: 'assistant', label: 'AI Assistant' },
-  { value: 'assistant-backend', label: 'AI Assistant – Connection/Timeout' },
-  { value: 'assistant-response-quality', label: 'AI Assistant – Response Quality' },
+  { value: 'assistant-backend', label: 'AI Assistant: Connection/Timeout' },
+  { value: 'assistant-response-quality', label: 'AI Assistant: Response Quality' },
   { value: 'sync', label: 'Sync/Save Failures' },
   { value: 'performance', label: 'Performance/Slowness' },
   { value: 'permissions', label: 'Permissions' },
@@ -128,8 +128,10 @@ class NxFeedbackDialog extends LitElement {
 
     const linkChatSession = this._linkChatSession;
     const context = this._getContext();
-    const sessionId = linkChatSession ? await this._getChatSessionId(context) : null;
-    const harness = await this._getHarness(context);
+    const [sessionId, harness] = await Promise.all([
+      linkChatSession ? this._getChatSessionId(context) : null,
+      this._getHarness(context),
+    ]);
 
     const body = {
       category: `${kindLabel} - ${categoryLabel}`,
