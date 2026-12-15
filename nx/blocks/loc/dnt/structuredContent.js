@@ -19,7 +19,7 @@ const unescapeKey = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 function mergeSchemas(base, extra) {
   if (!base?.properties || !extra.properties) return { ...base, ...extra };
   const properties = Object.entries(extra.properties).reduce((acc, [key, prop]) => ({
-    ...acc, [key]: acc[key] ? mergeSchemas(acc[key], prop) : prop,
+    ...acc, [key]: Object.hasOwn(acc, key) ? mergeSchemas(acc[key], prop) : prop,
   }), base.properties);
   return { ...base, ...extra, properties };
 }

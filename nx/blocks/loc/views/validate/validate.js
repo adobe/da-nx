@@ -28,7 +28,6 @@ class NxLocValidate extends LitElement {
     _snapshot: { state: true },
     _urls: { state: true },
     _configSheet: { state: true },
-    _configError: { state: true },
     _message: { state: true },
   };
 
@@ -135,7 +134,7 @@ class NxLocValidate extends LitElement {
     } catch (error) {
       this._configError = {
         type: 'error',
-        text: `Could not read the translation config (${error.message}). Reload the page to try again.`,
+        text: `${error.message}. Reload the page to try again.`,
       };
       this._message = this._configError;
       return;

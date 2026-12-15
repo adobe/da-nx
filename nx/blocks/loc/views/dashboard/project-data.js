@@ -106,9 +106,9 @@ const createProjectData = async ({
   const getProjectListForType = async (signal) => {
     if (projectListsByType[activeListType] === null) {
       const { projects, failed } = await fetchProjectList(signal, activeListType);
-      populateLastModifiedMap(projects);
       if (failed) return projects;
       projectListsByType[activeListType] = projects;
+      populateLastModifiedMap(projects);
     }
     return projectListsByType[activeListType];
   };

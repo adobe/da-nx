@@ -11,7 +11,7 @@ const CONFIG = { config: { data: [{ key: 'from', value: 'site' }] } };
 const throwRead = () => { throw new TypeError('Failed to fetch'); };
 const isConfigRead = ({ url }) => url.endsWith('/.da/translate.json');
 const configReads = () => calls.filter(isConfigRead);
-const CONFIG_ERROR = 'Could not read the translation config (Failed to fetch). Reload the page to try again.';
+const CONFIG_ERROR = 'Failed to fetch. Reload the page to try again.';
 
 describe('loc config that cannot be read', () => {
   let org;

@@ -170,10 +170,11 @@ function mergeVideoSelections({ doc, initialRows, currentRows }) {
 
 // Re-fetches before writing so a concurrent change elsewhere survives (see mergeSelections).
 export async function saveSelections({
-  org, site, path, token, fetch, initialRows, currentRows, initialVideoRows, currentVideoRows,
+  org, site, path, token, fetch: sdkFetch,
+  initialRows, currentRows, initialVideoRows, currentVideoRows,
 }) {
   const latestHtml = await fetchPageHtml({
-    org, site, path, token, fetch,
+    org, site, path, token, fetch: sdkFetch,
   });
   if (latestHtml === null) return { error: 'Could not fetch the latest page content.' };
 
@@ -196,6 +197,6 @@ export async function saveSelections({
     }))
     : imageHtml;
   return savePageHtml({
-    org, site, path, token, fetch, html: updatedHtml,
+    org, site, path, token, fetch: sdkFetch, html: updatedHtml,
   });
 }
