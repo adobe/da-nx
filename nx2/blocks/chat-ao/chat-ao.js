@@ -544,6 +544,7 @@ export default class NxChatAo extends LitElement {
                   .episodeId=${this.episodeId}
                   .harness=${this._harness}
                   .onDismiss=${() => this._controller.dismissShareOffer()}
+                  .onAccepted=${() => this._controller.markShareOfferAccepted()}
                 ></nx-share-offer-card>
               </div>
             ` : nothing}

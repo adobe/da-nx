@@ -116,4 +116,13 @@ describe('nx-feedback-dialog harness label', () => {
     expect(posted.context.org).to.equal('fb-harness-org');
     expect(posted.context.harness).to.equal('coworker');
   });
+
+  it('labels an org/site without chat flags as legacy', async () => {
+    window.location.hash = '#/fb-legacy-org/fb-legacy-site';
+    const el = await createDialog();
+    el.shadowRoot.getElementById('feedback-message').value = 'It broke';
+    await el._handleSubmit();
+
+    expect(posted.context.harness).to.equal('legacy');
+  });
 });

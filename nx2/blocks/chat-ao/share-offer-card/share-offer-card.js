@@ -25,9 +25,9 @@ class NxShareOfferCard extends LitElement {
     episodeId: { attribute: false },
     harness: { attribute: false },
     onDismiss: { attribute: false },
+    onAccepted: { attribute: false },
     _submitting: { state: true },
     _submitError: { state: true },
-    _accepted: { state: true },
   };
 
   connectedCallback() {
@@ -36,23 +36,26 @@ class NxShareOfferCard extends LitElement {
   }
 
   willUpdate(changed) {
-    if (changed.has('pending')) {
+    if (changed.has('pending') && changed.get('pending')?.toolUseId !== this.pending?.toolUseId) {
       this._submitting = false;
       this._submitError = undefined;
-      this._accepted = false;
     }
   }
 
   async _accept() {
     if (this._submitting) return;
+    if (!this.episodeId) {
+      this._submitError = 'This conversation can\'t be shared yet. Please try again in a moment, or use Help & Feedback instead.';
+      return;
+    }
     const offer = this.pending;
     this._submitting = true;
     this._submitError = undefined;
     const isShared = await this._submit(offer);
-    if (this.pending !== offer) return;
+    if (this.pending?.toolUseId !== offer?.toolUseId) return;
     this._submitting = false;
     if (isShared) {
-      this._accepted = true;
+      this.onAccepted?.();
     } else {
       this._submitError = 'Sorry, something went wrong sharing this conversation. Please try again, or use Help & Feedback instead.';
     }
@@ -70,7 +73,7 @@ class NxShareOfferCard extends LitElement {
         context: {
           org, site, path, linkChatSession: true, harness: this.harness ?? null,
         },
-        ...(this.episodeId ? { sessionId: this.episodeId } : {}),
+        sessionId: this.episodeId,
         ...(ims?.anonymous ? {} : { user: { email: ims.email, imsId: ims.userId } }),
       };
       const resp = await fetch(DA_FEEDBACK, {
@@ -92,7 +95,7 @@ class NxShareOfferCard extends LitElement {
     if (!this.pending) return nothing;
     return html`
       <div class="share-offer-card">
-        ${this._accepted ? html`
+        ${this.pending.accepted ? html`
           <p class="share-offer-status">Thanks, this conversation has been shared with the team for review.</p>
           <div class="share-offer-actions">
             <button type="button" class="nx-btn-primary" @click=${this._decline}>Close</button>
@@ -100,7 +103,7 @@ class NxShareOfferCard extends LitElement {
         ` : html`
           <p class="share-offer-text">It looks like this isn't going the way you'd hoped. Would you like to share this conversation with the team so they can take a look?</p>
           ${this.pending.reason ? html`<p class="share-offer-note">Why the assistant is asking: ${this.pending.reason}</p>` : nothing}
-          <p class="share-offer-note">Your email and this conversation${this.pending.reason ? ', with the reason above,' : ''} will be shared with the team.</p>
+          <p class="share-offer-note">Your email, the current page and this conversation${this.pending.reason ? ', with the reason above,' : ''} will be shared with the team.</p>
           ${this._submitError ? html`<p class="share-offer-error">${this._submitError}</p>` : nothing}
           <div class="share-offer-actions">
             <button type="button" class="nx-btn-outline" ?disabled=${this._submitting} @click=${this._decline}>No thanks</button>

@@ -274,7 +274,7 @@
     flex-direction: column;
     gap: var(--s2-spacing-75);
 
-    &:has(nx-question-card), &:has(.permission-card), &:has(.tool-call-card), &:has(.tool-call-detail), &:has(.question-response-card) {
+    &:has(nx-question-card), &:has(nx-share-offer-card), &:has(.permission-card), &:has(.tool-call-card), &:has(.tool-call-detail), &:has(.question-response-card) {
       padding-top: 0;
       padding-bottom: 0;
     }

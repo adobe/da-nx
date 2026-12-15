@@ -482,6 +482,13 @@ export default class BaseChatController {
     this._update();
   }
 
+  // Kept on the controller so a remounted card does not offer it again.
+  markShareOfferAccepted() {
+    if (!this._pendingShareOffer) return;
+    this._pendingShareOffer = { ...this._pendingShareOffer, accepted: true };
+    this._update();
+  }
+
   // See docs/chat-ao-component.md#question-flow.
   _buildQuestionResponseMessage(pendingQuestion, answers, declined) {
     return {

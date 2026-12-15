@@ -2050,3 +2050,16 @@ describe('ao-controller share-conversation offer on episode load', () => {
     expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
   });
 });
+
+describe('ao-controller share-conversation offer acceptance', () => {
+  it('markShareOfferAccepted keeps the offer, marked accepted, for remounted views', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't1', data: { tool_use_id: 'c1', reason: '' },
+    });
+
+    controller.markShareOfferAccepted();
+
+    expect(updates.at(-1).pendingShareOffer).to.deep.include({ toolUseId: 'c1', accepted: true });
+  });
+});

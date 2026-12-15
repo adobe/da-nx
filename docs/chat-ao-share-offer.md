@@ -18,10 +18,15 @@ Client half of the bridge's `offer_share_conversation` tool
    itself, so it reports the chat it belongs to, also when `chat-ao` was given
    an explicit context.
 4. Accept posts to `DA_FEEDBACK` with `sessionId` = the chat-ao episode id and
-   `context.harness` = `legacy` / `coworker` / `cma`. The model's reason is
-   shown in the card before consent and included in the message. Decline only
+   `context.harness` = `legacy` / `coworker` / `cma`. Without an episode id it
+   posts nothing and shows an error rather than claiming success. The model's
+   reason is shown in the card before consent and included in the message;
+   the consent text names email, current page and conversation. Decline only
    dismisses. Nothing goes back to the chat session.
-5. A result that resolves after a newer offer replaced the pending one is
+5. On success the card calls `markShareOfferAccepted()`, so acceptance lives
+   on the controller: a view that remounts on the same shared session shows
+   the thank-you state instead of offering again.
+6. A result that resolves after a different offer replaced the pending one is
    ignored.
 
 `context.harness` uses the same `resolveHarness` values as the feedback
