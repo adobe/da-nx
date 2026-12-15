@@ -131,6 +131,18 @@ describe('baseline versions', () => {
       const broken = createVersionStore({ fetch: async () => { throw new Error('network'); }, daOrigin: ORIGIN });
       expect(await broken.read(SOURCE, 'file-guid/a.html')).to.equal(null);
     });
+
+    it('reads versions past the browser cache', async () => {
+      const calls = [];
+      const fetch = async (href, opts = {}) => {
+        calls.push({ href, opts });
+        return new Response('content');
+      };
+      const store = createVersionStore({ fetch, daOrigin: ORIGIN });
+      await store.read(SOURCE, 'file-guid/a.html');
+      expect(calls).to.have.length(1);
+      expect(calls[0].opts.cache).to.equal('no-store');
+    });
   });
 
   describe('rollout copies', () => {

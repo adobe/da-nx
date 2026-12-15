@@ -43,7 +43,7 @@ export function createVersionStore({ fetch, daOrigin, warn = () => {} }) {
     if (!sourcePath || !id) return null;
     try {
       const { org, site } = splitPath(withExt(sourcePath));
-      const response = await fetch(`${daOrigin}/versionsource/${org}/${site}/${id}`);
+      const response = await fetch(`${daOrigin}/versionsource/${org}/${site}/${id}`, { cache: 'no-store' });
       if (!response.ok) return null;
       return await response.text();
     } catch {
