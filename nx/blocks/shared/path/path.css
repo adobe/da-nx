@@ -5,4 +5,91 @@ form {
   sl-input {
     flex: 1 0 auto;
   }
+
+  .nx-path-input-wrapper {
+    position: relative;
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+
+  .nx-path-input {
+    width: 100%;
+    display: block;
+    padding: 0 12px;
+    background: var(--s2-gray-50);
+    line-height: var(--sl-field-height, 28px);
+    font-family: var(--s2-font-family);
+    font-size: var(--s2-component-m-regular-font-size);
+    border-radius: var(--s2-corner-radius-500);
+    outline-color: var(--s2-blue-900);
+    outline-offset: 0;
+    transition: outline-offset 0.2s;
+    border: var(--sl-field-border, 2px solid var(--s2-gray-200));
+    box-sizing: border-box;
+    color: var(--s2-gray-900);
+
+    &:focus-visible {
+      outline-offset: 4px;
+    }
+
+    &.has-error {
+      border: 2px solid var(--s2-red-900);
+    }
+  }
+
+  .nx-path-suggestions {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 4px) 0 auto;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--s2-gray-300);
+    border-radius: var(--s2-corner-radius-300, 6px);
+    background: var(--s2-gray-50);
+    color: var(--s2-gray-900);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    li {
+      margin: 0;
+      padding: 0;
+    }
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: var(--s2-corner-radius-200, 4px);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+
+      &:hover,
+      &[aria-selected="true"] {
+        background: var(--s2-gray-200);
+      }
+    }
+  }
+
+  .nx-path-suggestions-heading {
+    margin: 4px 8px 6px;
+    color: var(--s2-gray-700);
+    font-size: var(--s2-component-s-regular-font-size, 12px);
+    font-weight: 600;
+  }
+
+  .nx-path-error {
+    margin: 4px 0 0;
+    color: var(--s2-red-900);
+  }
 }
