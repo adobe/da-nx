@@ -91,6 +91,15 @@ Auth is handled inside `daFetch`:
 
 Callers don't usually need to think about this — using a namespace method handles it transparently.
 
+### A caller's own fetch
+
+Code without an IMS session of its own, such as a DA SDK plugin in the editor's iframe, passes the SDK's authenticated fetch as `fetch`. `daFetch` then sends the request through it, skips `loadIms()` and attaches no token; `referrerPolicy`, `redirect` and `resp.permissions` work as above. `isHlx6` and every `source`, `versions` and `org.listSites` method take the same `fetch` and use it for all of their requests, the hlx6 ping included.
+
+```js
+const { actions } = await DA_SDK;
+const resp = await source.get('/org/site/page.html', { fetch: actions.daFetch });
+```
+
 ---
 
 ## hlx6 (upgrade) detection
@@ -101,7 +110,9 @@ const upgraded = await isHlx6('adobe', 'aem-boilerplate');
 
 `isHlx6(org, site)` returns a `Promise<boolean>`. It memoizes per `(org, site)` in module memory and persists positive results in `localStorage` under the key `hlx6-upgrade`. Detection works by pinging `${HLX_ADMIN}/ping/{org}/{site}` and looking for the `x-api-upgrade-available` header.
 
-Returns `false` immediately when `site` is missing.
+`isHlx6(org, site, { fetch })` sends the ping through `fetch` (see [A caller's own fetch](#a-callers-own-fetch)). The first call for a site is the one that pings; later calls get its result, or its error, whichever `fetch` they pass.
+
+Returns `false` without a ping when `site` is missing or `.da` (org-level paths such as `/{org}/.da/...`).
 
 Most callers don't call `isHlx6` directly — they let the namespace methods do the routing.
 
@@ -476,7 +487,7 @@ For a boolean ok-check on a `Response`-returning method, destructure directly wi
 
 Fire-and-forget GET to `${DA_ADMIN}/logout`. Returns nothing.
 
-### `daFetch({ url, opts?, redirect? })`
+### `daFetch({ url, opts?, redirect?, fetch? })`
 
 The low-level fetch primitive. Most callers shouldn't use it directly — namespace methods handle URL construction, body shaping, and routing. Reach for `daFetch` only when you need to hit an endpoint not covered by a namespace.
 
@@ -520,7 +531,7 @@ if (!ok) return;
 
 **Special return shapes:**
 
-- `daFetch` returns `{}` (empty object) when no IMS access token is available.
+- `daFetch` returns `{}` (empty object) when no IMS access token is available and no `fetch` is passed.
 - `config.getAggregated` returns `{ error: 'Requires Helix 6 upgrade', status: 501 }` when the site isn't hlx6.
 
 **`console.error` on bad args:** when an invalid first argument is passed (missing `org`), the module logs a console error but doesn't throw — the bad call still flows through and produces a malformed URL that the server will reject. The console message is the only signal from the client side; rely on the server's response status for handling.
@@ -560,18 +571,31 @@ Imported from `./utils.js`:
 | `AEM_API`       | `https://api.aem.live`              | New AEM admin (hlx6)  |
 | `ALLOWED_TOKEN` | array of origins                    | Auth header allowlist |
 
-
 Defined locally:
 
+| Constant      | Value                             | Used for                                                               |
+| ------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `REF`         | `'main'`                          | Hardcoded ref for legacy AEM URLs                                      |
+| `STORAGE_KEY` | `'hlx6-upgrade'`                  | localStorage key for hlx6 cache                                        |
+| `TYPE_MAP`    | extension-to-MIME map (see below) | Content-Type lookup for `source.save` and `source.uploadMedia` on hlx6 |
 
-| Constant      | Value                                              | Used for                                        |
-| ------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `REF`         | `'main'`                                           | Hardcoded ref for legacy AEM URLs               |
-| `STORAGE_KEY` | `'hlx6-upgrade'`                                   | localStorage key for hlx6 cache                 |
-| `TYPE_MAP`    | extension → MIME map (see below)                   | Content-Type sniffing for `source.save` on hlx6 |
+`TYPE_MAP` entries:
 
-`TYPE_MAP` entries: `.html` → `text/html`, `.json` → `application/json`, `.link` → `application/json`, `.svg` → `image/svg+xml`, `.ico` → `image/x-icon`, `.jpg`/`.jpeg` → `image/jpeg`, `.png` → `image/png`, `.gif` → `image/gif`, `.mp4` → `video/mp4`, `.pdf` → `application/pdf`.
-
+| Extension | Content-Type       |
+| --------- | ------------------ |
+| `.html`   | `text/html`        |
+| `.json`   | `application/json` |
+| `.link`   | `application/json` |
+| `.svg`    | `image/svg+xml`    |
+| `.ico`    | `image/x-icon`     |
+| `.jpg`    | `image/jpeg`       |
+| `.jpeg`   | `image/jpeg`       |
+| `.png`    | `image/png`        |
+| `.gif`    | `image/gif`        |
+| `.webp`   | `image/webp`       |
+| `.avif`   | `image/avif`       |
+| `.mp4`    | `video/mp4`        |
+| `.pdf`    | `application/pdf`  |
 
 ---
 

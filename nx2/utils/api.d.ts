@@ -42,16 +42,22 @@ export interface ListResult {
 
 // ─── low-level ──────────────────────────────────────────────────────────────
 
+/** A fetch that adds its own auth, e.g. the DA SDK's `actions.daFetch`. */
+export type AuthFetch = (url: string, opts?: RequestInit) => Promise<Response>;
+
 export function daFetch(args: {
   url: string;
   opts?: RequestInit;
   redirect?: boolean;
+  /** Send the request through this fetch instead of attaching the IMS token. */
+  fetch?: AuthFetch;
 }): Promise<ApiResponse>;
 
 /** Token a DA SDK plugin got from the editor; `daFetch` uses it instead of signing in. A falsy token clears it. */
 export function setImsDetails(token?: string): void;
 
-export function isHlx6(org: string, site: string): Promise<boolean>;
+/** `fetch` sends the ping through an `AuthFetch`; the first call for a site is cached. */
+export function isHlx6(org: string, site: string, options?: { fetch?: AuthFetch }): Promise<boolean>;
 
 export function signout(): void;
 
@@ -85,6 +91,10 @@ export function asText(promise: Promise<Response | unknown>): Promise<UnwrapResu
 
 // ─── source ─────────────────────────────────────────────────────────────────
 
+/**
+ * Every `source` method also takes `fetch` (an `AuthFetch`) in its object
+ * form or path extras; all of its requests, the hlx6 ping included, use it.
+ */
 export const source: {
   /**
    * Get a document. Accepts either calling style:
@@ -97,7 +107,7 @@ export const source: {
    *
    * @param arg Path string (`/org/site/file/path`) or `{ org, site, path?, cachebust?, opts? }`
    */
-  get(arg: any): Promise<ApiResponse>;
+  get(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * List folder contents. Accepts either calling style:
@@ -134,13 +144,13 @@ export const source: {
    * HEAD request for document metadata. Returns an augmented `Response` —
    * the value is in `resp.headers` (doc-id, last-modified, etc.).
    */
-  getMetadata(arg: any): Promise<ApiResponse>;
+  getMetadata(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * Delete a document. Returns an augmented `Response` (204 on success,
    * empty body). For recursive folder deletion use `deleteFolder`.
    */
-  delete(arg: any): Promise<ApiResponse>;
+  delete(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * Copy a document. `path` is the source file; `destination` is the target
@@ -164,7 +174,7 @@ export const source: {
    *
    * @param arg Path string (`/org/site/folder`) or `{ org, site, path }`
    */
-  createFolder(arg: any): Promise<ApiResponse>;
+  createFolder(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * Delete a folder. Accepts either calling style:
@@ -176,7 +186,7 @@ export const source: {
    *
    * @param arg Path string (`/org/site/folder`) or `{ org, site, path }`
    */
-  deleteFolder(arg: any): Promise<ApiResponse>;
+  deleteFolder(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * Copy a folder recursively. `path` is the source folder; `destination`
@@ -199,9 +209,14 @@ export const source: {
 // ─── versions ───────────────────────────────────────────────────────────────
 
 export const versions: {
-  list(arg: { org: string; site: string; path: string }): Promise<VersionListResponse>;
+  list(arg: {
+    org: string;
+    site: string;
+    path: string;
+    fetch?: AuthFetch;
+  }): Promise<VersionListResponse>;
   /** `fullPath` is a `/org/site/file/path` string. */
-  list(fullPath: string): Promise<VersionListResponse>;
+  list(fullPath: string, extras?: { fetch?: AuthFetch }): Promise<VersionListResponse>;
 
   get(arg: {
     org: string;
@@ -209,6 +224,7 @@ export const versions: {
     path: string;
     /** ULID on hlx6; `{versionGuid}/{fileGuid}.{ext}` segment on legacy DA. */
     versionId: string;
+    fetch?: AuthFetch;
   }): Promise<ApiResponse>;
   /** `fullPath` is a `/org/site/file/path` string. */
   get(
@@ -216,6 +232,7 @@ export const versions: {
     extras: {
       /** ULID on hlx6; `{versionGuid}/{fileGuid}.{ext}` segment on legacy DA. */
       versionId: string;
+      fetch?: AuthFetch;
     },
   ): Promise<ApiResponse>;
 
@@ -227,6 +244,7 @@ export const versions: {
     operation?: string;
     /** Optional human-readable label/comment for the version. */
     comment?: string;
+    fetch?: AuthFetch;
   }): Promise<ApiResponse>;
   /** `fullPath` is a `/org/site/file/path` string. */
   create(
@@ -236,6 +254,7 @@ export const versions: {
       operation?: string;
       /** Optional human-readable label/comment for the version. */
       comment?: string;
+      fetch?: AuthFetch;
     },
   ): Promise<ApiResponse>;
 };
@@ -259,7 +278,7 @@ export const config: {
 
 export const org: {
   /** hlx6 source-bus site list. GETs `${AEM_API}/{org}/source/`; 404 on non-migrated orgs. */
-  listSites(arg: { org: string }): Promise<ApiResponse>;
+  listSites(arg: { org: string; fetch?: AuthFetch }): Promise<ApiResponse>;
 };
 
 // ─── status ────────────────────────────────────────────────────────────────

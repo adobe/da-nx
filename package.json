@@ -1,7 +1,7 @@
 {
   "name": "nexter",
   "private": true,
-  "version": "1.80.0",
+  "version": "1.80.3",
   "description": "Next generation unified shell for Edge Delivery applications.",
   "type": "module",
   "scripts": {
@@ -76,7 +76,7 @@
     "prosemirror-model": "1.25.13",
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
-    "prosemirror-view": "1.43.1",
+    "prosemirror-view": "1.44.0",
     "semantic-release": "^25.0.9",
     "sinon": "22.1.0",
     "stylelint": "18.1.0",
