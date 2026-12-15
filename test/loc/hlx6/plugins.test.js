@@ -108,6 +108,12 @@ describe('loc plugins', () => {
       expect(authed()).to.deep.equal([`${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`]);
     });
 
+    it('returns no prefix details for a site without a translate config', async () => {
+      installFetch(() => new Response('', { status: 404 }));
+      const { org, site } = makeSite();
+      expect(await getPrefixDetails(org, site, sdkFetch, '/en/page')).to.equal(null);
+    });
+
     it('rolls a page out through admin.da.live with the SDK fetch', async () => {
       installFetch(respondWithPage);
       const { org, site } = makeSite();

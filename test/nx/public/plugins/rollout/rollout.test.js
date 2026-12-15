@@ -168,6 +168,53 @@ describe('rollout plugin report', () => {
     el.remove();
   });
 
+  describe('with the SDK fetch', () => {
+    const CONF = {
+      config: { data: [{ key: 'source.language', value: 'English' }] },
+      languages: { data: [{ name: 'English', location: '/en', locales: '/apac' }] },
+    };
+    const mount = (respond) => {
+      const seen = [];
+      const el = document.createElement('da-rollout');
+      el.org = 'wired-org';
+      el.repo = 'wired-site';
+      el.path = '/en/page';
+      el.daFetch = async (url, opts = {}) => {
+        seen.push(`${opts.method || 'GET'} ${new URL(url).pathname}`);
+        return respond(String(url));
+      };
+      return { el, seen };
+    };
+
+    it('reads the translate config and the rollout source through it', async () => {
+      const { el, seen } = mount((url) => {
+        if (url.endsWith('/.da/translate.json')) return new Response(JSON.stringify(CONF));
+        if (url.endsWith('/.da/rollout-placeholders.json')) return new Response(JSON.stringify({ data: [] }));
+        return new Response('<body><main><p>{{x}}</p></main></body>');
+      });
+      document.body.append(el);
+      await el.getRolloutInfo();
+      expect(el._prefixes.map((prefix) => prefix.destination)).to.deep.equal(['/wired-org/wired-site/apac/page.html']);
+      el.copy = { mergeCopy: async (prefix) => { prefix.status = 'success'; } };
+      const form = document.createElement('form');
+      form.innerHTML = '<input name="behavior" value="merge"><input name="label" value="">';
+      await el.handleRollout({ preventDefault: () => {}, target: form });
+      expect(seen).to.include.members([
+        'GET /source/wired-org/wired-site/.da/translate.json',
+        'GET /source/wired-org/wired-site/en/page.html',
+      ]);
+      el.remove();
+    });
+
+    it('shows no targets for a site without a translate config', async () => {
+      const { el } = mount((url) => new Response('', { status: url.includes('/ping/') ? 200 : 404 }));
+      el.connectedCallback = () => {};
+      const error = await el.getRolloutInfo().then(() => null, (e) => e.message);
+      expect(error).to.equal(null);
+      expect(el._prefixes).to.equal(undefined);
+    });
+  });
+
   it('links destinations where upstream removed an edited block or reordered blocks', async () => {
     const el = document.createElement('test-da-rollout');
     el.prefixes = [{
