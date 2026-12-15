@@ -57,6 +57,16 @@ describe('loc plugins', () => {
         expect(authed())
           .to.deep.equal([`${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/.da/translate.json`]);
       });
+
+      it(`${name}: reads the translate config from the source bus with an IMS token`, async () => {
+        installFetch(() => new Response(JSON.stringify(CONFIG), { status: 200 }));
+        const { org, site } = makeSite({ hlx6: true });
+        const details = await fn(org, site, 'ims-token', '/en/page');
+        expect(details.prefixes.map(({ destination }) => destination))
+          .to.deep.equal([`/${org}/${site}/apac/page.html`]);
+        expect(authed())
+          .to.deep.equal([`Bearer ims-token GET ${AEM_API}/${org}/sites/${site}/source/.da/translate.json`]);
+      });
     });
 
     it('loads rollout sources from the source bus with the SDK fetch', async () => {
@@ -106,6 +116,15 @@ describe('loc plugins', () => {
         .to.deep.equal([`/${org}/${site}/apac/page.html`]);
       expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
       expect(authed()).to.deep.equal([`${SDK_AUTH} GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`]);
+    });
+
+    it('reads the translate config from admin.da.live with an IMS token', async () => {
+      installFetch(() => new Response(JSON.stringify(CONFIG), { status: 200 }));
+      const { org, site } = makeSite();
+      const details = await getPrefixDetails(org, site, 'ims-token', '/en/page');
+      expect(details.prefixes.map(({ destination }) => destination))
+        .to.deep.equal([`/${org}/${site}/apac/page.html`]);
+      expect(authed()).to.deep.equal([`Bearer ims-token GET ${DA_ADMIN}/source/${org}/${site}/.da/translate.json`]);
     });
 
     it('returns no prefix details for a site without a translate config', async () => {

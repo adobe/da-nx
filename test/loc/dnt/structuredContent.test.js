@@ -240,5 +240,15 @@ describe('structured content translation', () => {
       const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
       expect(JSON.parse(json).data.body).to.equal('<p><span class="icon icon-home"></span> HI</p>');
     });
+
+    it('keeps the media refs of rich text when the Helix 6 check fails', async () => {
+      installFetch();
+      const { org, site } = makeSite();
+      const body = '<p><img src="./media_x.png" alt="Cup"> hi</p>';
+      const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+      const html = await addGlaasDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+      const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
+      expect(JSON.parse(json).data.body).to.equal('<p><img src="./media_x.png" alt="Cup"> HI</p>');
+    });
   });
 });
