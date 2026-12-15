@@ -219,5 +219,26 @@ describe('structured content translation', () => {
       expect(JSON.parse(json).data.body)
         .to.equal('<p><a href="/x">HI</a> <a href="https://main--other--org.aem.live/y">THERE</a></p>');
     });
+
+    it('keeps the images of rich text as they are', async () => {
+      installFetch();
+      const { org, site } = makeSite({ hlx6: true });
+      const body = '<p><img src="https://main--other--org.aem.page/media_x.png" alt="Cup"> hi</p>';
+      const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+      const html = await addGlaasDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+      const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
+      expect(JSON.parse(json).data.body)
+        .to.equal('<p><img src="https://main--other--org.aem.page/media_x.png" alt="Cup"> HI</p>');
+    });
+
+    it('keeps the icons of rich text as they are', async () => {
+      installFetch();
+      const { org, site } = makeSite({ hlx6: true });
+      const body = '<p><span class="icon icon-home"></span> hi</p>';
+      const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+      const html = await addGlaasDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+      const json = await removeGlaasDnt(translate(html), org, site, { fileType: 'json' });
+      expect(JSON.parse(json).data.body).to.equal('<p><span class="icon icon-home"></span> HI</p>');
+    });
   });
 });
