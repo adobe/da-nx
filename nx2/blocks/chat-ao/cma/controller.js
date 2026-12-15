@@ -15,7 +15,8 @@ import BaseChatController from '../base-chat-controller.js';
 import { AO_FRAME } from '../ao-constants.js';
 import { getOrgId } from '../utils/uploads.js';
 import { resolveChatBases } from '../utils/endpoints.js';
-import { fetchSkills } from '../utils/skills.js';
+import { fetchSkills, loadCachedSkills } from '../utils/skills.js';
+import { resolveExplicitManifestId, DEFAULT_MANIFEST } from '../utils/manifest.js';
 
 // Maps the CMA bridge's terse AUTH-reject messages to tester-facing copy;
 // leaves any other backend error untouched.
@@ -59,8 +60,27 @@ export default class CmaChatController extends BaseChatController {
     };
   }
 
-  _fetchSkills() {
-    return fetchSkills({ ...(this._context ?? {}), harness: 'cma' });
+  // Skips the AO user override (a Coworker setting): CMA never calls Agent Orchestrator.
+  async _resolveManifest(search = window.location.search) {
+    const { org, site } = this._context ?? {};
+    return (await resolveExplicitManifestId({ org, site, search })) ?? DEFAULT_MANIFEST;
+  }
+
+  // The bridge's list includes the site's skills, so cache it per site.
+  _skillsCacheScope() {
+    const { org, site } = this._context ?? {};
+    return org && site ? `cma--${org}/${site}` : 'cma';
+  }
+
+  _loadCachedSkills() {
+    return loadCachedSkills(this._skillsCacheScope());
+  }
+
+  async _fetchSkills() {
+    const { manifestId } = await this._resolveManifest();
+    return fetchSkills({
+      ...(this._context ?? {}), harness: 'cma', manifestId, cacheScope: this._skillsCacheScope(),
+    });
   }
 
   async _uploadAttachment({ fileName, mediaType, dataBase64 }) {

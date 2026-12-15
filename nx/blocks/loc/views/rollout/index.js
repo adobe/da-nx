@@ -9,7 +9,6 @@ import {
   findSourceLocation,
   getProjectSourceLocations,
 } from '../../utils/utils.js';
-import { createRolloutResolver } from '../../utils/placeholders.js';
 
 const COPY_FNS = new Map([['overwrite', copy.overwriteCopy], ['smart-overwrite', copy.smartOverwriteCopy]]);
 
@@ -82,19 +81,8 @@ async function fetchLangSources(lang, urls) {
   return results;
 }
 
-async function rolloutLangLocales(title, lang, urls, behavior, resolver, sync) {
+async function rolloutLangLocales(title, lang, urls, behavior, sync) {
   const rolloutUrl = async (url) => {
-    const { content, error } = await resolver.expand({
-      content: url.sourceContent,
-      root: url.root,
-      path: url.destination,
-    });
-    if (error) {
-      url.status = 'error';
-      url.error = error;
-      return;
-    }
-    url.sourceContent = content;
     if (sync) {
       await copy.markInSync(url, sync);
       return;
@@ -186,9 +174,7 @@ async function prepareLangRollout({
 
   // Convert base lang urls to the full locale list
   const urlsToSave = formatRolloutUrls(org, site, lang, [...urls, ...sheets], snapshot);
-  const load = (path) => daFetch({ url: `${DA_ADMIN}/source${path}` });
-  const resolver = createRolloutResolver({ load, sitePath: `/${org}/${site}` });
-  return { urlsToSave, resolver };
+  return { urlsToSave };
 }
 
 export async function rolloutLang(conf) {
@@ -205,7 +191,7 @@ export async function rolloutLang(conf) {
     actions.requestUpdate();
     return { ...prepared, aborted: true };
   }
-  const { urlsToSave, resolver } = prepared;
+  const { urlsToSave } = prepared;
   const behavior = options['rollout.conflict.behavior'];
 
   // Perform the actual rollout
@@ -214,7 +200,6 @@ export async function rolloutLang(conf) {
     lang,
     urlsToSave,
     behavior,
-    resolver,
   );
 
   const saved = urls.filter((url) => url.status === 'success');
@@ -272,7 +257,6 @@ export async function markLangInSync({ dryRun = false, ...conf }) {
       lang,
       prepared.urlsToSave,
       undefined,
-      prepared.resolver,
       { dryRun },
     );
     const locales = Object.fromEntries(lang.locales.map(({ code }) => (
