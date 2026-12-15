@@ -4,6 +4,20 @@ Use fire-and-forget when the caller does not need to wait for the host. `openCom
 
 Wait for a response when the next step depends on completion. Request Publish waits for `saveDocument()` to return `{ ok: true }` before previewing source content, even when comparison was never opened. Comparison also attempts a save, with a read-only fallback, but its fire-and-forget command does not confirm completion to the caller. Save success does not imply preview or publication success, or prevent later edits. See [Workspace comparison actions](comparison-sdk.md) for the API details.
 
+## Fullscreen app hash
+
+Fullscreen apps hosted by `nx-shell` can update the host URL's hash, just like
+editor plugins:
+
+```js
+const { actions } = await DA_SDK;
+actions.setHash('/org/site/page');
+```
+
+This sets `#/org/site/page` without changing the host's origin, pathname, or query
+parameters. Pass an empty string to clear the hash. It works with both nx1 and nx2
+hosts and does not require chat or panels.
+
 ## Fullscreen app chat
 
 With `?nxver=2`, the existing `nx-shell` block can open a docked chat without

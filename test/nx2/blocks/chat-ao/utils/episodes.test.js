@@ -3,7 +3,7 @@ import {
   fetchEpisodes, fetchEpisodeMessages, fetchEpisodeArtifacts, fetchEpisodeContext, warmSession,
   toUiArtifact, fetchTurnEvents, extractToolCalls, extractSelectionContext,
 } from '../../../../../nx2/blocks/chat-ao/utils/episodes.js';
-import { AO_HTTP_BASE } from '../../../../../nx2/blocks/chat-ao/ao-constants.js';
+import { AO_HTTP_BASE } from '../../../../../nx2/blocks/chat-ao/coworker/constants.js';
 
 const imsPath = '../../../../../nx2/utils/ims.js';
 const { resetMockIms } = await import(imsPath);
@@ -83,6 +83,94 @@ describe('episodes.js', () => {
   });
 
   describe('fetchEpisodeMessages', () => {
+    it('restores each turn final snapshot without merging reused task IDs and titles', async () => {
+      const old = ['1', '2'].map((id) => ({
+        id, subject: 'Review the page', status: 'pending', description: `Old ${id}`,
+      }));
+      const fresh = old.map((task) => ({ ...task, description: `New ${task.id}` }));
+      const completed = fresh.map((task) => ({ ...task, status: 'completed' }));
+      const turnEvents = (id, tasks, create) => [
+        {
+          type: 'assistant_message',
+          tool_calls: [{
+            id,
+            name: create ? 'task_create' : 'task_update',
+            arguments: JSON.stringify(create ? { subject: old[0].subject } : { task_id: '2' }),
+          }],
+        },
+        {
+          type: 'tool_result',
+          tool_call_id: id,
+          status: 'success',
+          metadata: { type: 'task_list_update', items: tasks },
+        },
+      ];
+      const events = {
+        t1: turnEvents('create-old', old, true),
+        t2: [
+          ...turnEvents('create-1', fresh.slice(0, 1), true),
+          ...turnEvents('create-2', fresh, true),
+        ],
+        t3: turnEvents('update-2', completed, false),
+      };
+      restoreFetch();
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        const href = String(url);
+        if (href.includes('/turns')) {
+          return new Response(JSON.stringify({
+            turns: ['t1', 't2', 't3'].map((id) => ({
+              id, user_input: id, tool_call_count: 1,
+            })),
+          }));
+        }
+        const turnId = href.split('/events/turn/')[1];
+        return new Response(JSON.stringify({ events: events[turnId] ?? [], artifacts: [] }));
+      };
+      const messages = await fetchEpisodeMessages('ep-batches');
+      const summaries = messages.filter((message) => message.toolCall);
+      expect(summaries.map((message) => message.toolCall.tasks)).to.deep.equal([
+        old, fresh, completed,
+      ]);
+      expect(summaries.map((message) => message.toolCall.turnId)).to.deep.equal(['t1', 't2', 't3']);
+    });
+
+    [false, true].forEach((clear) => {
+      it(`restores the latest task snapshot across turns${clear ? ', including an empty list' : ''}`, async () => {
+        const tasks = [{ id: '1', subject: 'Update the page', status: 'completed', result: 'Done' }];
+        const snapshot = (items) => ({
+          type: 'tool_result', metadata: { type: 'task_list_update', items },
+        });
+        restoreFetch();
+        origFetch = window.fetch;
+        window.fetch = async (url) => {
+          const href = String(url);
+          if (href.includes('/turns')) {
+            return new Response(JSON.stringify({
+              turns: [{ id: 't1', tool_call_count: 2 }, { id: 't2', tool_call_count: 1 }],
+            }));
+          }
+          if (href.includes('/events/turn/t1')) {
+            return new Response(JSON.stringify({
+              events: [
+                snapshot([{ ...tasks[0], status: 'pending' }]),
+                snapshot(tasks),
+                { type: 'tool_result', metadata: { type: 'task_list_update', items: null } },
+              ],
+            }));
+          }
+          return new Response(JSON.stringify({
+            events: clear ? [snapshot([])] : [], artifacts: [],
+          }));
+        };
+
+        const messages = await fetchEpisodeMessages('ep-1');
+        expect(messages[0].toolCall.tasks).to.deep.equal(tasks);
+        const latest = messages.findLast((message) => message.toolCall?.tasks)?.toolCall.tasks;
+        expect(latest).to.deep.equal(clear ? [] : tasks);
+      });
+    });
+
     it('requests root-only turns for the given episode, then its artifacts', async () => {
       restoreFetch();
       installFetch({ body: JSON.stringify({ turns: [] }) });

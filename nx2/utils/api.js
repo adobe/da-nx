@@ -285,7 +285,11 @@ export const source = {
     }
     const nextToken = resp?.headers?.get?.('da-continuation-token') || null;
     const { permissions } = resp || {};
-    if (!resp?.ok) return { ok: false, items: [], continuationToken: nextToken, permissions };
+    if (!resp?.ok) {
+      return {
+        ok: false, items: [], continuationToken: nextToken, permissions, status: resp?.status,
+      };
+    }
     let raw;
     try {
       raw = await resp.json();
@@ -491,7 +495,7 @@ export const source = {
   deleteFolder: withArgs(({
     org, site, path, continuationToken,
   }) => source.delete({
-    org, site, path: `${path}/`, continuationToken,
+    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken,
   })),
 
   copyFolder: withArgs(async ({
@@ -688,6 +692,7 @@ export const isHlx6 = (() => {
 
   return (org, site) => {
     if (!site) return false;
+    if (site === '.da') return Promise.resolve(false);
 
     const path = `/${org}/${site}`;
     cache[path] ??= fetchUpgradeStatus(path);
@@ -746,6 +751,8 @@ const TYPE_MAP = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.pdf': 'application/pdf',
 };
@@ -879,13 +886,14 @@ function jsonOpts(method, payload) {
 }
 
 // Dispatcher for AEM ops that accept path as string or array.
-// Array of length >= 2 routes to the bulk /* endpoint with { paths, delete? }.
+// Array of length >= 2 sends { paths, delete? } to the bulk endpoint.
 // `forceUpdate` is bulk-only (server ignores it on single-path).
 async function callPath({
   api, org, site, path, method, includeDelete = false, forceUpdate,
 }) {
   if (Array.isArray(path) && path.length >= 2) {
-    const url = await getAemApiPath(api, org, site, '/*');
+    const baseHref = await getAemApiPath(api, org, site);
+    const url = `${baseHref}${baseHref.startsWith(`${AEM_API}/`) ? '/' : '/*'}`;
     const payload = { paths: path };
     if (includeDelete) payload.delete = true;
     if (forceUpdate) payload.forceUpdate = true;

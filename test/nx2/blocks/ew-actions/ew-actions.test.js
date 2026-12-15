@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
-import { versions, aem } from '../../../../nx2/utils/api.js';
+import { versions, aem, status as statusApi } from '../../../../nx2/utils/api.js';
 import { VERSION_EVENT } from '../../../../nx2/utils/version-events.js';
 import { BRANCH_EVENT } from '../../../../nx2/utils/branch-events.js';
 import '../../../../nx2/blocks/ew-actions/ew-actions.js';
@@ -592,6 +592,93 @@ describe('nx-ew-actions', () => {
       expect(el._previewInfo.url).to.equal(`https://main--${site}--${org}.aem.page/docs/page`);
       expect(el._liveInfo.url).to.equal('https://www.example.com/docs/page');
       expect(urlLink(el, 'live').getAttribute('href')).to.equal('https://www.example.com/docs/page');
+    });
+  });
+
+  describe('Helix 6 documents without an extension', () => {
+    const HLX6_KEY = 'hlx6-upgrade';
+    let originalHref;
+    let originalHlx6;
+
+    // Opens `docs/page` in the given editor view and sends it to preview.
+    const previewDoc = async ({
+      hlx6 = true, editor = '/form#', view = 'form', ext = '', pingFails = false,
+    } = {}) => {
+      const org = uniq('org');
+      const site = uniq('site');
+      const data = editor ? [{ key: 'editor.path', value: `/${org}/${site}/docs=${editor}` }] : [];
+      restoreFetch = installFetch({
+        '/sidekick/': {},
+        'api.aem.live': { data: [] },
+        [`/${org}/sites/${site}/config/`]: { data },
+        [`/config/${org}/${site}`]: { data },
+      });
+      if (pingFails) {
+        const mockFetch = window.fetch;
+        window.fetch = (url, opts) => (url.includes('/ping/')
+          ? Promise.reject(new TypeError('Failed to fetch')) : mockFetch(url, opts));
+      }
+      if (hlx6) localStorage.setItem(HLX6_KEY, JSON.stringify({ [`/${org}/${site}`]: true }));
+      window.history.replaceState(null, '', `/${view}#/${org}/${site}/docs/page${ext}`);
+      const statusGet = sinon.stub(statusApi, 'get').resolves(new Response('{}'));
+      const preview = sinon.stub(aem, 'preview').resolves(new Response(JSON.stringify({
+        preview: { url: 'https://example.com/docs/page' },
+      })));
+      sinon.stub(window, 'open');
+      el = await makeEl();
+      const save = sinon.stub(el, '_saveVersion').resolves();
+      await el._runAemAction('preview');
+      return {
+        docPath: `/${org}/${site}/docs/page`, preview, save, statusGet,
+      };
+    };
+
+    beforeEach(() => {
+      originalHref = window.location.href;
+      originalHlx6 = localStorage.getItem(HLX6_KEY);
+    });
+
+    afterEach(() => {
+      window.history.replaceState(null, '', originalHref);
+      if (originalHlx6 === null) localStorage.removeItem(HLX6_KEY);
+      else localStorage.setItem(HLX6_KEY, originalHlx6);
+    });
+
+    it('uses the .json document in the form editor when editor.path opens the form editor', async () => {
+      const {
+        docPath, preview, save, statusGet,
+      } = await previewDoc();
+      expect(preview.calledOnceWithExactly(`${docPath}.json`)).to.be.true;
+      expect(save.calledOnceWithExactly({ action: 'preview', path: `${docPath}.json` })).to.be.true;
+      expect(statusGet.calledWith(`${docPath}.json`)).to.be.true;
+      expect(statusGet.calledWith(docPath)).to.be.false;
+      expect(el._prepareDetails.fullpath).to.equal(`${docPath}.json`);
+    });
+
+    it('keeps a path that already has the .json extension', async () => {
+      const { docPath, preview } = await previewDoc({ ext: '.json' });
+      expect(preview.calledOnceWithExactly(`${docPath}.json`)).to.be.true;
+    });
+
+    it('keeps the hash path in another editor view', async () => {
+      const { docPath, preview, save } = await previewDoc({ view: 'canvas' });
+      expect(preview.calledOnceWithExactly(docPath)).to.be.true;
+      expect(save.calledOnceWithExactly({ action: 'preview', path: `${docPath}.html` })).to.be.true;
+    });
+
+    it('keeps the hash path when editor.path does not open the form editor', async () => {
+      const { docPath, preview } = await previewDoc({ editor: '/canvas#' });
+      expect(preview.calledOnceWithExactly(docPath)).to.be.true;
+    });
+
+    it('keeps the hash path on a legacy site', async () => {
+      const { docPath, preview } = await previewDoc({ hlx6: false });
+      expect(preview.calledOnceWithExactly(docPath)).to.be.true;
+    });
+
+    it('keeps the hash path when the site type is not available', async () => {
+      const { docPath, preview } = await previewDoc({ hlx6: false, pingFails: true });
+      expect(preview.calledOnceWithExactly(docPath)).to.be.true;
     });
   });
 
