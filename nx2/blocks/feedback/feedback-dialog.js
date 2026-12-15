@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle, hashChange, DA_FEEDBACK } from '../../utils/utils.js';
 import { loadIms } from '../../utils/ims.js';
-import { getCoworkerConfig } from '../../utils/ewFlags.js';
+import { resolveHarness } from '../../utils/ewFlags.js';
 import { loadMessages, getRoomKey } from '../chat/utils/persistence.js';
 import '../shared/dialog/dialog.js';
 import '../shared/picker/picker.js';
@@ -99,15 +99,11 @@ class NxFeedbackDialog extends LitElement {
     };
   }
 
-  // Which chat harness (da-agent vs. coworker/CMA-bridge) the org/site is
-  // configured for right now, mirroring the `harness-*` RUM labels used by
-  // chat.js / chat-ao.js. Best-effort: falls back to null on any flag lookup
-  // failure so feedback submission is never blocked by this.
+  // Best-effort: a flag lookup failure must not block submission.
   async _getHarness({ org, site }) {
+    if (!org || !site) return null;
     try {
-      const { enabled, altHarness, activationKey } = await getCoworkerConfig({ org, site });
-      if (!enabled) return 'da-agent';
-      return altHarness ? `coworker-alt:${activationKey}` : 'coworker';
+      return await resolveHarness({ org, site });
     } catch {
       return null;
     }

@@ -356,7 +356,7 @@ export default class NxChatAo extends LitElement {
     if (changed.has('pendingPlanApproval') && this.pendingPlanApproval?.turnId !== changed.get('pendingPlanApproval')?.turnId) {
       this._planFeedback = '';
     }
-    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'pendingShareOffer', 'tasks', '_tasksExpanded']
       .some((property) => changed.has(property))) {
       const log = this.shadowRoot?.querySelector('.chat-scroll-container');
       this._wasNearBottom = !log || (log.scrollHeight - log.scrollTop - log.clientHeight < 50);
@@ -364,7 +364,7 @@ export default class NxChatAo extends LitElement {
   }
 
   updated(changed) {
-    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'pendingShareOffer', 'tasks', '_tasksExpanded']
       .some((property) => changed.has(property))) {
       const log = this.shadowRoot.querySelector('.chat-scroll-container');
       cancelAnimationFrame(this._scrollRaf);
@@ -540,6 +540,9 @@ export default class NxChatAo extends LitElement {
               <div class="message message-assistant">
                 <nx-share-offer-card
                   .pending=${this.pendingShareOffer}
+                  .context=${this._context}
+                  .episodeId=${this.episodeId}
+                  .harness=${this._harness}
                   .onDismiss=${() => this._controller.dismissShareOffer()}
                 ></nx-share-offer-card>
               </div>

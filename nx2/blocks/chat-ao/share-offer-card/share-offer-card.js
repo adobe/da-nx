@@ -11,59 +11,19 @@
  */
 
 import { LitElement, html, nothing } from 'da-lit';
-import { loadStyle, hashChange, DA_FEEDBACK } from '../../../utils/utils.js';
+import { loadStyle, DA_FEEDBACK } from '../../../utils/utils.js';
 import { loadIms } from '../../../utils/ims.js';
-import { getCoworkerConfig } from '../../../utils/ewFlags.js';
-import { loadMessages, getRoomKey } from '../../chat/utils/persistence.js';
 
 const styles = await loadStyle(import.meta.url);
 const buttonStyle = await loadStyle(new URL('../../../styles/buttons.css', import.meta.url).href);
 
-// Best-effort org/site/path context from the current DA/EW hash route, and
-// the chat harness for that org/site - same small bits feedback-dialog.js
-// resolves for its own submission, duplicated here rather than shared: the
-// two call sites differ enough (this one always links the session, always
-// reports the same category) that a shared util added more indirection than
-// the ~15 lines it saved.
-function getContext() {
-  let context;
-  const unsubscribe = hashChange.subscribe((state) => { context = state; });
-  unsubscribe();
-  return {
-    org: context?.org ?? null,
-    site: context?.site ?? null,
-    path: context?.path ?? window.location.pathname,
-  };
-}
-
-async function getHarness({ org, site }) {
-  try {
-    const { enabled, altHarness, activationKey } = await getCoworkerConfig({ org, site });
-    if (!enabled) return 'da-agent';
-    return altHarness ? `coworker-alt:${activationKey}` : 'coworker';
-  } catch {
-    return null;
-  }
-}
-
-async function getChatSessionId({ org, site }) {
-  const { userId } = await loadIms();
-  const room = getRoomKey({ org, site, userId });
-  const { sessionId } = await loadMessages(room);
-  return sessionId;
-}
-
-// Renders the model's offer_share_conversation card - see
-// harness/aem-sites-claudebridge's docs/share-conversation-offer-spec.md.
-// Unlike question/plan/permission cards, the bridge already resolved the
-// tool call on its own turn (no answer owed back to the model): accept/
-// decline here never talks to the session at all, only to the feedback
-// pipeline, reusing the same sessionId-linking idea as the feedback
-// dialog's "Include assistant chat history?" checkbox (a separate
-// implementation, not a shared one - see the comment above).
+// The model's offer_share_conversation card. See docs/chat-ao-share-offer.md.
 class NxShareOfferCard extends LitElement {
   static properties = {
     pending: { attribute: false },
+    context: { attribute: false },
+    episodeId: { attribute: false },
+    harness: { attribute: false },
     onDismiss: { attribute: false },
     _submitting: { state: true },
     _submitError: { state: true },
@@ -85,9 +45,11 @@ class NxShareOfferCard extends LitElement {
 
   async _accept() {
     if (this._submitting) return;
+    const offer = this.pending;
     this._submitting = true;
     this._submitError = undefined;
-    const ok = await this._submit();
+    const ok = await this._submit(offer);
+    if (this.pending !== offer) return;
     this._submitting = false;
     if (ok) {
       this._accepted = true;
@@ -96,21 +58,19 @@ class NxShareOfferCard extends LitElement {
     }
   }
 
-  async _submit() {
+  async _submit(offer) {
     try {
-      const context = getContext();
-      const [ims, harness, sessionId] = await Promise.all([
-        loadIms(),
-        getHarness(context),
-        getChatSessionId(context),
-      ]);
+      const ims = await loadIms();
+      const { org = null, site = null, path = null } = this.context ?? {};
       const body = {
         category: 'Bug - AI Assistant (model-offered)',
-        message: this.pending?.reason
-          ? `The assistant offered to share this conversation. Its stated reason: ${this.pending.reason}`
+        message: offer?.reason
+          ? `The assistant offered to share this conversation. Its stated reason: ${offer.reason}`
           : 'The assistant offered to share this conversation.',
-        context: { ...context, linkChatSession: true, harness },
-        ...(sessionId ? { sessionId } : {}),
+        context: {
+          org, site, path, linkChatSession: true, harness: this.harness ?? null,
+        },
+        ...(this.episodeId ? { sessionId: this.episodeId } : {}),
         ...(ims?.anonymous ? {} : { user: { email: ims.email, imsId: ims.userId } }),
       };
       const resp = await fetch(DA_FEEDBACK, {
@@ -133,13 +93,14 @@ class NxShareOfferCard extends LitElement {
     return html`
       <div class="share-offer-card">
         ${this._accepted ? html`
-          <p class="share-offer-status">Thanks — this conversation has been shared with the team for review.</p>
+          <p class="share-offer-status">Thanks, this conversation has been shared with the team for review.</p>
           <div class="share-offer-actions">
             <button type="button" class="nx-btn-primary" @click=${this._decline}>Close</button>
           </div>
         ` : html`
           <p class="share-offer-text">It looks like this isn't going the way you'd hoped. Would you like to share this conversation with the team so they can take a look?</p>
-          <p class="share-offer-note">Your name, email and this conversation will be shared with the team.</p>
+          ${this.pending.reason ? html`<p class="share-offer-note">Why the assistant is asking: ${this.pending.reason}</p>` : nothing}
+          <p class="share-offer-note">Your email and this conversation${this.pending.reason ? ', with the reason above,' : ''} will be shared with the team.</p>
           ${this._submitError ? html`<p class="share-offer-error">${this._submitError}</p>` : nothing}
           <div class="share-offer-actions">
             <button type="button" class="nx-btn-outline" ?disabled=${this._submitting} @click=${this._decline}>No thanks</button>

@@ -80,3 +80,40 @@ describe('nx-feedback-dialog checkbox auto-select', () => {
     expect(checkbox.checked).to.be.false;
   });
 });
+
+describe('nx-feedback-dialog harness label', () => {
+  const origFetch = window.fetch;
+  const origHash = window.location.hash;
+  let posted;
+
+  beforeEach(() => {
+    posted = undefined;
+    window.fetch = async (url, opts = {}) => {
+      const u = url.toString();
+      if (opts.method === 'POST') {
+        posted = JSON.parse(opts.body);
+        return new Response('{}', { status: 200 });
+      }
+      if (u.includes('/fb-harness-org/')) {
+        return new Response(JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ flags: { data: [] } }), { status: 200 });
+    };
+  });
+
+  afterEach(() => {
+    window.fetch = origFetch;
+    window.location.hash = origHash;
+    document.querySelectorAll('nx-feedback-dialog').forEach((el) => el.remove());
+  });
+
+  it('tags the submission with the resolved chat harness', async () => {
+    window.location.hash = '#/fb-harness-org/fb-harness-site';
+    const el = await createDialog();
+    el.shadowRoot.getElementById('feedback-message').value = 'It broke';
+    await el._handleSubmit();
+
+    expect(posted.context.org).to.equal('fb-harness-org');
+    expect(posted.context.harness).to.equal('coworker');
+  });
+});

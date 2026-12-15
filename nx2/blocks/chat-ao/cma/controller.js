@@ -140,6 +140,7 @@ export default class CmaChatController extends BaseChatController {
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
+    this._pendingShareOffer = undefined;
     this._thinking = false;
     this._loadingEpisode = true;
     this._update();

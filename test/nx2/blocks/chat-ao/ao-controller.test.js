@@ -2029,7 +2029,24 @@ describe('ao-controller share-conversation offer', () => {
       reason: 'Repeated failed attempts at the same export task.',
     });
 
+    controller._ws.close = () => {};
     controller.startNewEpisode();
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+});
+
+describe('ao-controller share-conversation offer on episode load', () => {
+  it('_loadEpisode clears a pending offer from the previous episode', async () => {
+    const { controller, updates } = makeController();
+    controller.warmSession = async () => {};
+    controller._fetchEpisodeMessages = async () => [];
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't1', data: { tool_use_id: 'c1', reason: '' },
+    });
+
+    await controller._loadEpisode('2');
+
+    expect(controller._pendingShareOffer).to.equal(undefined);
     expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
   });
 });

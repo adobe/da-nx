@@ -20,6 +20,7 @@ controller loading and initialization. Removing the last owner cancels startup.
 | `_messages`, `_streaming`, `_streamingText`, `_thinking` | ✅ | | | conversation/stream |
 | `_ws`, `_connecting`, `_interrupting` | ✅ | | | socket + stop |
 | `_pendingQuestion`, `_pendingPlanApproval`, `_pendingPermission` | ✅ | | | suspended-turn UI |
+| `_pendingShareOffer` | ✅ | | | non-blocking share-conversation offer |
 | `_skills` | ✅ | | | shared skills |
 | `_episodeId`, `_warmedEpisodeId`, `_loadingEpisode` | ✅ | | | current session + warm |
 | `_episodes`, `_staleEpisode` | | ✅ | | REST episode list / >24h stale (CMA has no list) |

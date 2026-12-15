@@ -467,13 +467,7 @@ export default class BaseChatController {
     this._update();
   }
 
-  // Surfaces the model's offer_share_conversation call (docs/share-conversation-
-  // offer-spec.md) as a dismissible, non-blocking card: unlike
-  // question/plan/permission, the bridge already resolved the tool call on its
-  // own (no answer owed back to the model), so this never sets `thinking` and
-  // never blocks the input - the user can keep chatting with the card still
-  // showing. Accept/decline is handled entirely client-side (see
-  // share-offer-card.js), so there is no "respond" method here, only dismiss.
+  // Non-blocking: the bridge already resolved the tool call.
   _onShareConversationOffer(evt) {
     this._pendingShareOffer = {
       turnId: evt.turn_id,
