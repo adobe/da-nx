@@ -85,13 +85,13 @@ const createProjectData = async ({
     } = await listSource(`/${org}/${site}/.da/translation/${type}`, { signal }).catch(noAnswer);
     if (error) {
       handleError({ criticalError: { message: error.message } });
-      return { projects: [] };
+      return { projects: [], failed: true };
     }
     // Helix 6 answers 404 for a folder that has no projects yet.
     const emptyHlx6Folder = status === 404 && await checkSite(org, site);
     if (!ok && !emptyHlx6Folder) {
       setError(status, status);
-      return { projects: [] };
+      return { projects: [], failed: true };
     }
     return { projects: items.reverse() };
   };
@@ -105,9 +105,10 @@ const createProjectData = async ({
 
   const getProjectListForType = async (signal) => {
     if (projectListsByType[activeListType] === null) {
-      // eslint-disable-next-line max-len
-      projectListsByType[activeListType] = (await fetchProjectList(signal, activeListType)).projects;
-      populateLastModifiedMap(projectListsByType[activeListType]);
+      const { projects, failed } = await fetchProjectList(signal, activeListType);
+      populateLastModifiedMap(projects);
+      if (failed) return projects;
+      projectListsByType[activeListType] = projects;
     }
     return projectListsByType[activeListType];
   };
