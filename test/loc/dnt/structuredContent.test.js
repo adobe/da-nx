@@ -96,6 +96,30 @@ describe('structured content translation', () => {
     expect(JSON.parse(json)).to.deep.equal(TRANSLATED);
   });
 
+  it('translates the fields of a referenced schema and of its siblings', async () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        data: {
+          $ref: '#/$defs/Card',
+          properties: { caption: { type: 'string' }, title: { description: 'Shown first' } },
+        },
+      },
+      $defs: {
+        Card: {
+          type: 'object',
+          properties: { title: { type: 'string' }, code: { type: 'string', pattern: '.*' } },
+        },
+      },
+    };
+    const doc = { metadata: { schemaName: 'card' }, data: { title: 'Hello', caption: 'World', code: 'abc' } };
+    const html = await addDnt(JSON.stringify(doc), {}, { fileType: 'json', schema });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html: translate(html), ext: 'json',
+    });
+    expect(JSON.parse(json).data).to.deep.equal({ title: 'HELLO', caption: 'WORLD', code: 'abc' });
+  });
+
   it('gives back the document unchanged when nothing is translated', async () => {
     const html = await addDnt(text, {}, { fileType: 'json', schema: SCHEMA });
     const json = await removeDnt({

@@ -11,6 +11,7 @@ const CONFIG = { config: { data: [{ key: 'from', value: 'site' }] } };
 const throwRead = () => { throw new TypeError('Failed to fetch'); };
 const isConfigRead = ({ url }) => url.endsWith('/.da/translate.json');
 const configReads = () => calls.filter(isConfigRead);
+const CONFIG_ERROR = 'Could not read the translation config (Failed to fetch). Reload the page to try again.';
 
 describe('loc config that cannot be read', () => {
   let org;
@@ -80,9 +81,24 @@ describe('loc config that cannot be read', () => {
     el._urls = [url];
     await el.checkUrls();
     el.handleChanged(url);
-    expect(el._message).to.deep.equal({ type: 'error', text: 'Failed to fetch' });
+    expect(el._message).to.deep.equal({ type: 'error', text: CONFIG_ERROR });
     expect(el._configSheet).to.be.undefined;
     expect(url.checked).to.equal(false);
     expect(configReads()).to.have.length(1);
+  });
+
+  it('keeps the config error in validate when the author moves on', async () => {
+    failConfigReads();
+    const el = document.createElement('nx-loc-validate');
+    el._org = org;
+    el._site = site;
+    el._urls = [{ pathname: '/en/page', checked: false }];
+    await el.checkUrls();
+    const actions = [];
+    el.addEventListener('action', (e) => actions.push(e));
+    await el.handleAction({ detail: { view: 'basics' } });
+    await el.handleAction({ detail: { view: 'options' } });
+    expect(el._message).to.deep.equal({ type: 'error', text: CONFIG_ERROR });
+    expect(actions).to.have.length(0);
   });
 });

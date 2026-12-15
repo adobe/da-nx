@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import getPrefixDetails, { createRolloutCopy, loadSource } from '../../../nx/public/plugins/rollout/index.js';
 import getPrefixDetailsNx2 from '../../../nx2/public/plugins/rollout/index.js';
 import { fetchPageHtml, saveSelections } from '../../../nx/blocks/loc/connectors/glaas/plugin/index.js';
+import { sourceFetch } from '../../../nx/blocks/loc/utils/source.js';
 import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 import {
   AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch,
@@ -81,6 +82,18 @@ describe('loc plugins', () => {
         `${SDK_AUTH} POST /${org}/sites/${site}/source/apac/page.html`,
         `${SDK_AUTH} POST /${org}/sites/${site}/source/apac/page.html/.versions`,
       ]);
+    });
+  });
+
+  describe('copy engine fetch on a Helix 6 site', () => {
+    it('checks the site and reads the page with the SDK fetch', async () => {
+      installFetch(respondWithPage);
+      const { org, site } = makeSite({ hlx6: true });
+      const resp = await sourceFetch(`${DA_ADMIN}/source/${org}/${site}/en/page.html`, {}, { fetch: sdkFetch });
+      expect(await resp.text()).to.equal(PAGE);
+      expect(sdkCalls[0]).to.equal(`${HLX_ADMIN}/ping/${org}/${site}`);
+      expect(authed())
+        .to.deep.equal([`${SDK_AUTH} GET ${AEM_API}/${org}/sites/${site}/source/en/page.html`]);
     });
   });
 
