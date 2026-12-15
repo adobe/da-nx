@@ -278,6 +278,32 @@ describe('createSitePacedFetch', () => {
     expect(count).to.equal(2);
   });
 
+  it('counts the first send of a resent read against the wait the caller allows', async () => {
+    const {
+      now, wait, timeout, runAll, settle,
+    } = fakeTimers();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      await wait(150);
+      throw new TypeError('Failed to fetch');
+    };
+    const siteFetch = createSitePacedFetch({
+      fetchFn, wait, now, timeout,
+    });
+    let settledAt;
+
+    const outcome = siteFetch(href('a'), { method: 'HEAD' }, { maxWaitMs: 200 })
+      .then((r) => r.status, (e) => e.name)
+      .finally(() => { settledAt = now(); });
+    await settle();
+    await runAll();
+
+    expect(await outcome).to.equal('TimeoutError');
+    expect(settledAt).to.equal(200);
+    expect(count).to.equal(1);
+  });
+
   it('does not hold the next request back after a network error', async () => {
     const { now, wait, runAll, settle } = fakeTimers();
     const starts = [];
