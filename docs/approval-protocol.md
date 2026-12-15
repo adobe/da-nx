@@ -57,8 +57,9 @@ positional stale detection, orphan-stripping). Those are removed.
 
 - **Round** — one `POST /chat` request and its streamed response. A turn spans
   **one round if no approval is needed**, or **multiple rounds** when the agent
-  pauses for approvals. Each round re-sends the full (reconciled) history; the
-  agent is stateless per round.
+  pauses for approvals. Each round re-sends the reconciled history (with
+  prior-turn non-gated tool parts bounded per §12); the agent is stateless per
+  round.
 
 - **Approval gate** — a round ends in the `awaiting-approval` state when the
   agent emitted one or more tool parts in state `awaiting-approval` and did
@@ -325,3 +326,20 @@ anywhere (Bug 4 gone); no orphaned `tool_use` (Bug 2 handled by the safety net).
 4. **Message boundaries** — ✅ yes; multiple assistant messages per round are
    allowed (parts are found by `toolCallId` globally, so boundaries don't affect
    correctness).
+5. **Prior-turn non-gated tool history** — ✅ retain prior-turn non-gated tool
+   parts in bounded form rather than dropping them, so the agent keeps a record
+   of earlier non-gated actions (for example, uploads and folder listings).
+   Current-turn messages and `approvalRequired` tool parts are sent unmodified.
+   For each prior-turn non-gated tool part:
+   - `input` exceeding 2,000 serialized characters is recursively traversed across
+     plain objects and arrays (depth-limited and cycle-safe) to replace strings
+     over 200 characters with `[omitted: N chars]`; if the trimmed result still
+     exceeds 2,000 serialized characters, `input` is replaced with
+     `{ omitted: true, note: 'Input from an earlier turn omitted to limit request size.' }`.
+   - `output` exceeding 2,000 serialized characters is replaced with
+     `{ omitted: true, note: 'Output from an earlier turn omitted to limit request size. The call completed.' }`,
+     and `errorText` is truncated to 2,000 characters.
+   - Across the session, prior-turn non-gated tool parts share a 16,000-character
+     total serialized budget allocated from newest to oldest; once exhausted,
+     older prior-turn non-gated tool parts (and any assistant messages left
+     empty) are dropped.
