@@ -56,7 +56,7 @@ export async function getAemDetails({ path, signal }) {
   try {
     resp = await withRetry(
       () => daFetch({ url, opts: { method: 'GET', signal } }),
-      { limit: getLimiter(org, site), cost: 2, signal },
+      { limit: getLimiter(org, site), signal },
     );
   } catch (e) {
     if (signal?.aborted) throw e;

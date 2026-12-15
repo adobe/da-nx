@@ -42,10 +42,19 @@ export interface ListResult {
 
 // ─── low-level ──────────────────────────────────────────────────────────────
 
+/**
+ * Requests to a Helix 6 site on the API (`/{org}/sites/{site}/…`) share the site's pacing
+ * (5 starts/s, 4 in flight) and wait out a 429 before trying again, twice at most.
+ * `opts.signal` stops the wait. `maxWaitMs` (default 120 s) limits only the wait before
+ * the request starts; when it would run out, the answer is a 429 with `retry-after`.
+ * `pace: false` sends at once.
+ */
 export function daFetch(args: {
   url: string;
   opts?: RequestInit;
   redirect?: boolean;
+  pace?: boolean;
+  maxWaitMs?: number;
 }): Promise<ApiResponse>;
 
 export function isHlx6(org: string, site: string): Promise<boolean>;
@@ -86,14 +95,15 @@ export const source: {
   /**
    * Get a document. Accepts either calling style:
    *
-   * - **Object:** `get({ org, site, path? })`
-   * - **Path:** `get('/org/site/file/path')`
+   * - **Object:** `get({ org, site, path?, opts? })`
+   * - **Path:** `get('/org/site/file/path', { opts? })`
    *
    * Returns an augmented `Response` — use `resp.text()`, `resp.json()`, etc.
    *
-   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path? }`
+   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path?, opts? }`
+   * @param pathExtras Path-form only — `{ opts? }`
    */
-  get(arg: any): Promise<ApiResponse>;
+  get(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
   /**
    * List folder contents. Accepts either calling style:
