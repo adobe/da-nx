@@ -55,7 +55,7 @@ class NxShareOfferCard extends LitElement {
     if (this.pending?.toolUseId !== offer?.toolUseId) return;
     this._submitting = false;
     if (isShared) {
-      this.onAccepted?.();
+      this.onAccepted?.(offer.toolUseId);
     } else {
       this._submitError = 'Sorry, something went wrong sharing this conversation. Please try again, or use Help & Feedback instead.';
     }

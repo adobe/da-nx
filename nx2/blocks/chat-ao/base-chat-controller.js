@@ -469,6 +469,7 @@ export default class BaseChatController {
 
   // Non-blocking: the bridge already resolved the tool call.
   _onShareConversationOffer(evt) {
+    if (!evt.data?.tool_use_id) return;
     this._pendingShareOffer = {
       turnId: evt.turn_id,
       toolUseId: evt.data?.tool_use_id,
@@ -483,8 +484,8 @@ export default class BaseChatController {
   }
 
   // Kept on the controller so a remounted card does not offer it again.
-  markShareOfferAccepted() {
-    if (!this._pendingShareOffer) return;
+  markShareOfferAccepted(toolUseId) {
+    if (this._pendingShareOffer?.toolUseId !== toolUseId) return;
     this._pendingShareOffer = { ...this._pendingShareOffer, accepted: true };
     this._update();
   }

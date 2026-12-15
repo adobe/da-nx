@@ -456,6 +456,8 @@ export default class NxChatAo extends LitElement {
 
   render() {
     const prompts = this._visiblePrompts;
+    // Captured: a card resolving after a reset must not reach a new controller.
+    const controller = this._controller;
     const accessView = this.access ? renderChatStatus({
       ...this.access,
       onAction: this.access.status === 'denied' ? openProfileMenu : () => this._session.retryAccess(),
@@ -544,7 +546,7 @@ export default class NxChatAo extends LitElement {
                   .episodeId=${this.episodeId}
                   .harness=${this._harness}
                   .onDismiss=${() => this._controller.dismissShareOffer()}
-                  .onAccepted=${() => this._controller.markShareOfferAccepted()}
+                  .onAccepted=${(id) => controller?.markShareOfferAccepted(id)}
                 ></nx-share-offer-card>
               </div>
             ` : nothing}

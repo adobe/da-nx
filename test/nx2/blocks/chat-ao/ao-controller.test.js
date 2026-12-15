@@ -2058,8 +2058,25 @@ describe('ao-controller share-conversation offer acceptance', () => {
       type: 'share_conversation_offer', turn_id: 't1', data: { tool_use_id: 'c1', reason: '' },
     });
 
-    controller.markShareOfferAccepted();
+    controller.markShareOfferAccepted('c1');
 
     expect(updates.at(-1).pendingShareOffer).to.deep.include({ toolUseId: 'c1', accepted: true });
+  });
+
+  it('markShareOfferAccepted ignores a late accept for an offer that was replaced', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't2', data: { tool_use_id: 'c2', reason: '' },
+    });
+
+    controller.markShareOfferAccepted('c1');
+
+    expect(controller._pendingShareOffer.accepted).to.equal(undefined);
+  });
+
+  it('ignores an offer event without a tool_use_id', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent({ type: 'share_conversation_offer', turn_id: 't1', data: { reason: '' } });
+    expect(controller._pendingShareOffer).to.equal(undefined);
   });
 });
