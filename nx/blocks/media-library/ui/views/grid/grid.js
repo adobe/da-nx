@@ -1,5 +1,5 @@
-import { html, LitElement } from '../../../../../deps/ml-lit/dist/index.js';
-import { virtualize, grid } from '../../../../../deps/virtualizer/dist/index.js';
+import { html, LitElement, nothing, repeat } from '../../../../../deps/ml-lit/dist/index.js';
+import { virtualize, grid, virtualizerRef } from '../../../../../deps/virtualizer/dist/index.js';
 import { loadStyle } from '../../../../../../nx2/utils/utils.js';
 import { loadHrefSvg } from '../../../../../../nx2/utils/svg.js';
 import {
@@ -20,7 +20,9 @@ import {
   isDeliveryStandaloneUrl,
   convertToAemPage,
 } from '../../../core/urls.js';
-import { optimizeImageUrls, CARD_IMAGE_SIZES } from '../../../core/files.js';
+import {
+  optimizeImageUrls, CARD_IMAGE_SIZES, LIST_IMAGE_WIDTHS, LIST_IMAGE_SIZES,
+} from '../../../core/files.js';
 import '../../../../../public/sl/components.js';
 import {
   createMediaEventHandlers,
@@ -45,6 +47,11 @@ const ICONS = [
   `${nx}/img/icons/S2_Icon_Play_20_N.svg`,
   `${nx}/img/icons/C_Icon_Fragment.svg`,
   `${nx}/img/icons/S2_Icon_AlertCircle_18_N.svg`,
+  `${nx}/img/icons/C_Icon_Image_Info.svg`,
+];
+const LIST_ICONS = [
+  `${nx2}/public/icons/S2_Icon_ArrowDown_20_N.svg`,
+  `${nx2}/public/icons/S2_Icon_InfoCircle_20_N.svg`,
 ];
 
 class NxMediaGrid extends LitElement {
@@ -55,6 +62,12 @@ class NxMediaGrid extends LitElement {
     usePreviewDaLive: { type: Boolean },
     resultsBusy: { type: Boolean },
     pluginMode: { type: Boolean, reflect: true },
+    viewMode: { type: String },
+    listView: { attribute: false },
+    sortKey: { type: String },
+    sortDirection: { type: String },
+    sortDisabled: { type: Boolean },
+    _sourceMedia: { state: true },
   };
 
   constructor() {
@@ -63,25 +76,114 @@ class NxMediaGrid extends LitElement {
     this.iconsLoaded = false;
     this.usePreviewDaLive = false;
     this.resultsBusy = false;
+    this.sortKey = 'updated';
+    this.sortDirection = 'desc';
+    this.sortDisabled = false;
     this._loggedPreviewLoad = false;
     this._loggedPreviewError = false;
     this._previewErrorChecks = new Set();
-    /** Thumbnail `error` → hide card (same browser load; no extra request). */
     this._failedPreviewKeys = new Set();
   }
 
   getVisibleMediaData() {
-    if (!this.mediaData?.length) return [];
-    return this.mediaData.filter((m) => {
-      const k = m?.url ? getDedupeKey(m.url) : '';
-      if (!k) return true;
-      return !this._failedPreviewKeys.has(k);
-    });
+    return this.mediaData || [];
+  }
+
+  getMediaKey(media) {
+    const key = media?.url ? getDedupeKey(media.url) : (media?.hash || '');
+    return `${key}|${media?.doc ?? ''}`;
+  }
+
+  willUpdate(changedProperties) {
+    if (changedProperties.has('listView')) this.adoptStyles();
+    if (changedProperties.has('mediaData') || changedProperties.has('viewMode')) {
+      this.closeSourceInfo();
+    }
+    const sortChanged = ['sortKey', 'sortDirection']
+      .some((key) => changedProperties.has(key) && changedProperties.get(key) !== undefined);
+    if (sortChanged) {
+      const [first] = this.getVisibleMediaData();
+      this._viewAnchorKey = first ? this.getMediaKey(first) : undefined;
+      return;
+    }
+    if (changedProperties.has('mediaData')) {
+      this._viewAnchorKey = undefined;
+    } else if (changedProperties.has('viewMode')) {
+      const scroller = this.shadowRoot.querySelector('#grid-scroller');
+      const bounds = scroller?.getBoundingClientRect();
+      const visible = this.getVisibleMediaData();
+      const candidates = scroller ? [...scroller.querySelectorAll('[data-media-key]')] : [];
+      const anchor = candidates.find((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.bottom > bounds.top && rect.top < bounds.bottom
+          && visible.some((media) => this.getMediaKey(media) === element.dataset.mediaKey);
+      });
+      const previousAnchor = candidates
+        .find((element) => element.dataset.mediaKey === this._viewAnchorKey);
+      if (anchor && previousAnchor
+        && Math.abs(anchor.getBoundingClientRect().top
+          - previousAnchor.getBoundingClientRect().top) < 1) return;
+      this._viewAnchorKey = anchor?.dataset.mediaKey;
+    }
   }
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [sl, slComponents, style];
+    this.adoptStyles();
+  }
+
+  adoptStyles() {
+    this.shadowRoot.adoptedStyleSheets = [
+      sl, slComponents, style, ...(this.listView ? [this.listView.style] : []),
+    ];
+  }
+
+  disconnectedCallback() {
+    this._viewAnchorKey = undefined;
+    clearTimeout(this._sourceCloseTimeout);
+    super.disconnectedCallback();
+  }
+
+  handleSortChange(key) {
+    if (this.sortDisabled) return;
+    const initial = ['name', 'type'].includes(key) ? 'asc' : 'desc';
+    const toggled = this.sortDirection === 'asc' ? 'desc' : 'asc';
+    const direction = key === this.sortKey ? toggled : initial;
+    this.dispatchEvent(new CustomEvent('sort-change', { detail: { key, direction } }));
+  }
+
+  async showSourceInfo({ event, media, pinned = false }) {
+    if (this._sourcePinned && this._sourceMedia !== media && !pinned) return;
+    clearTimeout(this._sourceCloseTimeout);
+    const anchor = event.currentTarget;
+    this._sourcePinned = pinned || (this._sourceMedia === media && this._sourcePinned);
+    this._sourceMedia = media;
+    await this.updateComplete;
+    if (!anchor.isConnected || this._sourceMedia !== media) return;
+    this.shadowRoot.querySelector('#media-source-info')?.show({ anchor, placement: 'auto' });
+  }
+
+  handleSourceClick({ event, media }) {
+    if (this._sourceMedia === media && this._sourcePinned) {
+      this.closeSourceInfo();
+    } else {
+      this.showSourceInfo({ event, media, pinned: true });
+    }
+  }
+
+  scheduleSourceClose() {
+    clearTimeout(this._sourceCloseTimeout);
+    if (this._sourcePinned) return;
+    this._sourceCloseTimeout = setTimeout(() => {
+      if (!this._sourcePinned) this.closeSourceInfo();
+    }, 100);
+  }
+
+  closeSourceInfo() {
+    clearTimeout(this._sourceCloseTimeout);
+    this._sourcePinned = false;
+    this._sourceMedia = undefined;
+    this.shadowRoot?.querySelector('#media-source-info')?.close();
   }
 
   handleKeyDown(e) {
@@ -127,18 +229,20 @@ class NxMediaGrid extends LitElement {
     }
 
     if (handled) {
+      this._viewAnchorKey = undefined;
       e.preventDefault();
     }
   }
 
-  updated(changedProperties) {
+  async updated(changedProperties) {
     if (changedProperties.has('mediaData') && this.mediaData) {
       const keys = new Set(this.mediaData.map((m) => getDedupeKey(m?.url)).filter(Boolean));
       [...this._failedPreviewKeys].forEach((k) => {
         if (!keys.has(k)) this._failedPreviewKeys.delete(k);
       });
     }
-    if (changedProperties.has('mediaData') && this.mediaData?.length > 0 && !this.iconsLoaded) {
+    if (this.mediaData?.length > 0 && ((!this.iconsLoaded && changedProperties.has('mediaData'))
+      || (changedProperties.has('viewMode') && this.viewMode === 'list'))) {
       this.loadIcons();
       this.iconsLoaded = true;
     }
@@ -147,6 +251,24 @@ class NxMediaGrid extends LitElement {
       sizer.setAttribute('role', 'presentation');
       sizer.setAttribute('aria-hidden', 'true');
     }
+    if (!['viewMode', 'sortKey', 'sortDirection'].some((key) => changedProperties.has(key))) return;
+    const anchorKey = this._viewAnchorKey;
+    const scroller = this.shadowRoot.querySelector('#grid-scroller');
+    const virtualizer = scroller?.[virtualizerRef];
+    if (!anchorKey || !virtualizer) return;
+    try {
+      await virtualizer.layoutComplete;
+    } catch (error) {
+      if (error === 'disconnected') return;
+      throw error;
+    }
+    if (this._viewAnchorKey !== anchorKey
+      || scroller !== this.shadowRoot.querySelector('#grid-scroller')) return;
+    const index = this.getVisibleMediaData()
+      .findIndex((media) => this.getMediaKey(media) === anchorKey);
+    virtualizer.element(index)?.scrollIntoView({
+      block: 'start', inline: 'nearest', container: 'nearest',
+    });
   }
 
   render() {
@@ -155,25 +277,67 @@ class NxMediaGrid extends LitElement {
       return html``;
     }
 
+    const isList = this.viewMode === 'list' && this.listView;
+    return html`
+      <div class="media-results ${isList ? 'list-view' : ''}"
+        role="${isList ? 'table' : nothing}"
+        aria-label="${isList ? getMessage('UI_MEDIA_RESULTS') : nothing}"
+        aria-rowcount="${isList ? visible.length + 1 : nothing}">
+      ${isList ? this.listView.renderListHeader({
+    sortKey: this.sortKey,
+    sortDirection: this.sortDirection,
+    sortDisabled: this.sortDisabled,
+    onSort: (key) => this.handleSortChange(key),
+  }) : nothing}
+      ${repeat([isList ? 'list' : 'grid'], (mode) => mode, () => this.renderScroller({ visible, isList }))}
+      ${isList ? this.listView.renderSourceInfo({
+    media: this._sourceMedia,
+    onEnter: () => clearTimeout(this._sourceCloseTimeout),
+    onLeave: () => this.scheduleSourceClose(),
+    onClose: () => {
+      this._sourcePinned = false;
+      this._sourceMedia = undefined;
+    },
+  }) : nothing}
+      </div>
+    `;
+  }
+
+  renderScroller({ visible, isList }) {
     return html`
       <main
         class="media-main"
         id="grid-scroller"
+        style="min-height: 0"
         aria-label="${getMessage('UI_MEDIA_RESULTS')}"
         aria-busy="${this.resultsBusy}"
+        role="${isList ? 'rowgroup' : nothing}"
         tabindex="0"
         @keydown=${this.handleKeyDown}
+        @scroll=${this.closeSourceInfo}
+        @wheel=${() => { this._viewAnchorKey = undefined; }}
+        @touchstart=${() => { this._viewAnchorKey = undefined; }}
+        @pointerdown=${() => { this._viewAnchorKey = undefined; }}
       >
         ${virtualize({
     items: visible,
-    renderItem: (media) => this.renderMediaCard(media),
-    keyFunction: (media) => {
-      const key = media?.url ? getDedupeKey(media.url) : (media?.hash || '');
-      const doc = media?.doc ?? '';
-      return `${key}|${doc}`;
-    },
+    renderItem: (media, index) => (isList ? this.listView.renderMediaRow({
+      media,
+      org: this.org,
+      repo: this.repo,
+      index,
+      key: this.getMediaKey(media),
+      preview: this.renderMediaPreview(media),
+      eventHandlers: this.eventHandlers,
+      pluginMode: this.pluginMode || isMediaLibraryPluginMode(),
+      sourceMedia: this._sourceMedia,
+      onSourceShow: (options) => this.showSourceInfo(options),
+      onSourceLeave: () => this.scheduleSourceClose(),
+      onSourceClick: (options) => this.handleSourceClick(options),
+    }) : this.renderMediaCard(media)),
+    keyFunction: (media) => this.getMediaKey(media),
     scroller: true,
-    layout: grid({
+    layout: isList ? {} : grid({
       gap: '24px',
       minColumnWidth: '240px',
       maxColumnWidth: '350px',
@@ -198,7 +362,7 @@ class NxMediaGrid extends LitElement {
     const openLabel = getMessage('UI_VIEW_MEDIA_DETAILS', { name: getMediaCardLabel(media) });
 
     return html`
-      <div class="media-card" role="listitem" aria-label="${cardLabel}">
+      <div class="media-card" role="listitem" aria-label="${cardLabel}" data-media-key="${this.getMediaKey(media)}">
         <div class="media-preview">
           ${this.renderMediaPreview(media)}
         </div>
@@ -232,6 +396,15 @@ class NxMediaGrid extends LitElement {
 
   renderMediaPreview(media) {
     const resolvedUrl = resolveMediaUrl(media?.url, this.org, this.repo, this.usePreviewDaLive);
+    const isList = this.viewMode === 'list';
+    const smallRendition = isList
+      && isDeliveryStandaloneUrl(convertToAemPage(resolvedUrl), this.org, this.repo)
+      && isImage(resolvedUrl)
+      ? optimizeImageUrls(resolvedUrl, LIST_IMAGE_WIDTHS) : null;
+
+    if (this._failedPreviewKeys.has(getDedupeKey(media.url)) || (isList && !smallRendition)) {
+      return this.renderMediaPlaceholder(media, resolvedUrl);
+    }
 
     if (isExternalVideoUrl(resolvedUrl)) {
       const thumbnailUrl = getVideoThumbnail(resolvedUrl);
@@ -239,14 +412,7 @@ class NxMediaGrid extends LitElement {
         <div class="video-preview-container">
           ${thumbnailUrl ? html`
             <img src="${thumbnailUrl}" alt="Video thumbnail" class="video-thumbnail" loading="lazy" decoding="async">
-          ` : html`
-            <div class="placeholder-full video-placeholder">
-              <svg class="placeholder-icon" viewBox="0 0 20 20">
-                <use href="#S2_Icon_Play_20_N"></use>
-              </svg>
-              <span class="placeholder-label">Video</span>
-            </div>
-          `}
+          ` : this.renderMediaPlaceholder(media, resolvedUrl)}
           <div class="video-overlay">
             <svg class="play-icon" viewBox="0 0 20 20">
               <use href="#S2_Icon_Play_20_N"></use>
@@ -257,26 +423,21 @@ class NxMediaGrid extends LitElement {
     }
 
     if (isFragmentMedia(media)) {
-      return html`
-        <div class="placeholder-full fragment-placeholder">
-          <svg class="placeholder-icon fragment-icon" viewBox="0 0 60 60">
-            <use href="#C_Icon_Fragment"></use>
-          </svg>
-          <span class="placeholder-label">${getMediaCardLabel(media)}</span>
-        </div>
-      `;
+      return this.renderMediaPlaceholder(media, resolvedUrl);
     }
 
     if (isImage(resolvedUrl) || (media.type === MediaType.IMAGE && isExternalUrl(resolvedUrl))) {
-      const optimized = !isExternalUrl(resolvedUrl) ? optimizeImageUrls(resolvedUrl) : null;
+      const optimized = smallRendition || (!isExternalUrl(resolvedUrl)
+        ? optimizeImageUrls(resolvedUrl) : null);
+      const sizes = isList ? LIST_IMAGE_SIZES : CARD_IMAGE_SIZES;
       if (optimized) {
         return html`
           <picture>
-            <source type="image/webp" srcset="${optimized.webpSrcset}" sizes="${CARD_IMAGE_SIZES}">
+            <source type="image/webp" srcset="${optimized.webpSrcset}" sizes="${sizes}">
             <img
               src="${optimized.fallbackUrl}"
               srcset="${optimized.fallbackSrcset}"
-              sizes="${CARD_IMAGE_SIZES}"
+              sizes="${sizes}"
               alt=""
               loading="lazy"
               decoding="async"
@@ -313,6 +474,20 @@ class NxMediaGrid extends LitElement {
       `;
     }
 
+    return this.renderMediaPlaceholder(media, resolvedUrl);
+  }
+
+  renderMediaPlaceholder(media, resolvedUrl) {
+    if (isFragmentMedia(media)) {
+      return html`
+        <div class="placeholder-full fragment-placeholder">
+          <svg class="placeholder-icon fragment-icon" viewBox="0 0 60 60">
+            <use href="#C_Icon_Fragment"></use>
+          </svg>
+          <span class="placeholder-label">${getMediaCardLabel(media)}</span>
+        </div>
+      `;
+    }
     if (isPdfUrl(resolvedUrl)) {
       return html`
         <div class="placeholder-full pdf-placeholder">
@@ -325,21 +500,37 @@ class NxMediaGrid extends LitElement {
         </div>
       `;
     }
-
+    if (isVideo(resolvedUrl) || isExternalVideoUrl(resolvedUrl)) {
+      return html`
+        <div class="placeholder-full video-placeholder">
+          <svg class="placeholder-icon" viewBox="0 0 20 20"><use href="#S2_Icon_Play_20_N"></use></svg>
+          <span class="placeholder-label">Video</span>
+        </div>
+      `;
+    }
+    if (isImage(resolvedUrl) || media.type === MediaType.IMAGE) {
+      return html`
+        <div class="placeholder-full">
+          <svg class="placeholder-icon" viewBox="0 0 20 17"><use href="#C_Icon_Image_Info"></use></svg>
+        </div>
+      `;
+    }
     return staticTemplates.unknownPlaceholder;
   }
 
   async loadIcons() {
-    const existingIcons = this.shadowRoot.querySelectorAll('svg[id]');
+    const existingIcons = this.shadowRoot.querySelectorAll('svg[id], svg [id]');
     const loadedIconIds = Array.from(existingIcons).map((icon) => icon.id);
-    const missingIcons = ICONS.filter((iconPath) => {
+    const iconPaths = this.viewMode === 'list' ? [...ICONS, ...LIST_ICONS] : ICONS;
+    const missingIcons = iconPaths.filter((iconPath) => {
       const iconId = iconPath.split('/').pop().replace('.svg', '');
       return !loadedIconIds.includes(iconId);
     });
 
     if (missingIcons.length > 0) {
       const icons = (await Promise.all(missingIcons.map(loadHrefSvg)))
-        .filter(Boolean)
+        .filter((svg) => svg
+          && !this.shadowRoot.getElementById(svg.id || svg.querySelector('[id]')?.id))
         .map((svg) => svg.cloneNode(true));
       this.shadowRoot.append(...icons);
     }

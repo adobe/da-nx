@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { setViewport } from '@web/test-runner-commands';
 import sinon from 'sinon';
 import '../../../nx/blocks/media-library/media-library.js';
 import { getAppState, updateAppState } from '../../../nx/blocks/media-library/core/state.js';
@@ -10,6 +11,7 @@ describe('media-library startup', () => {
   let originalFetch;
   let originalImsSession;
   let originalHref;
+  let originalView;
 
   beforeEach(() => {
     clearMediaHashRuntimeHost();
@@ -17,6 +19,8 @@ describe('media-library startup', () => {
     originalFetch = window.fetch;
     originalImsSession = localStorage.getItem('nx-ims');
     originalHref = window.location.href;
+    originalView = localStorage.getItem('media-library-view');
+    localStorage.removeItem('media-library-view');
     window.history.replaceState({}, '', '/apps/media-library#/org/site');
     el = document.createElement('nx-media-library');
     el.sitePath = '/org/site';
@@ -27,6 +31,11 @@ describe('media-library startup', () => {
     clearMediaHashRuntimeHost();
     window.history.replaceState({}, '', originalHref);
     window.fetch = originalFetch;
+    if (originalView === null) {
+      localStorage.removeItem('media-library-view');
+    } else {
+      localStorage.setItem('media-library-view', originalView);
+    }
     if (originalImsSession === null) {
       localStorage.removeItem('nx-ims');
     } else {
@@ -34,6 +43,188 @@ describe('media-library startup', () => {
     }
     updateAppState(originalState);
     sinon.restore();
+  });
+
+  it('restores List preference without rendering Grid while the List renderer loads', async () => {
+    localStorage.setItem('media-library-view', JSON.stringify('list'));
+    el = document.createElement('nx-media-library');
+    el.sitePath = '/org/site';
+    el._hasHydrated = true;
+    el.siteAuthInfo = { requiresAuth: false };
+    sinon.stub(el, 'initialize');
+    const ready = Promise.withResolvers();
+    el._listViewPromise = ready.promise;
+    const loading = sinon.spy(el, 'loadListView');
+    document.body.append(el);
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('nx-media-grid')).to.equal(null);
+    updateAppState({
+      isValidating: false,
+      sitePathValid: true,
+      isLoadingData: false,
+      isIndexing: false,
+      selectedFilterType: 'fragments',
+      mediaData: [{ url: '/fragments/card', hash: '/fragments/card', type: 'fragment' }],
+    });
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('[role="status"]').textContent.trim())
+      .to.equal('Loading List view...');
+    expect(el.shadowRoot.querySelector('nx-media-grid')).to.equal(null);
+    const topbar = el.shadowRoot.querySelector('nx-media-topbar');
+    await topbar.updateComplete;
+    expect(topbar.shadowRoot.querySelector('[aria-label="List view"]').getAttribute('aria-pressed'))
+      .to.equal('true');
+    ready.resolve(await import('../../../nx/blocks/media-library/ui/views/grid/list.js'));
+    await loading.firstCall.returnValue;
+    await el.updateComplete;
+    const grid = el.shadowRoot.querySelector('nx-media-grid');
+    await grid.updateComplete;
+    expect(grid.shadowRoot.querySelector('[role="table"]').getAttribute('aria-rowcount')).to.equal('2');
+    expect(grid.shadowRoot.querySelector('.media-card')).to.equal(null);
+  });
+
+  [
+    { view: 'grid', width: 800 },
+    { view: 'list', width: 800 },
+    { view: 'grid', width: 560 },
+    { view: 'list', width: 560 },
+  ].forEach(({ view, width }) => {
+    it(`keeps the toolbar visible when focusing ${view} inside a ${width}px app shell`, async () => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      await setViewport({ width, height: 720 });
+      const bodyClass = document.body.className;
+      const outer = document.createElement('main');
+      outer.style.cssText = 'height: 400px; overflow: hidden;';
+      const section = document.createElement('div');
+      section.className = 'section';
+      const block = document.createElement('div');
+      block.className = 'nx-media-library';
+      section.append(block);
+      outer.append(section);
+      document.body.classList.add('nx-app');
+      document.body.append(outer);
+      try {
+        sinon.stub(el, 'initialize');
+        el._hasHydrated = true;
+        el._viewMode = view;
+        if (view === 'list') {
+          el._listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+        }
+        el.siteAuthInfo = { requiresAuth: false };
+        block.append(el);
+        await el.updateComplete;
+        updateAppState({
+          isValidating: false,
+          sitePathValid: true,
+          isLoadingData: false,
+          isIndexing: false,
+          selectedFilterType: 'fragments',
+          searchQuery: '',
+          selectedDocument: null,
+          selectedFolder: null,
+          mediaData: Array.from({ length: 60 }, (_, i) => ({
+            url: `/fragments/item-${i}`, hash: `/fragments/item-${i}`, type: 'fragment',
+          })),
+        });
+        await el.updateComplete;
+        const grid = el.shadowRoot.querySelector('nx-media-grid');
+        expect(grid, el.shadowRoot.textContent).not.to.equal(null);
+        await grid.updateComplete;
+        expect(el.getBoundingClientRect().height).to.be.closeTo(outer.clientHeight, 1);
+        const scroller = grid.shadowRoot.querySelector('#grid-scroller');
+        expect(scroller.getBoundingClientRect().bottom)
+          .to.be.at.most(outer.getBoundingClientRect().bottom + 1);
+        scroller.focus();
+        expect(outer.scrollTop).to.equal(0);
+      } finally {
+        el.remove();
+        outer.remove();
+        document.body.className = bodyClass;
+        await setViewport(viewport);
+      }
+    });
+  });
+
+  it('normalizes legacy links from progressive chunks and background updates', async () => {
+    sinon.stub(el, 'initialize');
+    el._hasHydrated = true;
+    document.body.append(el);
+    await el.updateComplete;
+    el.siteAuthInfo = { requiresAuth: false };
+    const expected = [
+      'https://da.live/#/org/site/fragments/a',
+      'https://example.com/fragments/b',
+    ];
+    const entries = expected.map((url) => ({
+      url: `https://main--site--org.aem.page${url}`,
+      hash: url,
+      type: 'fragment',
+    }));
+    window.fetch = sinon.stub().callsFake(async (href, options) => {
+      if (href.endsWith('/index-meta.json')) {
+        return Response.json({ data: [{ chunked: true, chunkCount: 2 }] });
+      }
+      const match = href.match(/\/index-(\d+)\.json$/);
+      if (match) {
+        const index = Number(match[1]);
+        return Response.json({ media: { data: [entries[index]] } });
+      }
+      return originalFetch(href, options);
+    });
+    const updates = [];
+    const applyData = el.setMediaData.bind(el);
+    sinon.stub(el, 'setMediaData').callsFake(async (items) => {
+      await applyData(items);
+      updates.push(getAppState().mediaData.map((item) => item.url));
+    });
+    await el.loadMediaData();
+    expect(updates).to.deep.equal([[expected[0]], expected]);
+    await el.setMediaData(entries);
+    expect(getAppState().mediaData.map((item) => item.url)).to.deep.equal(expected);
+  });
+
+  it('remembers view changes and shares ordering across views and details without refiltering', async () => {
+    const mediaData = [
+      { url: '/media_a.png', hash: 'a', name: 'Alpha.png', timestamp: 1 },
+      { url: '/media_b.png', hash: 'b', name: 'Beta.png', timestamp: 2 },
+    ];
+    el._appState = {
+      ...originalState,
+      mediaData,
+      isIndexing: false,
+      isProgressiveLoading: false,
+      isLoadingData: false,
+    };
+    el._filteredDataCache = mediaData;
+    expect(el.displayMediaData).to.deep.equal([mediaData[1], mediaData[0]]);
+    el.handleSortChange({ detail: { key: 'name', direction: 'asc' } });
+    expect(el.displayMediaData).to.deep.equal(mediaData);
+    expect(el.filteredMediaData).to.equal(mediaData);
+    const ordered = el.displayMediaData;
+    await el.handleViewChange({ detail: { value: 'list' } });
+    expect(el.displayMediaData).to.equal(ordered);
+    expect(el.filteredMediaData).to.equal(mediaData);
+    expect(JSON.parse(localStorage.getItem('media-library-view'))).to.equal('list');
+    await el.handleViewChange({ detail: { value: 'grid' } });
+    expect(el.displayMediaData).to.equal(ordered);
+    expect(el.filteredMediaData).to.equal(mediaData);
+    expect(JSON.parse(localStorage.getItem('media-library-view'))).to.equal('grid');
+    const modal = { show: sinon.spy() };
+    await el.handleMediaClick.call({
+      _appState: el._appState,
+      displayMediaData: el.displayMediaData,
+      shadowRoot: { querySelector: () => modal },
+    }, { detail: { media: mediaData[0] } });
+    expect(modal.show.firstCall.args[0].navigationItems).to.deep.equal(mediaData);
+  });
+
+  it('defers custom ordering and ignores sort changes while progressive results are arriving', () => {
+    const mediaData = [{ url: '/media_z.png', name: 'Z.png' }, { url: '/media_a.png', name: 'A.png' }];
+    el._appState = { ...originalState, mediaData, isProgressiveLoading: true };
+    el._filteredDataCache = mediaData;
+    const display = el.displayMediaData;
+    el.handleSortChange({ detail: { key: 'name', direction: 'asc' } });
+    expect(el.displayMediaData).to.equal(display);
   });
 
   it('resolves a deep-linked preview before processed library data is ready', () => {

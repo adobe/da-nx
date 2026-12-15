@@ -2,6 +2,9 @@ const CARD_IMAGE_WIDTHS = [400, 500, 750];
 
 export const CARD_IMAGE_SIZES = '(max-width: 480px) 100vw, (max-width: 768px) 50vw, 300px';
 
+export const LIST_IMAGE_WIDTHS = [48, 96];
+export const LIST_IMAGE_SIZES = '48px';
+
 export function formatFileSize(bytes) {
   if (bytes === 0) return '0 Bytes';
 

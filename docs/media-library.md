@@ -1,5 +1,80 @@
 # Media Library image insertion
 
+## Grid and List views
+
+The view selector changes presentation only. Both views use the same search,
+filters, progressive results, ordering, reference counts, Copy/Insert actions,
+and details dialog. The browser remembers the last selected view across sites
+under `media-library-view`; new browsers default to Grid.
+List-only styles live in `ui/views/grid/list.css`, loaded with the lazy List
+renderer and adopted after the shared styles in the same results component.
+Grid-only sessions do not load this stylesheet, and shared rules are not duplicated.
+The search input and result/loading status remain centered as a group, with
+24px of horizontal separation.
+
+List always includes 48px thumbnails, requesting 48px or 96px raster renditions
+from the site's standard preview host (or authenticated preview host). It does
+not download original external images, SVGs, or video posters, or preload video
+metadata. Those resources use type placeholders until opened in details.
+Failed thumbnails retain their Grid card or List row with a type placeholder.
+Keeping those slots stable prevents a run of failures from pulling the entire
+library into view and requesting every thumbnail. Switching views does not retry
+these failed thumbnails.
+
+List shows the name, filter-aligned category (Image, SVG, Video, PDF,
+or Fragment), references, and update time. External categories include their
+origin, such as External image or External video, using the same site-boundary
+check as the External filter. External YouTube and Vimeo names show the provider
+and video ID, and external PDFs show the filename rather than the path. These
+labels require no metadata requests and leave original Copy/Insert URLs intact.
+Information and Copy/Insert icons occupy fixed-width slots at the right edge
+of the Name column, with long names truncated before them rather than shifting
+the controls. Desktop rows leave 48px between the actions and Type, keeping
+Type labels left-aligned nearer the reference counts, while
+References uses a compact 80px column that still fits its heading and sort arrow,
+shifted 12px toward Type when that column is visible.
+There is no separate Actions column. Hover or focus the
+information icon to see cached source paths or the full external URL, without
+repeating the row name or type; clicking pins the popup
+for touch or text selection. Escape, an outside click, or scrolling dismisses it.
+No additional source requests are made. The update time uses the indexed modified
+timestamp, falling back to discovery time; it is not fetched from the source.
+Narrow layouts hide the date and compact the metadata.
+List colors use adaptive Spectrum tokens directly. Text maintains at least
+4.5:1 contrast in light and dark modes, including focused and hovered rows.
+
+Name, Type, References, and Updated headers sort in both directions. Inactive
+headers show a neutral up/down indicator; the active header shows its direction.
+Name sorting
+uses the displayed name with natural numeric ordering; reference counts sort
+numerically. Equal values retain their existing relative order and unknown
+numeric values stay last. The selected order applies to Grid and details
+navigation too, and survives searches, filters, and view switches for the current
+page session. Reload starts with the existing newest-first order.
+Sort changes are disabled during discovery or loading to preserve progressive
+results. An explicit sort change returns to the first result.
+Sorting and date formatting reuse Intl formatters, and List reuses each thumbnail's
+optimized URLs rather than rebuilding the same rendition data during rendering.
+
+Switching layouts tracks the first visible resource by its existing media key
+and uses the virtualizer's public scrolling API after layout completes. In Grid,
+that resource shares the first visible row with its neighbors. User scrolling,
+search, and filter changes release the layout-switch anchor.
+Scroll restoration runs only for sort or layout changes, not Source-popup updates.
+After keyboard navigation moves the viewport, the next layout switch captures
+the current visible resource rather than restoring an old sort anchor.
+
+Both views fill the available shell height rather than the viewport, keeping
+scrolling inside the results so ordinary focus does not move the toolbar away.
+The scroller supplies an inline zero minimum height to prevent the virtualizer's
+150px default from overflowing short containers.
+
+Absolute fragment links retain their original host during indexing. Existing
+indexes with a site origin accidentally prepended to an absolute HTTP(S) link are
+repaired when read, without rewriting the index or requiring rediscovery.
+Normalization runs at the UI data boundary for progressive chunks and background
+updates too, so later results cannot restore the malformed URLs.
+
 ## Hashed-media preview routing
 
 The app and plugin resolve hashed media through the site's standard
@@ -22,6 +97,10 @@ the image again. A 401 or 403 from preview login or the image check shows an
 site-owned images are also checked; external images and missing images do not
 trigger the access message.
 When no site-owned images are available, the library opens without this check.
+
+Protected raster-image verification requests use a 96px rendition rather than
+downloading the original image. SVG checks retain their original URL because
+the image optimizer does not provide SVG renditions.
 
 The message links to the site's `.aem.page` preview and advises checking access
 with a site administrator. Opening `.aem.page` does not itself establish a

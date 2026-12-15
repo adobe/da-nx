@@ -4,6 +4,11 @@
   color-scheme: light dark;
 }
 
+.media-results {
+  height: 100%;
+  container-type: inline-size;
+}
+
 svg.icon {
   width: 20px;
   height: 20px;
@@ -116,7 +121,7 @@ svg.icon {
 }
 
 .media-main {
-  height: calc(100vh - 130px);
+  height: 100%;
   overflow-y: auto;
   position: relative;
   contain: layout;

@@ -6,7 +6,8 @@ import {
   validateSitePath, getBasePath, resolveAbsolutePath, normalizeSitePath, parseSitePathFromHash,
   parseRouteState, buildUrlWithState, getMediaLibraryAppHref,
 } from './core/paths.js';
-import { saveRecentSite } from './core/storage.js';
+import { saveRecentSite, getLocalStorageItem, setLocalStorageItem } from './core/storage.js';
+import { Storage } from './core/constants.js';
 import {
   getCanonicalMediaTimestamp,
   getMediaLibraryHostMode,
@@ -17,7 +18,7 @@ import {
   verifyPreviewImage,
 } from './core/utils.js';
 import {
-  getDedupeKey, setMediaHashRuntimeHosts, clearMediaHashRuntimeHost,
+  getDedupeKey, setMediaHashRuntimeHosts, clearMediaHashRuntimeHost, canonicalizeMediaUrl,
 } from './core/urls.js';
 import {
   isIndexedExternalMediaEntry,
@@ -34,6 +35,7 @@ import {
   initializeProcessedData,
 } from './ui/filters.js';
 import { loadPinnedFolders, savePinnedFolders } from './ui/pin.js';
+import { sortMediaResults } from './ui/sort.js';
 import {
   getAppState, updateAppState, onStateChange, showNotification, dismissNotification,
 } from './core/state.js';
@@ -119,6 +121,11 @@ class NxMediaLibrary extends LitElement {
     siteAuthInfo: { state: true },
     _previewChecking: { state: true },
     _appState: { state: true },
+    _viewMode: { state: true },
+    _listView: { state: true },
+    _viewLoading: { state: true },
+    _viewLoadFailed: { state: true },
+    _sort: { state: true },
   };
 
   constructor() {
@@ -133,12 +140,15 @@ class NxMediaLibrary extends LitElement {
     this._urlStateUnsubscribe = null;
     this._modalResolveUnsubscribe = null;
     this._hasHydrated = false;
+    this._viewMode = getLocalStorageItem(Storage.MEDIA_VIEW) === 'list' ? 'list' : 'grid';
+    this._sort = { key: 'updated', direction: 'desc' };
   }
 
   connectedCallback() {
     super.connectedCallback();
     installMediaLibraryShellStyles();
     this.shadowRoot.adoptedStyleSheets = [sl, slComponents, topbarStyles, style];
+    if (this._viewMode === 'list') this.loadListView();
 
     this._unsubscribe = onStateChange(MEDIA_LIBRARY_STATE_KEYS, (state) => {
       if (state.progressiveMediaData?.length) {
@@ -196,6 +206,9 @@ class NxMediaLibrary extends LitElement {
         this._filteredDataCache = null;
         this._displayDataCache = null;
         this._resultSummaryCache = null;
+      } else if (['isProgressiveLoading', 'isLoadingData', 'isBackgroundRefreshInProgress']
+        .some((key) => oldState[key] !== this._appState[key])) {
+        this._displayDataCache = null;
       }
     }
   }
@@ -252,6 +265,32 @@ class NxMediaLibrary extends LitElement {
     if (!this.sitePath) return null;
     const [org] = this.sitePath.split('/').slice(1, 3);
     return org;
+  }
+
+  async loadListView() {
+    this._viewLoading = true;
+    this._viewLoadFailed = false;
+    try {
+      this._listViewPromise ??= import('./ui/views/grid/list.js');
+      this._listView = await this._listViewPromise;
+      return true;
+    } catch {
+      this._listViewPromise = null;
+      this._viewLoadFailed = true;
+      showNotification(getMessage('NOTIFY_ERROR'), getMessage('UI_LIST_VIEW_FAILED'), 'danger');
+      return false;
+    } finally {
+      this._viewLoading = false;
+    }
+  }
+
+  async handleViewChange({ detail: { value } }) {
+    if (value !== 'grid' && value !== 'list') throw new Error('Unsupported media view');
+    if (value === 'list' && !this._listView && !await this.loadListView()) return;
+    this._viewMode = value;
+    if (!setLocalStorageItem(Storage.MEDIA_VIEW, value)) {
+      showNotification(getMessage('NOTIFY_WARNING'), getMessage('UI_VIEW_PREFERENCE_FAILED'), 'warning');
+    }
   }
 
   get repo() {
@@ -319,8 +358,24 @@ class NxMediaLibrary extends LitElement {
       displayData = deduplicateMediaByHash(displayData);
     }
 
+    if (!this.sortingDisabled && (this._sort.key !== 'updated' || this._sort.direction !== 'desc')) {
+      displayData = sortMediaResults({
+        mediaData: displayData, ...this._sort, org: this.org, repo: this.repo,
+      });
+    }
     this._displayDataCache = displayData;
     return this._displayDataCache;
+  }
+
+  get sortingDisabled() {
+    return !!(this._appState.isIndexing || this._appState.isBackgroundRefreshInProgress
+      || this._appState.isProgressiveLoading || this._appState.isLoadingData);
+  }
+
+  handleSortChange({ detail }) {
+    if (this.sortingDisabled) return;
+    this._sort = { key: detail.key, direction: detail.direction };
+    this._displayDataCache = null;
   }
 
   get resultSummary() {
@@ -771,7 +826,10 @@ class NxMediaLibrary extends LitElement {
     updateAppState({ indexLockedByOther: false });
     const basePath = getBasePath();
 
-    const sanitizedMediaData = rawData.filter((item) => (
+    const sanitizedMediaData = rawData.map((item) => {
+      const url = canonicalizeMediaUrl(item.url, this.org, this.repo);
+      return url === item.url ? item : { ...item, url };
+    }).filter((item) => (
       !isIndexedExternalMediaOperation(item) || isIndexedExternalMediaEntry(item)
     ));
 
@@ -816,7 +874,9 @@ class NxMediaLibrary extends LitElement {
     }
 
     const hrefs = [...new Set(mediaData
-      .map((item) => getSitePreviewImageUrl(item, this.org, this.repo))
+      .map((item) => getSitePreviewImageUrl(item, this.org, this.repo, {
+        rasterOnly: this._viewMode === 'list',
+      }))
       .filter(Boolean))];
     if (!hrefs.length) {
       this._previewChecking = false;
@@ -912,6 +972,9 @@ class NxMediaLibrary extends LitElement {
             .isProgressiveLoading=${this._appState.isProgressiveLoading}
             .org=${this._appState.org}
             .repo=${this._appState.repo}
+            .viewMode=${this._viewMode}
+            .viewLoading=${this._viewLoading}
+            @view-change=${this.handleViewChange}
             @search=${this.handleSearch}
             @clear-search=${this.handleClearSearch}
             @pin-search=${this.handlePinFolder}
@@ -987,6 +1050,16 @@ class NxMediaLibrary extends LitElement {
   }
 
   renderCurrentView() {
+    if (this._viewMode === 'list' && !this._listView) {
+      return html`
+        <div class="indexing-state" role="status">
+          <p>${getMessage(this._viewLoadFailed ? 'UI_LIST_VIEW_FAILED' : 'UI_LOADING_LIST_VIEW')}</p>
+          ${this._viewLoadFailed ? html`
+            <button type="button" class="view-btn" @click=${this.loadListView}>${getMessage('UI_REFRESH')}</button>
+          ` : ''}
+        </div>
+      `;
+    }
     const hasData = this._appState.mediaData?.length > 0;
     const filteredData = this.filteredMediaData;
     const hasFilteredData = filteredData?.length > 0;
@@ -1032,6 +1105,12 @@ class NxMediaLibrary extends LitElement {
         .usePreviewDaLive=${this.siteAuthInfo?.requiresAuth || false}
         .resultsBusy=${resultsBusy}
         .pluginMode=${pluginMode}
+        .viewMode=${this._viewMode}
+        .listView=${this._listView}
+        .sortKey=${this._sort.key}
+        .sortDirection=${this._sort.direction}
+        .sortDisabled=${this.sortingDisabled}
+        @sort-change=${this.handleSortChange}
         @mediaClick=${this.handleMediaClick}
         @mediaCopy=${this.handleMediaCopy}
         @preview-access-error=${this.handlePreviewAccessError}

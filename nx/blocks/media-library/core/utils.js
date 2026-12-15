@@ -4,6 +4,7 @@ import {
 } from './urls.js';
 import { previewLogin } from '../../../../nx2/utils/site-origin.js';
 import { isImage } from './media.js';
+import { optimizeImageUrls, LIST_IMAGE_WIDTHS } from './files.js';
 import { ErrorCodes, logMediaLibraryError } from './errors.js';
 import { getMessage } from './messages.js';
 import {
@@ -11,19 +12,21 @@ import {
   sortMediaData as _sortMediaData,
 } from '../indexing/parse-utils.js';
 
-export function formatDateTime(isoString) {
-  if (!isoString) return 'Unknown';
+const dateTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true,
+});
+
+export function formatDateTime(value) {
+  if (!value) return 'Unknown';
 
   try {
-    const date = new Date(isoString);
-    return date.toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    });
+    const date = value instanceof Date ? value : new Date(value);
+    return dateTimeFormatter.format(date);
   } catch {
     return 'Invalid Date';
   }
@@ -161,9 +164,10 @@ export async function livePreviewLogin(owner, repo) {
   return !!result.ok;
 }
 
-export function getSitePreviewImageUrl(media, org, repo) {
+export function getSitePreviewImageUrl(media, org, repo, { rasterOnly = false } = {}) {
   if (!isImage(media?.url)
     || !isDeliveryStandaloneUrl(convertToAemPage(media.url), org, repo)) return null;
+  if (rasterOnly && !optimizeImageUrls(media.url, LIST_IMAGE_WIDTHS)) return null;
   const url = new URL(resolveMediaUrl(media.url, org, repo));
   const siteHost = `main--${repo}--${org}`;
   if (![`${siteHost}${Domains.AEM_PAGE}`, `${siteHost}${Domains.AEM_LIVE}`].includes(url.hostname)) return null;
@@ -173,7 +177,8 @@ export function getSitePreviewImageUrl(media, org, repo) {
 
 export async function checkPreviewImage(href) {
   try {
-    const response = await fetch(href, { credentials: 'include', cache: 'no-store' });
+    const imageHref = optimizeImageUrls(href, LIST_IMAGE_WIDTHS)?.fallbackUrl || href;
+    const response = await fetch(imageHref, { credentials: 'include', cache: 'no-store' });
     debugLog('Preview image access check', { status: response.status });
     if (response.status === 401 || response.status === 403) {
       return { authFailed: true, status: response.status };

@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
-import { sendKeys } from '@web/test-runner-commands';
+import { sendKeys, sendMouse } from '@web/test-runner-commands';
 import sinon from 'sinon';
+import { getDedupeKey } from '../../../nx/blocks/media-library/core/urls.js';
 import { buildMediaIndexStructures } from '../../../nx/blocks/media-library/ui/data.js';
 import '../../../nx/blocks/media-library/ui/views/grid/grid.js';
 
@@ -24,18 +25,121 @@ describe('media reference counts', () => {
   });
 });
 
-async function waitForCards(el, count = MEDIA.length) {
-  for (let i = 0; i < 50; i += 1) {
-    if (i > 0 && el.shadowRoot.querySelectorAll('.media-open').length === count) return;
+describe('media result ordering', () => {
+  it('sorts the displayed names naturally without mutating results', async () => {
+    const { sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { url: '/media_a.png', name: 'a.png', displayName: 'Photo 10.png' },
+      { url: '/media_z.png', name: 'z.png', displayName: 'photo 2.png' },
+    ];
+    expect(sortMediaResults({ mediaData, key: 'name', direction: 'asc' }))
+      .to.deep.equal([mediaData[1], mediaData[0]]);
+    expect(mediaData[0].name).to.equal('a.png');
+  });
+
+  it('uses filter-aligned categories and sorts them alphabetically in either direction', async () => {
+    const { getMediaCategoryLabel, sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { url: '/media_photo.jpg', type: 'image' },
+      { url: '/media_icon.svg', type: 'image' },
+      { url: '/media_clip.mp4', type: 'video' },
+      { url: '/guide.pdf', type: 'document' },
+      { url: '/fragments/card', type: 'fragment' },
+    ];
+    expect(mediaData.map((media) => getMediaCategoryLabel({ media })))
+      .to.deep.equal(['Image', 'SVG', 'Video', 'PDF', 'Fragment']);
+    const expected = [mediaData[4], mediaData[0], mediaData[3], mediaData[1], mediaData[2]];
+    expect(sortMediaResults({ mediaData, key: 'type', direction: 'asc' })).to.deep.equal(expected);
+    expect(sortMediaResults({ mediaData, key: 'type', direction: 'desc' }))
+      .to.deep.equal([...expected].reverse());
+  });
+
+  it('sorts reference counts numerically and keeps unknown values last in either direction', async () => {
+    const { sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [{ usageCount: '2' }, { usageCount: 10 }, {}];
+    expect(sortMediaResults({ mediaData, key: 'references', direction: 'desc' }))
+      .to.deep.equal([mediaData[1], mediaData[0], mediaData[2]]);
+    expect(sortMediaResults({ mediaData, key: 'references', direction: 'asc' }))
+      .to.deep.equal(mediaData);
+  });
+
+  it('uses indexed modified time and retains input order for equal values', async () => {
+    const { sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { timestamp: 30, modifiedTimestamp: 10 },
+      { timestamp: 20 },
+      { timestamp: 20 },
+      {},
+    ];
+    expect(sortMediaResults({ mediaData, key: 'updated', direction: 'desc' }))
+      .to.deep.equal([mediaData[1], mediaData[2], mediaData[0], mediaData[3]]);
+  });
+
+  it('distinguishes external types using the selected site rather than AEM domains alone', async () => {
+    const { getMediaCategoryLabel, sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { url: 'https://example.com/image.jpg', type: 'image' },
+      { url: 'https://main--other--org.aem.page/media_photo.jpg', type: 'image' },
+      { url: 'https://main--site--org.preview.da.live/media_photo.jpg', type: 'image' },
+      { url: '/guide.pdf', type: 'document' },
+      { url: 'https://example.com/guide.pdf', type: 'document' },
+      { url: 'https://vimeo.com/1084537', type: 'video' },
+    ];
+    expect(mediaData.map((media) => getMediaCategoryLabel({ media, org: 'org', repo: 'site' })))
+      .to.deep.equal(['External image', 'External image', 'Image', 'PDF', 'External PDF', 'External video']);
+    expect(sortMediaResults({
+      mediaData, key: 'type', direction: 'asc', org: 'org', repo: 'site',
+    })).to.deep.equal([
+      mediaData[0], mediaData[1], mediaData[4], mediaData[5], mediaData[2], mediaData[3],
+    ]);
+  });
+
+  it('sorts by the compact external names shown in List without changing URLs', async () => {
+    const { sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { url: 'https://youtu.be/example?si=preserve', displayName: 'https://youtu.be/example?si=preserve', type: 'video' },
+      { url: 'https://example.com/aaa/report.pdf?download=1', type: 'document' },
+      { url: 'https://player.vimeo.com/video/1084537?h=preserve', type: 'video' },
+      { url: 'https://example.com/splash.jpg', type: 'image' },
+    ];
+    expect(sortMediaResults({
+      mediaData, key: 'name', direction: 'asc', org: 'org', repo: 'site',
+    })).to.deep.equal([mediaData[1], mediaData[3], mediaData[2], mediaData[0]]);
+    expect(mediaData[0].url).to.equal('https://youtu.be/example?si=preserve');
+  });
+});
+
+async function waitForLayout(predicate) {
+  for (let i = 0; i < 100; i += 1) {
+    if (predicate()) return;
     // eslint-disable-next-line no-await-in-loop
     await new Promise((resolve) => { requestAnimationFrame(resolve); });
   }
+  throw new Error('Virtualized layout did not reach the expected state');
+}
+
+function getContrast(foreground, background) {
+  const luminance = (color) => color.match(/[\d.]+/g).slice(0, 3)
+    .map((value) => Number(value) / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const [low, high] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+  return (high + 0.05) / (low + 0.05);
 }
 
 describe('nx-media-grid', () => {
   let el;
+  let originalFetch;
 
   beforeEach(async () => {
+    originalFetch = window.fetch;
+    window.fetch = (href, options) => {
+      if (typeof href === 'string'
+        && /^https:\/\/main--site--org\.aem\.page\/media_[12]\.png(?:[?#]|$)/.test(href)) {
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return originalFetch(href, options);
+    };
     el = document.createElement('nx-media-grid');
     el.org = 'org';
     el.repo = 'site';
@@ -43,11 +147,37 @@ describe('nx-media-grid', () => {
     el.style.height = '800px';
     document.body.append(el);
     await el.updateComplete;
-    await waitForCards(el);
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-card').length === MEDIA.length);
   });
 
   afterEach(() => {
+    sinon.stub(el, 'handleImageLoadError');
     el.remove();
+    window.fetch = originalFetch;
+  });
+
+  it('adopts List-only styles lazily without duplicating them on switches or reconnects', async () => {
+    const listSheets = () => el.shadowRoot.adoptedStyleSheets
+      .filter((sheet) => [...sheet.cssRules].some((rule) => rule.selectorText === '.media-row'));
+    expect(listSheets()).to.have.length(0);
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    expect(listSheets()).to.have.length(1);
+    const [listSheet] = listSheets();
+    expect(el.shadowRoot.adoptedStyleSheets.at(-1)).to.equal(listSheet);
+    for (const mode of ['grid', 'list', 'grid', 'list']) {
+      el.viewMode = mode;
+      // eslint-disable-next-line no-await-in-loop
+      await el.updateComplete;
+    }
+    el.remove();
+    document.body.append(el);
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    expect(listSheets()).to.deep.equal([listSheet]);
+    expect(el.shadowRoot.querySelector('.media-row').getBoundingClientRect().height).to.equal(76);
   });
 
   it('renders a labelled button to open media details on each card', () => {
@@ -77,6 +207,485 @@ describe('nx-media-grid', () => {
     el.addEventListener('mediaClick', (e) => opened.push(e.detail.media));
     el.shadowRoot.querySelector('.media-open').click();
     expect(opened).to.deep.equal([MEDIA[0]]);
+  });
+
+  it('renders List rows with small renditions and reuses open/copy events', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    const row = el.shadowRoot.querySelector('.media-row');
+    expect(row).not.to.equal(null);
+    expect(row.getBoundingClientRect().height).to.equal(76);
+    expect(row.getBoundingClientRect().width).to.be.closeTo(el.shadowRoot.querySelector('.media-main').clientWidth, 0.5);
+    expect(el.shadowRoot.querySelector('.media-card')).to.equal(null);
+    expect(row.querySelector('img').sizes).to.equal('48px');
+    expect(row.querySelector('img').src).to.include('?width=96&');
+    expect(row.querySelector('source').srcset).to.include('width=48&');
+    expect(row.querySelector('source').srcset).not.to.include('width=400&');
+    expect(row.querySelector('.list-type').textContent.trim()).to.equal('Image');
+    expect(row.querySelector('.list-name-cell .source-info-button')).not.to.equal(null);
+    expect(row.querySelector('.list-name-cell .share-button')).not.to.equal(null);
+    expect(el.shadowRoot.querySelectorAll('[role="columnheader"]')).to.have.length(4);
+    const opened = [];
+    const copied = [];
+    el.addEventListener('mediaClick', (e) => opened.push(e.detail.media));
+    el.addEventListener('mediaCopy', (e) => copied.push(e.detail.media));
+    row.querySelector('.media-open').click();
+    row.querySelector('.share-button').click();
+    expect(opened).to.deep.equal([MEDIA[0]]);
+    expect(copied).to.deep.equal([MEDIA[0]]);
+  });
+
+  [
+    { width: 900, gap: 48, referenceGap: 4 },
+    { width: 650, gap: 44, referenceGap: 0 },
+    { width: 480 },
+  ].forEach(({ width, gap, referenceGap }) => {
+    it(`aligns List headers, columns and fixed actions with long names at ${width}px`, async () => {
+      el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+      el.viewMode = 'list';
+      el.style.width = `${width}px`;
+      el.mediaData = [
+        { ...MEDIA[0], displayName: 'short.png' },
+        { ...MEDIA[1], displayName: `${'a-very-long-image-name-'.repeat(12)}.png` },
+      ];
+      await el.updateComplete;
+      await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+      const [short, long] = [...el.shadowRoot.querySelectorAll('.media-row')];
+      ['.source-info-button', '.share-button'].forEach((selector) => {
+        const first = short.querySelector(selector).getBoundingClientRect();
+        const second = long.querySelector(selector).getBoundingClientRect();
+        expect(second.left).to.be.closeTo(first.left, 0.5);
+        expect(second.width).to.equal(32);
+        expect(second.right).to.be.at.most(long.querySelector('.list-name-cell')
+          .getBoundingClientRect().right);
+      });
+      const name = long.querySelector('.list-name');
+      expect(name.scrollWidth).to.be.greaterThan(name.clientWidth);
+      expect(name.getBoundingClientRect().right).to.be.at.most(long
+        .querySelector('.source-info-button').getBoundingClientRect().left);
+      const references = long.querySelector('.list-references').getBoundingClientRect();
+      const referencesHeading = el.shadowRoot.querySelector('[data-sort-key="references"]')
+        .getBoundingClientRect();
+      expect(referencesHeading.left).to.be.at.least(references.left);
+      expect(referencesHeading.right).to.be.at.most(references.right);
+      if (width === 480) {
+        expect(references.left)
+          .to.be.at.least(long.querySelector('.list-name-cell').getBoundingClientRect().right);
+      } else {
+        const type = long.querySelector('.list-type').getBoundingClientRect();
+        const action = long.querySelector('.share-button').getBoundingClientRect();
+        const typeHeading = el.shadowRoot.querySelector('[data-sort-key="type"]')
+          .getBoundingClientRect();
+        expect(type.left - action.right).to.be.closeTo(gap, 0.5);
+        expect(type.width).to.be.at.least(99.5);
+        expect(typeHeading.left).to.be.closeTo(type.left, 0.5);
+        expect(references.width).to.be.closeTo(80, 0.5);
+        expect(references.left - type.right).to.be.closeTo(referenceGap, 0.5);
+      }
+    });
+  });
+
+  ['light', 'dark'].forEach((scheme) => {
+    it(`keeps List text and actions readable before and during interaction in ${scheme} mode`, async () => {
+      el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+      el.viewMode = 'list';
+      el.style.width = '900px';
+      el.style.colorScheme = scheme;
+      await el.updateComplete;
+      await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+      const originalStyles = document.adoptedStyleSheets;
+      const tokens = el.shadowRoot.adoptedStyleSheets
+        .find((sheet) => sheet.path?.endsWith('/nx2/styles/styles.css'));
+      document.adoptedStyleSheets = [...originalStyles, tokens];
+      try {
+        await sendMouse({ type: 'move', position: [0, 0] });
+        const row = el.shadowRoot.querySelector('.media-row');
+        const copy = row.querySelector('.share-button');
+        const checkContrast = () => {
+          const background = getComputedStyle(row).backgroundColor;
+          ['.list-name', '.list-updated'].forEach((selector) => {
+            expect(
+              getContrast(getComputedStyle(row.querySelector(selector)).color, background),
+              `${scheme} ${selector} contrast`,
+            ).to.be.at.least(4.5);
+          });
+          const buttonBackground = getComputedStyle(copy).backgroundColor;
+          expect(
+            getContrast(
+              getComputedStyle(copy.querySelector('svg')).color,
+              buttonBackground === 'rgba(0, 0, 0, 0)' ? background : buttonBackground,
+            ),
+          `${scheme} Copy icon contrast`,
+          ).to.be.at.least(3);
+        };
+        checkContrast();
+        row.querySelector('.media-open').focus();
+        checkContrast();
+        const bounds = copy.getBoundingClientRect();
+        await sendMouse({
+          type: 'move',
+          position: [Math.round(bounds.x + bounds.width / 2),
+            Math.round(bounds.y + bounds.height / 2)],
+        });
+        checkContrast();
+      } finally {
+        document.adoptedStyleSheets = originalStyles;
+        await sendMouse({ type: 'move', position: [0, 0] });
+      }
+    });
+  });
+
+  it('exposes accessible sort directions and disables changes during progressive loading', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.sortKey = 'name';
+    el.sortDirection = 'asc';
+    await el.updateComplete;
+    const changes = [];
+    el.addEventListener('sort-change', (event) => changes.push(event.detail));
+    const name = el.shadowRoot.querySelector('[data-sort-key="name"]');
+    expect(name.parentElement.getAttribute('aria-sort')).to.equal('ascending');
+    expect([...el.shadowRoot.querySelectorAll('.sort-icon')]
+      .filter((icon) => getComputedStyle(icon).display !== 'none')).to.have.length(4);
+    el.style.width = '665px';
+    el.sortKey = 'updated';
+    await el.updateComplete;
+    expect([...el.shadowRoot.querySelectorAll('.sort-icon')]
+      .filter((icon) => icon.getBoundingClientRect().width > 0)).to.have.length(3);
+    expect(el.shadowRoot.querySelector('[data-sort-key="references"]').parentElement
+      .getAttribute('aria-sort')).to.equal('none');
+    el.sortKey = 'name';
+    await el.updateComplete;
+    name.click();
+    el.shadowRoot.querySelector('[data-sort-key="references"]').click();
+    expect(changes).to.deep.equal([
+      { key: 'name', direction: 'desc' },
+      { key: 'references', direction: 'desc' },
+    ]);
+    el.sortDisabled = true;
+    await el.updateComplete;
+    expect(name.disabled).to.equal(true);
+    name.click();
+    expect(changes).to.have.length(2);
+  });
+
+  it('shows cached source paths on hover and click without opening media details', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.mediaData = [{ ...MEDIA[0], originalPath: '/images/one.png,/alternate/one.png' }, MEDIA[1]];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    const opened = sinon.spy();
+    el.addEventListener('mediaClick', opened);
+    const info = el.shadowRoot.querySelector('.source-info-button');
+    info.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    await el.updateComplete;
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    await waitForLayout(() => popover.open);
+    expect(popover.textContent).to.include('/images/one.png');
+    expect(popover.textContent).to.include('/alternate/one.png');
+    info.click();
+    info.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    expect(popover.open).to.equal(true);
+    el.shadowRoot.querySelectorAll('.source-info-button')[1]
+      .dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    await el.updateComplete;
+    expect(popover.textContent).to.include('/images/one.png');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(popover.open).to.equal(false);
+    info.focus();
+    await waitForLayout(() => popover.open);
+    el.shadowRoot.querySelector('.media-main').dispatchEvent(new Event('scroll'));
+    expect(popover.open).to.equal(false);
+    expect(opened.called).to.equal(false);
+  });
+
+  it('does not fetch original-only images or preload videos in List', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.mediaData = [
+      { url: 'https://example.com/image.jpg', type: 'image' },
+      { url: '/media_icon.svg', type: 'image' },
+      { url: '/media_video.mp4', type: 'video' },
+      { url: 'https://www.youtube.com/watch?v=example', type: 'video' },
+    ];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 4);
+    expect(el.shadowRoot.querySelectorAll('.media-row')).to.have.length(4);
+    expect(el.shadowRoot.querySelector('img, video, iframe')).to.equal(null);
+  });
+
+  it('uses compact external names and keeps the original URL in source info and Copy', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    const media = {
+      url: 'https://youtu.be/example?si=preserve',
+      type: 'video',
+      displayName: 'https://youtu.be/example?si=preserve',
+    };
+    el.mediaData = [
+      media,
+      { url: 'https://player.vimeo.com/video/1084537?h=preserve', type: 'video' },
+      { url: 'https://example.com/images/sample-local-pdf.pdf', type: 'document' },
+    ];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 3);
+    const rows = [...el.shadowRoot.querySelectorAll('.media-row')];
+    expect(rows.map((row) => row.querySelector('.list-name').textContent.trim()))
+      .to.deep.equal(['YouTube - example', 'Vimeo - 1084537', 'sample-local-pdf.pdf']);
+    expect(rows.map((row) => row.querySelector('.list-type').textContent.trim()))
+      .to.deep.equal(['External video', 'External video', 'External PDF']);
+    const copied = [];
+    el.addEventListener('mediaCopy', (event) => copied.push(event.detail.media.url));
+    rows[0].querySelector('.share-button').click();
+    expect(copied).to.deep.equal([media.url]);
+    rows[0].querySelector('.source-info-button').click();
+    await el.updateComplete;
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    await waitForLayout(() => popover.open);
+    expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
+      .to.deep.equal([media.url]);
+    expect(popover.querySelector('strong')?.textContent).to.equal('Source');
+    expect(popover.textContent).not.to.include('YouTube - example');
+    expect(popover.textContent).not.to.include('External asset');
+    expect(el.shadowRoot.querySelector('img, video, iframe')).to.equal(null);
+  });
+
+  it('keeps keyed List rows during progressive updates and retains failed-thumbnail rows', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    const row = el.shadowRoot.querySelector('.media-row');
+    el.mediaData = [...MEDIA, { ...MEDIA[0], url: '/media_3.png', name: 'three.png' }];
+    el.resultsBusy = true;
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 3);
+    expect(el.shadowRoot.querySelector('.media-row')).to.equal(row);
+    el._failedPreviewKeys.add('media_1.png');
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(el.getVisibleMediaData()).to.have.length(3);
+    expect(row.querySelector('img')).to.equal(null);
+    expect(el.shadowRoot.querySelector('[aria-busy="true"]')).not.to.equal(null);
+  });
+
+  it('paints active and inactive sort icons rather than empty SVG boxes', async () => {
+    sinon.stub(el, 'renderMediaPreview').returns('');
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await el.loadIcons();
+    const icons = [...el.shadowRoot.querySelectorAll('.sort-icon')];
+    expect(icons).to.have.length(4);
+    icons.forEach((icon) => {
+      expect(icon.getBBox().width).to.be.greaterThan(0);
+      expect(icon.getBBox().height).to.be.greaterThan(0);
+    });
+  });
+
+  it('does not duplicate icon definitions across concurrent loads and view switches', async () => {
+    sinon.stub(el, 'renderMediaPreview').returns('');
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await Promise.all([el.loadIcons(), el.loadIcons()]);
+    el.viewMode = 'grid';
+    await el.updateComplete;
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await el.loadIcons();
+    expect(el.shadowRoot.querySelectorAll('#S2_Icon_ArrowDown_20_N')).to.have.length(1);
+    expect(el.shadowRoot.querySelectorAll('#Smock_Copy_18_N')).to.have.length(1);
+  });
+
+  it('retains failed Grid resources instead of attempting the entire library', async () => {
+    const attempted = new Set();
+    sinon.stub(el, 'renderMediaPreview').callsFake((media) => {
+      const key = getDedupeKey(media.url);
+      if (!el._failedPreviewKeys.has(key)) {
+        attempted.add(key);
+        queueMicrotask(() => {
+          el.handleImageLoadError(media, 'https://example.com/preview.png', 'data:image/png;base64,invalid');
+        });
+      }
+      return '';
+    });
+    el.mediaData = Array.from({ length: 1553 }, (_, i) => ({
+      ...MEDIA[0], url: `/media_failure-${i}.png`,
+    }));
+    await el.updateComplete;
+    await waitForLayout(() => attempted.size > 100
+      || (el._failedPreviewKeys.size > 0
+        && el.getVisibleMediaData().length === 1553));
+    expect(attempted.size).to.be.lessThan(100);
+    expect(el.getVisibleMediaData()).to.have.length(1553);
+    expect(el.shadowRoot.querySelector('.media-card')).not.to.equal(null);
+  });
+
+  it('replaces failed previews with placeholders without retrying on view switches', async () => {
+    el.mediaData = [MEDIA[0]];
+    await el.updateComplete;
+    el._failedPreviewKeys.add('media_1.png');
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.media-card .placeholder-full')).not.to.equal(null);
+    expect(el.shadowRoot.querySelector('img')).to.equal(null);
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 1);
+    expect(el.shadowRoot.querySelector('.media-row')).not.to.equal(null);
+    expect(el.shadowRoot.querySelector('img')).to.equal(null);
+    el.viewMode = 'grid';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-card').length === 1);
+    expect(el.shadowRoot.querySelector('.media-card')).not.to.equal(null);
+    expect(el.shadowRoot.querySelector('img')).to.equal(null);
+  });
+
+  ['sort', 'layout switch'].forEach((operation) => {
+    it(`does not replay a completed ${operation} anchor when tabbing to source information`, async () => {
+      sinon.stub(el, 'renderMediaPreview').returns('');
+      el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+      el.viewMode = operation === 'sort' ? 'list' : 'grid';
+      el.mediaData = Array.from({ length: 60 }, (_, i) => ({
+        ...MEDIA[0], url: `/media_${i}.png`, name: `image-${i}.png`,
+      }));
+      await el.updateComplete;
+      await waitForLayout(() => el.shadowRoot.querySelector('.media-open')
+        ?.getAttribute('aria-label') === 'View details for image-0.png');
+      if (operation === 'sort') {
+        el.sortKey = 'name';
+        el.sortDirection = 'asc';
+      } else {
+        el.viewMode = 'list';
+      }
+      await el.updateComplete;
+      const scroller = el.shadowRoot.querySelector('.media-main');
+      await waitForLayout(() => Math.abs(scroller.scrollHeight - el.mediaData.length * 76) < 2);
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      scroller.scrollTop = 472;
+      const bounds = scroller.getBoundingClientRect();
+      const row = [...el.shadowRoot.querySelectorAll('.media-row')].find((item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      });
+      expect(row).not.to.equal(undefined);
+      row.querySelector('.media-open').focus();
+      const info = row.querySelector('.source-info-button');
+      const before = scroller.scrollTop;
+      expect(before).to.be.greaterThan(0);
+      await sendKeys({ press: 'Tab' });
+      await el.updateComplete;
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      expect(el.shadowRoot.activeElement).to.equal(info);
+      expect(scroller.scrollTop).to.be.closeTo(before, 1);
+      expect(info.getBoundingClientRect().top).to.be.at.least(bounds.top);
+      expect(info.getBoundingClientRect().bottom).to.be.at.most(bounds.bottom);
+      el.viewMode = 'grid';
+      await el.updateComplete;
+      await waitForLayout(() => {
+        const viewport = el.shadowRoot.querySelector('.media-main').getBoundingClientRect();
+        return [...el.shadowRoot.querySelectorAll('.media-card')].some((item) => {
+          const rect = item.getBoundingClientRect();
+          return item.dataset.mediaKey === row.dataset.mediaKey
+            && rect.bottom > viewport.top && rect.top < viewport.bottom;
+        });
+      });
+    });
+  });
+
+  it('keeps a scrolled asset visible when switching between List and Grid', async () => {
+    sinon.stub(el, 'renderMediaPreview').returns('');
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.mediaData = Array.from({ length: 60 }, (_, i) => ({
+      ...MEDIA[0], url: `/media_${i}.png`, name: `image-${i}.png`,
+    }));
+    await el.updateComplete;
+    const scroller = el.shadowRoot.querySelector('.media-main');
+    await waitForLayout(() => Math.abs(scroller.scrollHeight - el.mediaData.length * 76) < 2);
+    const pageScroll = document.scrollingElement.scrollTop;
+    scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    scroller.scrollTop = 1596;
+    await waitForLayout(() => [...el.shadowRoot.querySelectorAll('.media-row')]
+      .some((row) => row.querySelector('.media-open').getAttribute('aria-label') === 'View details for image-21.png'));
+    const bounds = scroller.getBoundingClientRect();
+    const anchor = [...el.shadowRoot.querySelectorAll('.media-row')]
+      .find((row) => row.getBoundingClientRect().bottom > bounds.top);
+    const name = anchor.querySelector('.media-open').getAttribute('aria-label');
+    expect(name).not.to.equal('View details for image-0.png');
+    el.viewMode = 'grid';
+    await el.updateComplete;
+    await waitForLayout(() => {
+      const viewport = el.shadowRoot.querySelector('.media-main').getBoundingClientRect();
+      return [...el.shadowRoot.querySelectorAll('.media-card')].some((item) => {
+        const rect = item.getBoundingClientRect();
+        return item.querySelector('.media-open').getAttribute('aria-label') === name
+          && rect.bottom > viewport.top && rect.top < viewport.bottom;
+      });
+    });
+    const card = [...el.shadowRoot.querySelectorAll('.media-card')]
+      .find((item) => item.querySelector('.media-open').getAttribute('aria-label') === name);
+    expect(card, `Missing anchored asset: ${name}`).not.to.equal(undefined);
+    const viewport = el.shadowRoot.querySelector('.media-main').getBoundingClientRect();
+    expect(card.getBoundingClientRect().bottom).to.be.greaterThan(viewport.top);
+    expect(card.getBoundingClientRect().top).to.be.lessThan(viewport.bottom);
+    [0, 1, 2, 3].forEach((i) => el._failedPreviewKeys.add(`media_${i}.png`));
+    el.requestUpdate();
+    await el.updateComplete;
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+    await waitForLayout(() => {
+      const rect = card.getBoundingClientRect();
+      return rect.bottom > viewport.top && rect.top < viewport.bottom;
+    });
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => {
+      const { top } = el.shadowRoot.querySelector('.media-main').getBoundingClientRect();
+      const first = [...el.shadowRoot.querySelectorAll('.media-row')]
+        .find((row) => row.getBoundingClientRect().bottom > top);
+      return first?.querySelector('.media-open').getAttribute('aria-label') === name;
+    });
+    expect(document.scrollingElement.scrollTop).to.equal(pageScroll);
+  });
+
+  it('does not scroll the surrounding page when ordering visible rows', async () => {
+    const outer = document.createElement('div');
+    outer.style.cssText = 'height: 400px; overflow: auto;';
+    const spacer = document.createElement('div');
+    spacer.style.height = '80px';
+    document.body.append(outer);
+    outer.append(spacer, el);
+    try {
+      sinon.stub(el, 'renderMediaPreview').returns('');
+      el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+      el.viewMode = 'list';
+      await el.updateComplete;
+      await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 2);
+      el.mediaData = [...MEDIA].reverse();
+      el.sortKey = 'name';
+      el.sortDirection = 'desc';
+      await el.updateComplete;
+      await waitForLayout(() => el.shadowRoot.querySelector('.media-row .media-open')
+        ?.getAttribute('aria-label') === 'View details for two.png');
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      expect(outer.scrollTop).to.equal(0);
+    } finally {
+      document.body.append(el);
+      outer.remove();
+    }
   });
 
   it('logs the first protected thumbnail success and failure without exposing the URL', () => {

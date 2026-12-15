@@ -5,6 +5,19 @@ import { processLinkedContent } from '../../../nx/blocks/media-library/indexing/
 import { processLinkedContent as processMainLinkedContent } from '../../../nx/blocks/media-library/indexing/linked-content.js';
 
 describe('verified linked references', () => {
+  it('preserves absolute fragment links instead of prepending the site origin', () => {
+    [
+      'https://da.live/#/adobe/blog/fragments/audiences',
+      'https://external.example/fragments/card?lang=en#details',
+      '//external.example/fragments/card',
+    ].forEach((path) => {
+      const entry = toLinkedContentEntry(path, '/docs/source.md', { timestamp: 1 }, 'adobe', 'blog');
+      expect(entry.url).to.equal(path.startsWith('//') ? `https:${path}` : path);
+    });
+    expect(toLinkedContentEntry('/fragments/card.html', '', { timestamp: 1 }, 'adobe', 'blog').url)
+      .to.equal('https://main--blog--adobe.aem.page/fragments/card');
+  });
+
   [['worker', processLinkedContent], ['main', processMainLinkedContent]].forEach(([mode, process]) => {
     it(`${mode}: reconciles reused media from verified pages and retains unreferenced assets`, async () => {
       const index = [
