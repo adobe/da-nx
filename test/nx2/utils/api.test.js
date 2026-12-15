@@ -537,6 +537,22 @@ describe('api.js', () => {
       expect(lastCall().headers['Content-Type']).to.equal('application/json');
     });
 
+    it('source.save sends its opts, such as an abort signal, on hlx6 and DA', async () => {
+      const hlx6 = makeOrgSite({ hlx6: true });
+      const legacy = makeOrgSite();
+      restoreFetch();
+      const sent = [];
+      window.fetch = async (url, opts = {}) => {
+        if (opts.method === 'POST') sent.push(opts.signal);
+        return new Response('');
+      };
+      const { signal } = new AbortController();
+      await source.save({ ...hlx6, path: '/page.html', body: '<main></main>', opts: { signal } });
+      await source.save({ ...legacy, path: '/page.html', body: '<main></main>', opts: { signal } });
+      expect(sent.length).to.equal(2);
+      expect(sent.every((sentSignal) => sentSignal === signal)).to.equal(true);
+    });
+
     it('source.save hlx6 omits Content-Type for unknown extensions', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       const blob = new Blob(['payload']);
