@@ -1,4 +1,4 @@
-import { setImsDetails, daFetch } from './daFetch.js';
+import { setImsDetails, daSdkFetch } from './daFetch.js';
 
 let port2;
 
@@ -256,7 +256,7 @@ const DA_SDK = (() => new Promise((resolve) => {
 
       const actions = {
         ...createHostActions({ port: port2, capabilities: e.data.capabilities }),
-        daFetch,
+        daFetch: daSdkFetch,
         sendText,
         setHref,
         setHash,
