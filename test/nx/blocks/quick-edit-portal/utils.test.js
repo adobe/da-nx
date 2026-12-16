@@ -120,6 +120,16 @@ describe('quick-edit portal preview', () => {
     expect(payload).to.deep.equal({ ok: false, error: 'Failed to preview: not signed in' });
   });
 
+  it('reports the status code when the failed response has no status text', async () => {
+    installFetch({ status: 404 });
+    const ctx = makeCtx();
+    await handlePreview(ctx);
+
+    expect(ctx.posted.at(-1)).to.deep.equal({
+      type: MESSAGE_TYPES.PREVIEW, payload: { ok: false, error: 'Failed to preview: 404' },
+    });
+  });
+
   it('reports a failed preview', async () => {
     installFetch({ status: 401 });
     const ctx = makeCtx({ hlx6: true });
