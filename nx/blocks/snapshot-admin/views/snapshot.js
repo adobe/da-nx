@@ -49,6 +49,9 @@ const ICONS = {
   exposure: icon('exposure'),
 };
 
+const pages = (count) => `${count} page${count === 1 ? '' : 's'}`;
+const them = (count) => (count === 1 ? 'it' : 'them');
+
 const SYNC_TIP = 'Sync from main content';
 const PROMOTE_TIP = 'Promote to main content';
 
@@ -74,6 +77,7 @@ class NxSnapshot extends LitElement {
     _discoveredFragments: { state: true },
     _findingFragments: { state: true },
     _fragmentDetails: { state: true },
+    _unreadPages: { state: true },
     _copyModeDetails: { state: true },
     _launchDetails: { state: true },
     _snapshotExists: { state: true },
@@ -316,6 +320,10 @@ class NxSnapshot extends LitElement {
       this._message = undefined;
       await this.executeReview('approve');
       return;
+    } else if (e.detail?.startsWith('unread-')) {
+      this._message = undefined;
+      await this.handleReview(e.detail.slice('unread-'.length), { unreadConfirmed: true });
+      return;
     }
     this._message = undefined;
   }
@@ -332,7 +340,20 @@ class NxSnapshot extends LitElement {
     };
   }
 
-  async handleReview(state) {
+  async handleReview(state, { unreadConfirmed } = {}) {
+    const unread = this._unreadPages?.length;
+    if (unread && !unreadConfirmed && ['request', 'approve'].includes(state)) {
+      this._message = {
+        heading: 'Fragments may be missing',
+        message: html`Couldn't read ${pages(unread)} while finding fragments, so fragments linked from ${them(unread)} may not be in this snapshot.<br/><br/>Find Fragments again, or continue anyway?`,
+        open: true,
+        actions: [
+          { label: 'Cancel', value: 'cancel', variant: 'primary' },
+          { label: 'Continue anyway', value: `unread-${state}` },
+        ],
+      };
+      return;
+    }
     // Check if we're approving and have a scheduled publish date
     if (state === 'approve') {
       const scheduledPublish = this.getValue('[name="scheduler"]');
@@ -457,28 +478,54 @@ class NxSnapshot extends LitElement {
   }
 
   async openFindFragments() {
+    this._fragmentScan?.abort();
+    const scan = new AbortController();
+    this._fragmentScan = scan;
     this._findingFragments = true;
+    this._scanPaused = false;
     this._discoveredFragments = [];
     this.updateFragmentDialog();
 
     const { org, site } = this.basics;
-    const fragments = await findFragments(this._manifest.resources, org, site);
+    const onPause = () => {
+      if (scan.signal.aborted) return;
+      this._scanPaused = true;
+      this.updateFragmentDialog();
+    };
+    const { fragments, failed } = await findFragments(
+      this._manifest.resources,
+      org,
+      site,
+      { onPause, signal: scan.signal },
+    );
+    if (scan.signal.aborted) return;
+    this._fragmentScan = undefined;
     this._discoveredFragments = fragments;
+    this._unreadPages = failed;
     this._findingFragments = false;
     this.updateFragmentDialog();
+  }
+
+  renderUnreadPages(unread) {
+    return html`
+      <p class="nx-fragment-unread">Couldn't read ${pages(unread.length)}, so fragments linked from ${them(unread.length)} may be missing:</p>
+      <ul class="nx-fragment-list">${unread.map((path) => html`<li>${path}</li>`)}</ul>`;
   }
 
   updateFragmentDialog() {
     const loading = this._findingFragments;
     const fragments = this._discoveredFragments || [];
+    const unread = this._unreadPages || [];
     const hasSelected = fragments.some((f) => f.selected);
 
     let message;
     if (loading) {
-      message = html`<p class="nx-fragment-loading">Scanning for fragments...</p>`;
-    } else if (fragments.length > 0) {
+      message = html`<p class="nx-fragment-loading">Scanning for fragments...</p>
+        ${this._scanPaused ? html`<p class="nx-fragment-loading">Site busy, the scan takes longer.</p>` : nothing}`;
+    } else if (fragments.length > 0 || unread.length > 0) {
       message = html`
-        <ul class="nx-fragment-list">
+        ${unread.length ? this.renderUnreadPages(unread) : nothing}
+        ${fragments.length ? html`<ul class="nx-fragment-list">
           ${fragments.map((fragment) => html`
             <li>
               <label>
@@ -490,7 +537,7 @@ class NxSnapshot extends LitElement {
               </label>
             </li>
           `)}
-        </ul>`;
+        </ul>` : nothing}`;
     } else {
       message = html`<p class="nx-fragment-empty">No new fragments found.</p>`;
     }
@@ -501,6 +548,7 @@ class NxSnapshot extends LitElement {
       open: true,
       actions: [
         { label: 'Cancel', value: 'cancel', variant: 'primary' },
+        ...(!loading && unread.length ? [{ label: 'Try again', value: 'retry' }] : []),
         ...(!loading && fragments.length > 0 && hasSelected
           ? [{ label: 'Add to URLs', value: 'add' }]
           : []),
@@ -518,6 +566,15 @@ class NxSnapshot extends LitElement {
     if (e.detail === 'add') {
       await this.handleAddFragments();
       return;
+    }
+    if (e.detail === 'retry') {
+      await this.openFindFragments();
+      return;
+    }
+    if (this._fragmentScan) {
+      this._fragmentScan.abort();
+      this._fragmentScan = undefined;
+      this._findingFragments = false;
     }
     this._fragmentDetails = undefined;
   }
@@ -694,6 +751,8 @@ class NxSnapshot extends LitElement {
               ${showEdit ? nothing : html`<button class="nx-action-btn-quiet nx-btn-sm" @click=${() => this.handleShare('url')}>Share Review URLs</button>`}
               ${showEdit ? nothing : html`<button class="nx-action-btn-quiet nx-btn-sm" @click=${() => this.openFindFragments()}>Find Fragments</button>`}
             </p>
+            ${!showEdit && this._unreadPages?.length ? html`
+              <p class="nx-snapshot-unread">Couldn't read ${pages(this._unreadPages.length)} while finding fragments. Find Fragments again before you publish.</p>` : nothing}
           </div>
           ${showEdit ? this.renderEditUrls() : this.renderUrls()}
         </div>
