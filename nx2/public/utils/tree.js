@@ -59,7 +59,6 @@ async function getChildren(path, { limit, signal } = {}) {
     const list = () => source.list(opts);
     let result;
     try {
-      // A Helix 6 list goes straight to the API: preflight and call count as two requests.
       result = limit ? await limit(list, { signal, cost: 2 }) : await list();
     } catch (e) {
       if (e?.name !== 'AbortError') error = { path, status: 0 };
