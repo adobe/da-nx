@@ -186,8 +186,28 @@
   width: 100%;
 }
 
+.items.grid .item-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2-spacing-100);
+  width: 100%;
+}
+
 .items.grid .item-actions {
-  justify-content: flex-start;
+  margin-inline-start: auto;
+}
+
+/* "By Adobe" icon. Copied per block on purpose (also in marketplace-details and cards):
+   too small for a shared style. */
+.byline {
+  display: inline-flex;
+}
+
+.byline svg {
+  width: 18px;
+  height: 18px;
 }
 
 @container (width < 600px) {
