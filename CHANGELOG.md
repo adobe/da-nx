@@ -1,3 +1,10 @@
+## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **converters:** keep image src relative when stripping the size hash ([#1143](https://github.com/adobe/da-nx/issues/1143)) ([8d5428a](https://github.com/adobe/da-nx/commit/8d5428ac1581391b1281619a6c86f8cfbf534a5a)), closes [#width](https://github.com/adobe/da-nx/issues/width) [#width](https://github.com/adobe/da-nx/issues/width)
+
 ## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
 
 
