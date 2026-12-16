@@ -122,8 +122,8 @@ export default async function decorate(el) {
       editorPromise ||= (async () => {
         el.innerHTML = '';
         if (!bootstrapComplete) {
-          await getImageCookie(owner, repo);
-          bootstrapComplete = true;
+          const cookieResp = await getImageCookie(owner, repo);
+          bootstrapComplete = !!cookieResp?.ok;
         }
         await initProse(owner, repo, path, el, ctx);
       })();
