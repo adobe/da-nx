@@ -1,3 +1,10 @@
+## [1.82.1](https://github.com/adobe/da-nx/compare/v1.82.0...v1.82.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** show the status code on preview errors ([#1073](https://github.com/adobe/da-nx/issues/1073)) ([7522022](https://github.com/adobe/da-nx/commit/7522022c500ddfd2683a41b70c4058085547b9f2))
+
 # [1.82.0](https://github.com/adobe/da-nx/compare/v1.81.3...v1.82.0) (2026-12-16)
 
 
