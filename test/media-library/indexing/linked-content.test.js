@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { toExternalMediaEntry, toLinkedContentEntry } from '../../../nx/blocks/media-library/indexing/parse.js';
 import { processLinkedContent } from '../../../nx/blocks/media-library/indexing/worker/linked-content.js';
 import { processLinkedContent as processMainLinkedContent } from '../../../nx/blocks/media-library/indexing/linked-content.js';
+import { buildUsageMap } from '../../../nx/blocks/media-library/indexing/worker/parse.js';
 import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('verified linked references', () => {
@@ -190,6 +191,42 @@ describe('verified linked references', () => {
         sourceOrigin: AEM_API_ORIGIN,
       });
       expect(index).to.deep.equal([]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('worker: adds a page image row on Helix 6 sites only for pages that use the site\'s own media_ file', async () => {
+    const hash = '47020040091386ba8acb852ccc772595a2221787b';
+    const md = {
+      '/docs/a.md': `![][image0]\n\n[image0]: ./media_${hash}.png#width=97&height=61\n`,
+      '/docs/b.md': `![](https://main--other--elsewhere.aem.page/media_${hash}.png)\n`,
+    };
+    const pages = [{ path: '/docs/a', timestamp: 5 }, { path: '/docs/b', timestamp: 6 }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (href) => {
+      const page = new URL(href).searchParams.get('url');
+      if (page) return new Response(md[new URL(page).pathname]);
+      return new Response(null, { status: 200 });
+    });
+    try {
+      const usage = await buildUsageMap(
+        Object.keys(md).map((path) => ({ path })),
+        'adobe',
+        'blog',
+        'main',
+        null,
+        null,
+        { daEtcOrigin: 'https://proxy.example' },
+      );
+      const index = [];
+      await processLinkedContent(index, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index.map((row) => row.doc)).to.deep.equal(['/docs/a.md']);
+      await processLinkedContent(index, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index.map((row) => row.doc)).to.deep.equal(['/docs/a.md']);
     } finally {
       fetchStub.restore();
     }
