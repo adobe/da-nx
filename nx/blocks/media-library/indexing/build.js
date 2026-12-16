@@ -226,6 +226,24 @@ async function runWorkerBuild(
   }
 }
 
+async function readLockNotHeldByOther(sitePath, ownerId) {
+  const lock = await checkIndexLock(sitePath);
+  const ownsLock = lock.ownerId && lock.ownerId === ownerId;
+  if (isFreshIndexLock(lock) && !ownsLock) {
+    const heartbeat = lock.lastUpdated
+      || lock.timestamp
+      || lock.startedAt
+      || Date.now();
+    const lockAge = Date.now() - heartbeat;
+    throw new MediaLibraryError(
+      ErrorCodes.LOCK_HELD_BY_OTHER,
+      `Index build already in progress. Lock updated ${Math.round(lockAge / 1000 / 60)} minutes ago.`,
+      { lockAge, ownerId: lock.ownerId },
+    );
+  }
+  return { lock, ownsLock };
+}
+
 // eslint-disable-next-line max-len -- function signature
 export default async function buildMediaIndex(
   sitePath,
@@ -239,22 +257,13 @@ export default async function buildMediaIndex(
   const { forceFull = false } = options;
   const startTime = Date.now();
 
-  const existingLock = await checkIndexLock(sitePath);
   const ownerId = getIndexLockOwnerId();
-  const ownsExistingLock = existingLock.ownerId && existingLock.ownerId === ownerId;
-  if (isFreshIndexLock(existingLock) && !ownsExistingLock) {
-    const heartbeat = existingLock.lastUpdated
-      || existingLock.timestamp
-      || existingLock.startedAt
-      || Date.now();
-    const lockAge = Date.now() - heartbeat;
-    throw new MediaLibraryError(
-      ErrorCodes.LOCK_HELD_BY_OTHER,
-      `Index build already in progress. Lock updated ${Math.round(lockAge / 1000 / 60)} minutes ago.`,
-      { lockAge, ownerId: existingLock.ownerId },
-    );
-  }
+  await readLockNotHeldByOther(sitePath, ownerId);
   const reindexCheck = await checkReindexEligibility(sitePath, org, repo);
+  const {
+    lock: existingLock,
+    ownsLock: ownsExistingLock,
+  } = await readLockNotHeldByOther(sitePath, ownerId);
   if (
     existingLock.exists
     && existingLock.locked
