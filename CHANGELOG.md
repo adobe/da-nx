@@ -1,3 +1,10 @@
+## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* expose config permissions from the shared config cache ([#1156](https://github.com/adobe/da-nx/issues/1156)) ([12056f0](https://github.com/adobe/da-nx/commit/12056f0c13babf586661f98f270fa65b101ec5ce))
+
 ## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
 
 
