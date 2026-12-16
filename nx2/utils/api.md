@@ -296,9 +296,9 @@ Organization-level operations. hlx6-only (no DA-legacy fallback exists at org le
 Resource status (preview + live combined view). **Single-path only** — H6 has no bulk status endpoint.
 
 
-| Method | Signature                               | Notes                                                |
-| ------ | --------------------------------------- | ---------------------------------------------------- |
-| `get`  | `({ org, site, path })` or `(fullPath)` | GET `/status/{path}`. Returns raw `Response`.        |
+| Method | Signature                                                 | Notes                                                                                      |
+| ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `get`  | `({ org, site, path, opts? })` or `(fullPath, { opts? })` | GET `/status/{path}`. Returns raw `Response`. `opts` is passed to `fetch` (e.g. `signal`). |
 
 
 ### URL shapes

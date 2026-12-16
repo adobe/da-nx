@@ -282,10 +282,11 @@ export const org: {
 
 export const status: {
   /** Single-path only. H6 has no bulk status endpoint. Returns an augmented
-   * `Response` — parse with `await resp.json()` or `asJson(status.get(...))`. */
-  get(arg: { org: string; site: string; path: string }): Promise<ApiResponse>;
+   * `Response` — parse with `await resp.json()` or `asJson(status.get(...))`.
+   * `opts` is passed to `fetch` (e.g. `signal`). */
+  get(arg: { org: string; site: string; path: string; opts?: RequestInit }): Promise<ApiResponse>;
   /** `fullPath` is a `/org/site/file/path` string. */
-  get(fullPath: string): Promise<ApiResponse>;
+  get(fullPath: string, pathExtras?: { opts?: RequestInit }): Promise<ApiResponse>;
 };
 
 // ─── aem (preview + live) ───────────────────────────────────────────────────

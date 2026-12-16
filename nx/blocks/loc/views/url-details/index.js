@@ -56,7 +56,9 @@ export async function getAemDetails({ path, signal }) {
   const hlx6 = await checkSite(org, site);
   const url = `${HLX_ADMIN}/status/${org}/${site}/main${aemPath}`;
   const request = hlx6
-    ? () => status.get({ org, site, path: aemPath })
+    ? () => status.get({
+      org, site, path: aemPath, opts: { signal },
+    })
     : () => daFetch({ url, opts: { method: 'GET', signal } });
   const limit = await getSiteLimiter({ org, site }) ?? getLimiter(org, site);
 

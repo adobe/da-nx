@@ -527,9 +527,11 @@ export const source = {
 
 // status: single-path only. H6 has no bulk status endpoint.
 export const status = {
-  get: withArgs(async ({ org, site, path }) => {
+  get: withArgs(async ({
+    org, site, path, opts,
+  }) => {
     const url = await getAemApiPath('status', org, site, path);
-    return daFetch({ url });
+    return daFetch({ url, opts });
   }),
 };
 
