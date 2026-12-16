@@ -177,6 +177,7 @@ describe('cma-controller reload resume', () => {
 
     expect(controller._resuming).to.not.equal(true);
     expect(controller._episodeId).to.equal(undefined);
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal(null);
   });
 
   it('clears the resume pointer on an explicit new session', async () => {

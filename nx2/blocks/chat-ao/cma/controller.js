@@ -157,8 +157,15 @@ export default class CmaChatController extends BaseChatController {
   async loadEpisodes() {
     const epoch = this._newEpisodeEpoch;
     await this._resolveIdentityKey();
-    // A new chat or first message during the await wins over the old pointer.
-    if (epoch !== this._newEpisodeEpoch || this._episodeId || this._thinking) return;
+    if (epoch !== this._newEpisodeEpoch) {
+      // New chat won the race with identity resolution: startNewEpisode()'s own
+      // clear ran before the identity key was known, so it was a no-op. Clear
+      // the now-identity-scoped pointer here, unless a newer episode/message
+      // already claimed it.
+      if (!this._episodeId && !this._thinking) this._storeEpisodeId(undefined);
+      return;
+    }
+    if (this._episodeId || this._thinking) return;
     const stored = this._restoreEpisodeId();
     if (stored) {
       this._resuming = true;
