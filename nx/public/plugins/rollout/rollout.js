@@ -2,8 +2,7 @@ import DA_SDK from '../../../utils/sdk.js';
 import { LitElement, html, nothing } from '../../deps/lit/dist/index.js';
 import getStyle from '../../utils/styles.js';
 import getSvg from '../../utils/svg.js';
-import { createRolloutResolver } from '../../../blocks/loc/utils/placeholders.js';
-import getPrefixDetails, { createRolloutCopy, loadSource, rolloutPrefix } from './index.js';
+import getPrefixDetails, { createRolloutCopy, rolloutPrefix } from './index.js';
 
 const ICONS = [
   'https://da.live/nx/public/icons/Smock_Close_18_N.svg',
@@ -45,12 +44,11 @@ export default class DaRollout extends LitElement {
     const details = await getPrefixDetails(org, repo, daFetch, path);
     if (!details) return;
     const {
-      currPrefix, prefixes, isLocale, isSourceStore, smartOverwrite,
+      currPrefix, prefixes, isLocale, smartOverwrite,
     } = details;
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
-    this._isSourceStore = isSourceStore;
     this._smartOverwrite = smartOverwrite;
   }
 
@@ -59,17 +57,12 @@ export default class DaRollout extends LitElement {
     const formData = new FormData(e.target);
     const { behavior, label } = Object.fromEntries(formData);
     const copyLabel = label === '' ? 'Adhoc' : label;
-    const { org, repo, daFetch } = this;
-    const resolver = !this._isSourceStore && createRolloutResolver({
-      load: (path) => loadSource(path, { fetch: daFetch }),
-      sitePath: `/${org}/${repo}`,
-    });
     if (this._busy) return;
     this._busy = true;
     try {
       await Promise.all(this._active.map(async (prefix) => {
         await rolloutPrefix({
-          prefix, behavior, label: copyLabel, resolver, copy: this.copy,
+          prefix, behavior, label: copyLabel, copy: this.copy,
         });
         this.requestUpdate();
       }));

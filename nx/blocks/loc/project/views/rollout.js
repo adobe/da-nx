@@ -9,8 +9,6 @@ import {
 } from '../index.js';
 import { copy } from '../../utils/utils.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
-import { createRolloutResolver } from '../../utils/placeholders.js';
-import { getSource } from '../../utils/source.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -43,18 +41,12 @@ class NxLocRollout extends LitElement {
     lang.rolloutTime = undefined;
     lang.rolledOut = 0;
     lang.errors = [];
-    const resolver = createRolloutResolver({ load: getSource, sitePath: this.sitePath });
     const items = lang.locales.reduce((acc, locale) => {
       const localeItems = this.urls.map((url) => {
         const source = `${this.sitePath}${lang.location}${url.basePath}`;
         const destination = `${this.sitePath}${locale.code}${url.basePath}`;
         return async () => {
-          const copyUrl = { source, destination, root: locale.code };
-          const { error } = await resolver.prepareSource(copyUrl);
-          if (error) {
-            lang.errors.push({ source, destination, error });
-            return;
-          }
+          const copyUrl = { source, destination };
           let resp;
           if (this.conflictBehavior === 'overwrite') {
             resp = await copy.overwriteCopy(copyUrl, this.title, { recordBaseline: true });
@@ -74,7 +66,7 @@ class NxLocRollout extends LitElement {
           } else {
             // eslint-disable-next-line no-console
             console.log('there was an error');
-            lang.errors.push({ source, destination });
+            lang.errors.push({ source, destination, error: copyUrl.error });
           }
         };
       });

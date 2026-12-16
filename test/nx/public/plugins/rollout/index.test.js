@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import getPrefixDetails, { rolloutPrefix } from '../../../../../nx/public/plugins/rollout/index.js';
 import getPrefixDetailsNx2, { rolloutPrefix as rolloutPrefixNx2 } from '../../../../../nx2/public/plugins/rollout/index.js';
+import { createCopy } from '../../../../../nx/public/loc/copy.js';
 
 const sheet = (data) => ({ data });
 const conf = (behavior) => ({
@@ -66,7 +67,6 @@ const conf = (behavior) => ({
       });
       expect(fns.smartOverwriteCopy.calledOnceWith(prefix, 'Proj')).to.be.true;
       expect(fns.mergeCopy.called).to.be.false;
-      expect(prefix.root).to.equal('/apac');
       expect(prefix.skipped).to.equal(1);
     });
 
@@ -136,16 +136,37 @@ const conf = (behavior) => ({
       expect(prefix).to.not.have.property('reordered');
     });
 
-    it('marks the destination as errored without copying when the source cannot be prepared', async () => {
+    it('clears the error from a previous rollout', async () => {
       const fns = copyFns();
-      const prefix = { path: '/apac' };
-      const resolver = { prepareSource: sinon.stub().resolves({ error: 'Missing placeholders' }) };
+      const prefix = { path: '/apac', status: 'error', error: 'Save failed' };
       await fn({
-        prefix, behavior: 'smart-overwrite', label: 'Proj', resolver, copy: fns,
+        prefix, behavior: 'smart-overwrite', label: 'Proj', copy: fns,
       });
-      expect(prefix.status).to.equal('error');
-      expect(prefix.error).to.equal('Missing placeholders');
-      expect(fns.smartOverwriteCopy.called).to.be.false;
+      expect(prefix).to.not.have.property('error');
+      expect(fns.smartOverwriteCopy.calledOnce).to.be.true;
+    });
+
+    ['merge', 'overwrite'].forEach((behavior) => {
+      it(`copies placeholder tokens unchanged on ${behavior} rollouts`, async () => {
+        const ORIGIN = 'https://admin.da.live';
+        const page = (text) => `<body><main><div><h1>${text}</h1></div></main></body>`;
+        const fetch = sinon.stub().callsFake(async (href, opts) => {
+          if (opts?.method === 'POST') return new Response('{}');
+          if (href.endsWith('/en/page.html')) return new Response(page('Fedex {{country}}'));
+          if (href.endsWith('/apac/page.html')) return new Response(page('Fedex Netherlands'));
+          return new Response('', { status: 404 });
+        });
+        const prefix = {
+          path: '/apac', source: '/org/site/en/page.html', destination: '/org/site/apac/page.html',
+        };
+        await fn({
+          prefix, behavior, label: 'Proj', copy: createCopy({ fetch, daOrigin: ORIGIN }),
+        });
+        expect(prefix.status).to.equal('success');
+        expect(fetch.args.some(([href]) => href.endsWith('/.da/rollout-placeholders.json'))).to.be.false;
+        const save = fetch.args.find(([href, opts]) => opts?.method === 'POST' && href.endsWith('/apac/page.html'));
+        expect(await save[1].body.get('data').text()).to.include('Fedex {{country}}');
+      });
     });
   });
 });

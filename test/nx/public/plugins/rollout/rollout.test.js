@@ -186,11 +186,10 @@ describe('rollout plugin report', () => {
       return { el, seen };
     };
 
-    it('reads the translate config and the rollout source through it', async () => {
+    it('reads the translate config through it and rolls out', async () => {
       const { el, seen } = mount((url) => {
         if (url.endsWith('/.da/translate.json')) return new Response(JSON.stringify(CONF));
-        if (url.endsWith('/.da/rollout-placeholders.json')) return new Response(JSON.stringify({ data: [] }));
-        return new Response('<body><main><p>{{x}}</p></main></body>');
+        return new Response('<body><main><p>Hello</p></main></body>');
       });
       document.body.append(el);
       await el.getRolloutInfo();
@@ -199,10 +198,8 @@ describe('rollout plugin report', () => {
       const form = document.createElement('form');
       form.innerHTML = '<input name="behavior" value="merge"><input name="label" value="">';
       await el.handleRollout({ preventDefault: () => {}, target: form });
-      expect(seen).to.include.members([
-        'GET /source/wired-org/wired-site/.da/translate.json',
-        'GET /source/wired-org/wired-site/en/page.html',
-      ]);
+      expect(seen).to.include('GET /source/wired-org/wired-site/.da/translate.json');
+      expect(el._prefixes[0].status).to.equal('success');
       el.remove();
     });
 
