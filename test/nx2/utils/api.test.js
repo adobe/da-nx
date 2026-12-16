@@ -1581,6 +1581,16 @@ describe('api.js', () => {
       await status.get({ org: o, site: s, path: '/page.html' });
       expect(lastCall().url).to.equal(`${HLX_ADMIN}/status/${o}/${s}/main/page.html`);
     });
+
+    it('status.get passes opts (headers, signal) through to fetch', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      const { signal } = new AbortController();
+      await status.get({
+        org: o, site: s, path: '/page.html', opts: { headers: { 'x-test': 'yes' }, signal },
+      });
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/status/page.html`);
+      expect(lastCall().headers['x-test']).to.equal('yes');
+    });
   });
 
   describe('aem (preview/live combined)', () => {
