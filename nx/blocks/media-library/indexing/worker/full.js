@@ -23,13 +23,16 @@ import {
   mergeMedialogChunkIntoMap,
   pageMediaToEntryMap,
   removeOrOrphanMedia,
+  mergeSourceAliases,
 } from '../medialog.js';
+import { reconcileSourceAliases } from './source-aliases.js';
 import {
   isPage, isFragment,
   isFragmentDoc, isPdfOrSvg,
   isLinkedContentPath, toAbsoluteFilePath,
   toLinkedContentEntry,
   getDedupeKey, createMedialogEntry,
+  normalizeOriginalPath,
   createLinkedContentEntries,
 } from '../parse.js';
 import {
@@ -346,12 +349,18 @@ export async function buildFullIndex(
     message: `Building index from ${perf.medialog.streamed} medialog (page-based)...`,
   });
 
+  const aliasEvents = medialogEntries.filter(
+    (media) => media.originalFilename || media.originalPath,
+  );
+
   // medialogEntries already accumulated during streaming - filter by contentPath if needed
   if (contentPath) {
     const pathPrefix = contentPath.endsWith('/') ? contentPath : `${contentPath}/`;
     const isUnderPath = (path) => path === contentPath || (path && path.startsWith(pathPrefix));
     const filtered = medialogEntries.filter(
-      (m) => m.resourcePath && isUnderPath(normalizePath(m.resourcePath)),
+      (m) => (m.resourcePath
+        ? isUnderPath(normalizePath(m.resourcePath))
+        : isUnderPath(normalizeOriginalPath(m.originalFilename))),
     );
     // Replace with filtered version
     medialogEntries.length = 0;
@@ -425,9 +434,12 @@ export async function buildFullIndex(
   deletedPages.forEach((doc) => {
     const toRemove = index.filter((e) => e.doc === doc);
     toRemove.forEach((entry) => {
-      removeOrOrphanMedia(index, entry, doc, medialogEntries);
+      removeOrOrphanMedia(index, entry, doc);
     });
   });
+
+  mergeSourceAliases({ index, medialogEntries: aliasEvents, org, repo });
+  aliasEvents.length = 0;
 
   // Release medialogEntries after all processing (~10-20MB)
   medialogEntries.length = 0;
@@ -528,12 +540,13 @@ export async function buildFullIndex(
       const pagesWithImage = imageToPages.get(normalizedPath);
 
       // Check if this specific doc reference is valid
-      if (!pagesWithImage || !pagesWithImage.has(entry.doc)) {
+      if ((!pagesWithImage || !pagesWithImage.has(entry.doc))
+        && usageMap.successfulPages.has(normalizePath(entry.doc))) {
         // Stale reference - image exists but not on this page anymore
         // Orphan it by setting doc='' (don't remove from index)
         entry.doc = '';
         orphanedCount += 1;
-      } else {
+      } else if (pagesWithImage?.has(entry.doc)) {
         truthedCount += 1;
       }
     }
@@ -576,6 +589,8 @@ export async function buildFullIndex(
     usageMap,
     usageMapContext,
   );
+  onProgress({ stage: 'processing', message: 'Verifying source filename aliases...' });
+  await reconcileSourceAliases({ index, org, repo, daOrigin, imsToken });
   // Release usageMap after linked content processing (~5-10MB)
   usageMap.images?.clear();
   usageMap.videos?.clear();

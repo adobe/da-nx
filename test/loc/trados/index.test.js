@@ -126,6 +126,94 @@ describe('trados connector', () => {
       expect(errorMessage, 'upload error message').to.exist;
     });
 
+    it('marks a started project with a partial upload as a terminal failure', async () => {
+      let uploads = 0;
+      installFetch((url, opts) => {
+        if (url.includes('/source-files')) {
+          uploads += 1;
+          if (uploads === 2) return new Response('', { status: 404 });
+        }
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-partial' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [
+        { daBasePath: '/page', content: '<p>hi</p>' },
+        { daBasePath: '/other', content: '<p>bye</p>' },
+      ];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.sent).to.equal(1);
+      expect(langs[0].translation.submissionFailed).to.equal(true);
+    });
+
+    it('leaves an unstarted project retryable', async () => {
+      installFetch((url, opts) => {
+        if (url.includes('/source-files')) return new Response('', { status: 404 });
+        if (url.includes('/start')) return new Response('', { status: 404 });
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-not-started' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.submissionFailed).to.equal(undefined);
+    });
+
+    it('marks a start that throws as non-retryable', async () => {
+      installFetch((url, opts) => {
+        if (url.includes('/start')) throw new TypeError('Failed to fetch');
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-start-throws' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const messages = [];
+      const actions = { sendMessage: (m) => messages.push(m), saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.projectId).to.equal('proj-1');
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.submissionFailed).to.equal(true);
+      expect(messages.some((m) => m?.type === 'error' && m.text.includes('proj-1'))).to.equal(true);
+    });
+
+    it('marks a start that ends in a 5xx as non-retryable', async () => {
+      installFetch((url, opts) => {
+        if (url.includes('/start')) return new Response('', { status: 503, headers: { 'Retry-After': '0.001' } });
+        return defaultHandler(url, opts);
+      });
+
+      const service = baseService({ site: 'send-start-5xx' });
+      const langs = [{ code: 'fr-FR', 'trados location': 'loc-1', 'trados project template': 'tmpl-1' }];
+      const urls = [{ daBasePath: '/page', content: '<p>hi</p>' }];
+      const actions = { sendMessage: () => {}, saveState: async () => {} };
+
+      await sendAllLanguages({
+        title: 'My Project', service, options: {}, langs, urls, actions,
+      });
+
+      expect(langs[0].translation.status).to.equal('error');
+      expect(langs[0].translation.submissionFailed).to.equal(true);
+    });
+
     it('recovers from a 401 on project creation by forcing a fresh login and retrying', async () => {
       let loginCalls = 0;
       let projectPostCalls = 0;

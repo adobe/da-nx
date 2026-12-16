@@ -79,6 +79,25 @@ types.items = [
 ];
 ```
 
+### Per-pill content
+
+Each pill exposes a named slot, `item-0`, `item-1`, and so on, using its zero-based position in `items`. The slot appears immediately after the close/pin action and before the type icon and label. It is also available on read-only pills without an action.
+
+```html
+<nx-pills id="members">
+  <button slot="item-0" type="button" aria-label="Details for first member">Details</button>
+</nx-pills>
+```
+
+```js
+document.querySelector('#members').items = [
+  { id: 'first', label: 'First member' },
+  { id: 'second', label: 'Second member', removable: false },
+];
+```
+
+Children remain owned and styled by the consumer, including their event handlers, accessibility, and any overlays they open. Pills do not interpret their content or handle their clicks. Empty slots add no visible content or tab stops. Keep child slot names aligned with `items` when filtering or reordering; position-based slots distinguish duplicate IDs. If children make rows taller, adjust `--nx-pills-max-height` to suit the consumer's layout.
+
 ## Item shape
 
 ```js
@@ -157,6 +176,18 @@ At either size the list is capped at two rows and scrolls beyond that. Hosts tha
 ```css
 nx-pills {
   --nx-pills-max-height: none;
+}
+```
+
+Each pill is capped at 200px wide (240px at `size="m"`) and its label is truncated with an ellipsis beyond that; the full label is in the pill's tooltip. Hosts showing labels that are only distinguishable in full (for example IDs or emails that share a long prefix) can change the cap:
+
+| Custom property        | Default                     | Applies to              |
+| ---------------------- | --------------------------- | ----------------------- |
+| `--nx-pill-max-width`  | `200px` (`240px` at `size="m"`) | `max-width` of each pill |
+
+```css
+nx-pills {
+  --nx-pill-max-width: 100%;
 }
 ```
 

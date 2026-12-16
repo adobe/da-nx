@@ -1,12 +1,12 @@
 import { Domains, MEDIA_UNDERSCORE_PREFIX, DA_ETC_ORIGIN } from './constants.js';
 
-let mediaHashRuntimeHostUrl = null;
 let mediaHashPreviewHostUrl = null;
 const previewPreferredMediaKeys = new Set();
 
 function toAemRuntimeHostname(hostname) {
   if (!hostname) return hostname;
   return hostname
+    .replace(Domains.PREVIEW_DA_LIVE, Domains.AEM_PAGE)
     .replace('.hlx.page', Domains.AEM_PAGE)
     .replace('.hlx.live', Domains.AEM_LIVE);
 }
@@ -132,16 +132,18 @@ function getMediaIdentityKey(mediaUrl) {
 }
 
 function getMediaHashRuntimeHostUrl(org, repo, preferPreview = false) {
+  if (mediaHashPreviewHostUrl) return mediaHashPreviewHostUrl;
   if (preferPreview) {
-    return mediaHashPreviewHostUrl || getDefaultPreviewRuntimeHostUrl(org, repo);
+    return getDefaultPreviewRuntimeHostUrl(org, repo);
   }
-  return mediaHashRuntimeHostUrl || getDefaultLiveRuntimeHostUrl(org, repo);
+  return getDefaultLiveRuntimeHostUrl(org, repo);
 }
 
 function getKnownMediaHashRuntimeHostUrls(org, repo) {
+  if (mediaHashPreviewHostUrl) return [mediaHashPreviewHostUrl];
   return [
-    mediaHashRuntimeHostUrl || getDefaultLiveRuntimeHostUrl(org, repo),
-    mediaHashPreviewHostUrl || getDefaultPreviewRuntimeHostUrl(org, repo),
+    getDefaultLiveRuntimeHostUrl(org, repo),
+    getDefaultPreviewRuntimeHostUrl(org, repo),
   ].filter(Boolean);
 }
 
@@ -170,27 +172,12 @@ function preferConfiguredHostForMediaHash(url, org, repo, preferPreview = false)
     : applyDefaultLiveHost(url.hostname);
 }
 
-export function setMediaHashRuntimeHosts(
-  hostValue,
-  liveHostValue,
-  previewHostValue,
-  org,
-  repo,
-  _ = '',
-) {
-  // Always use previewHost for media-hash URLs, never the production host
-  // Media-hash files on .aem.page match the audit log content
-  mediaHashRuntimeHostUrl = parseRuntimeHostUrl(previewHostValue)
-    || getDefaultPreviewRuntimeHostUrl(org, repo);
-
-  mediaHashPreviewHostUrl = parseRuntimeHostUrl(previewHostValue)
-    || getDefaultPreviewRuntimeHostUrl(org, repo);
-
-  return mediaHashRuntimeHostUrl;
+export function setMediaHashRuntimeHosts({ org, repo }) {
+  mediaHashPreviewHostUrl = getDefaultPreviewRuntimeHostUrl(org, repo);
+  return mediaHashPreviewHostUrl;
 }
 
 export function clearMediaHashRuntimeHost() {
-  mediaHashRuntimeHostUrl = null;
   mediaHashPreviewHostUrl = null;
   previewPreferredMediaKeys.clear();
 }
@@ -357,7 +344,13 @@ export function convertToAemPage(url) {
 
 export function resolveMediaUrl(mediaUrl, org, repo, usePreviewDaLive = false) {
   const canonicalUrl = canonicalizeMediaUrl(mediaUrl, org, repo);
-  return usePreviewDaLive ? convertToPreviewDaLive(canonicalUrl) : canonicalUrl;
+  if (!usePreviewDaLive) return canonicalUrl;
+  const siteLiveOrigin = `https://main--${repo}--${org}${Domains.AEM_LIVE}`;
+  if (isDeliveryStandaloneUrl(convertToAemPage(mediaUrl), org, repo)
+    && new URL(canonicalUrl).origin === siteLiveOrigin) {
+    return canonicalUrl.replace(siteLiveOrigin, `https://main--${repo}--${org}${Domains.PREVIEW_DA_LIVE}`);
+  }
+  return convertToPreviewDaLive(canonicalUrl);
 }
 
 export function parseMediaUrl(mediaUrl) {
@@ -448,9 +441,4 @@ export function etcFetch(href, api, options) {
   const url = `${DA_ETC_ORIGIN}/${api}?url=${encodeURIComponent(href)}`;
   const opts = options || {};
   return fetch(url, opts);
-}
-
-// Preview.da.live URL helper
-export function getLivePreviewUrl(owner, repo) {
-  return `https://main--${repo}--${owner}${Domains.PREVIEW_DA_LIVE}`;
 }

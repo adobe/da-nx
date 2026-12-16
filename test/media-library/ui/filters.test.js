@@ -5,9 +5,48 @@ import {
   getSearchSuggestions,
   processMediaData,
   clearProcessDataCache,
+  filterBySearch,
 } from '../../../nx/blocks/media-library/ui/filters.js';
+import { buildMediaIndexStructures } from '../../../nx/blocks/media-library/ui/data.js';
 
 describe('filters', () => {
+  it('searches aliases from every row without duplicating cards or reference counts', async () => {
+    const media = {
+      hash: 'abc123',
+      url: 'https://main--blog--adobe.aem.live/media_abc123.png',
+      type: 'image',
+      displayName: 'test.png',
+    };
+    const rows = [
+      { ...media, originalPath: '/media/test.png', doc: '/docs/a.md', timestamp: 3 },
+      { ...media, originalPath: '/other/test1.png', doc: '/docs/a.md', timestamp: 2 },
+      { ...media, originalPath: '/other/test,final.png', doc: '', timestamp: 1 },
+    ];
+    const { uniqueItems, usageIndex } = buildMediaIndexStructures(rows);
+    expect(uniqueItems).to.have.lengthOf(1);
+    expect(usageIndex.values().next().value).to.have.lengthOf(1);
+    ['test.png', 'test1.png', 'test,final.png', 'name:test1.png'].forEach((query) => {
+      expect(filterBySearch(uniqueItems, query), query).to.have.lengthOf(1);
+    });
+    const suggestions = getSearchSuggestions(
+      uniqueItems,
+      'test1.png',
+      (item) => ({ value: item }),
+      null,
+      'images',
+      'adobe',
+      'blog',
+    );
+    expect(suggestions).to.have.lengthOf(1);
+    clearProcessDataCache();
+    const folders = await processMediaData([
+      { ...uniqueItems[0], doc: '' },
+    ], null, 'adobe', 'blog');
+    expect(folders.folderPaths).to.include('/media');
+    expect(folders.folderPaths).to.include('/other');
+    expect(folders.folderPaths.some((path) => path.includes('["'))).to.equal(false);
+  });
+
   describe('parseColonSyntax', () => {
     it('parses doc: syntax', () => {
       const result = parseColonSyntax('doc:/path/to/doc');
