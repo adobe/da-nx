@@ -14,6 +14,12 @@ import {
 } from '../indexing/cache.js';
 import { getMediaName } from './templates.js';
 import { getUsageIndexKey } from './data.js';
+import { getOriginalPaths, getOriginalFilenames } from '../core/files.js';
+
+function getSearchNames(item) {
+  return [item.displayName || item.name || '', ...getOriginalFilenames(item.originalPath)]
+    .map((name) => name.toLowerCase());
+}
 
 function normalizeFolderPath(path) {
   return !path || path === '/' ? '/' : path.replace(/\/$/, '');
@@ -252,7 +258,8 @@ export async function processMediaData(mediaData, onProgress = null, org = null,
       if (!item.doc) {
         let assetFolders = [];
         if (item.originalPath) {
-          assetFolders = getAncestorFoldersFromAssetPath(item.originalPath);
+          assetFolders = getOriginalPaths(item.originalPath)
+            .flatMap(getAncestorFoldersFromAssetPath);
         } else if (org && repo && isDeliveryStandaloneUrl(item.url, org, repo)) {
           assetFolders = getHierarchicalFoldersFromFolderPath(
             folderPathFromAssetUrl(item.url, org, repo),
@@ -366,8 +373,7 @@ function filterByColonSyntax(mediaData, colonSyntax, processedData) {
         break;
       }
       case 'name':
-        if ((item.displayName || item.name)
-          && (item.displayName || item.name).toLowerCase().includes(value)) {
+        if (getSearchNames(item).some((name) => name.includes(value))) {
           filteredResults.push(item);
         }
         break;
@@ -445,11 +451,12 @@ function computePlainTextSearchMatch(item, queryLower, processedData) {
     return { tier: -1, score: 0, matchedTokenCount: 0 };
   }
 
-  const nameStr = (item.displayName || item.name || '').toLowerCase();
+  const names = getSearchNames(item);
   const urlStr = (item.url || '').toLowerCase();
   const usageInfo = getUsageInfo(processedData, item);
 
   const textMatchesPhrase = (haystack, p) => haystack && p && haystack.includes(p);
+  const nameMatchesPhrase = (p) => names.some((name) => textMatchesPhrase(name, p));
   const docMatchesPhrase = (p) => {
     if (!p) return false;
     if (usageInfo?.docs?.some((doc) => doc.toLowerCase().includes(p))) return true;
@@ -459,20 +466,20 @@ function computePlainTextSearchMatch(item, queryLower, processedData) {
   let score = 0;
 
   if (phrase.length > 0) {
-    if (textMatchesPhrase(nameStr, phrase)) score += 200;
+    if (nameMatchesPhrase(phrase)) score += 200;
     if (textMatchesPhrase(urlStr, phrase)) score += 100;
     if (docMatchesPhrase(phrase)) score += 35;
   }
 
   tokens.forEach((token) => {
-    if (textMatchesPhrase(nameStr, token)) score += 50;
+    if (nameMatchesPhrase(token)) score += 50;
     if (textMatchesPhrase(urlStr, token)) score += 20;
     if (docMatchesPhrase(token)) score += 10;
   });
 
   let matchedTokenCount = 0;
   tokens.forEach((token) => {
-    const inName = textMatchesPhrase(nameStr, token);
+    const inName = nameMatchesPhrase(token);
     const inUrl = textMatchesPhrase(urlStr, token);
     if (inName || inUrl || docMatchesPhrase(token)) {
       matchedTokenCount += 1;
@@ -484,7 +491,7 @@ function computePlainTextSearchMatch(item, queryLower, processedData) {
   }
 
   const hasPhraseAnywhere = phrase.length > 0 && (
-    textMatchesPhrase(nameStr, phrase)
+    nameMatchesPhrase(phrase)
     || textMatchesPhrase(urlStr, phrase)
     || docMatchesPhrase(phrase)
   );
@@ -668,8 +675,7 @@ export function getSearchSuggestions(
       let fieldMatch = false;
       switch (field) {
         case 'name':
-          fieldMatch = (item.displayName || item.name)
-            && (item.displayName || item.name).toLowerCase().includes(value);
+          fieldMatch = getSearchNames(item).some((name) => name.includes(value));
           break;
         case 'url':
           fieldMatch = item.url && item.url.toLowerCase().includes(value);
@@ -867,6 +873,9 @@ export function createSearchSuggestion(item, processedData = null, query = '') {
 
   if (query) {
     const queryLower = query.toLowerCase();
+    const matchedName = getOriginalFilenames(item.originalPath)
+      .find((name) => name.toLowerCase().includes(queryLower));
+    if (matchedName) displayName = matchedName;
 
     if (displayName.toLowerCase().includes(queryLower)) {
       matchContext.field = 'name';

@@ -116,8 +116,9 @@ function renderSuggestionActions(item, { chatEnabled, evaluatedUrl } = {}) {
   };
   return html`
     <div class="ui-artifact-pe-modal-actions">
-      <button class="ui-artifact-pe-modal-copy" @click=${() => navigator.clipboard.writeText(item.suggestion.suggested ?? '')}>
-        <span class="ui-artifact-pe-modal-copy-icon"></span>Copy suggestion
+      <button type="button" class="nx-action-btn-quiet nx-btn-sm ui-artifact-pe-modal-copy" @click=${() => navigator.clipboard.writeText(item.suggestion.suggested ?? '')}>
+        ${icon('s2-icon-copy-20-n')}
+        <span>Copy suggestion</span>
       </button>
       ${chatEnabled ? html`<div class="ui-artifact-pe-modal-chat-actions">
         <button type="button" class="nx-action-btn nx-btn-sm ui-artifact-pe-modal-add" @click=${(e) => send(e, false)}>
@@ -269,10 +270,10 @@ class NxPageEval extends LitElement {
     : nothing}
         </div>
         ${item.suggestion ? html`
-          <button class="ui-artifact-pe-item-action" @click=${onAction}>View suggestions</button>
+          <button type="button" class="nx-action-btn nx-btn-sm ui-artifact-pe-item-action" @click=${onAction}>View suggestions</button>
         ` : nothing}
         ${!item.suggestion && item.check ? html`
-          <button class="ui-artifact-pe-item-action" @click=${onAction}>View</button>
+          <button type="button" class="nx-action-btn nx-btn-sm ui-artifact-pe-item-action" @click=${onAction}>View</button>
         ` : nothing}
       </div>
     `;
@@ -283,18 +284,20 @@ class NxPageEval extends LitElement {
     return html`
       <div class="ui-artifact-pe-paging">
         <button
-          class="ui-artifact-pe-paging-btn ui-artifact-pe-paging-prev"
+          type="button"
+          class="nx-action-btn-icon nx-btn-sm ui-artifact-pe-paging-prev"
           aria-label="Previous checks"
           ?disabled=${page === 0}
           @click=${() => this._setPage(sectionIndex, page - 1, total)}
-        ></button>
+        >${icon('s2-icon-chevronup-20-n')}</button>
         <span class="ui-artifact-pe-paging-label">${end} of ${total} checks</span>
         <button
-          class="ui-artifact-pe-paging-btn ui-artifact-pe-paging-next"
+          type="button"
+          class="nx-action-btn-icon nx-btn-sm ui-artifact-pe-paging-next"
           aria-label="Next checks"
           ?disabled=${end >= total}
           @click=${() => this._setPage(sectionIndex, page + 1, total)}
-        ></button>
+        >${icon('s2-icon-chevronup-20-n')}</button>
       </div>
     `;
   }
@@ -347,6 +350,7 @@ class NxPageEval extends LitElement {
     const renderBody = kind === 'suggestion' ? renderSuggestionBody : renderCheckBody;
     return html`
       <nx-dialog
+        closable
         .title=${title}
         style="--nx-dialog-max-width: 600px"
         @close=${() => { this._modal = undefined; }}
@@ -357,20 +361,22 @@ class NxPageEval extends LitElement {
   })}
           <div class="ui-artifact-pe-modal-paging">
             <button
-              class="ui-artifact-pe-modal-paging-btn ui-artifact-pe-modal-paging-prev"
+              type="button"
+              class="nx-action-btn-icon ui-artifact-pe-paging-prev"
               aria-label="Previous"
               ?disabled=${index === 0}
               @click=${() => this._setModalIndex(index - 1)}
-            ></button>
+            >${icon('s2-icon-chevronup-20-n')}</button>
             <span class="ui-artifact-pe-modal-paging-label">
               ${index + 1} of ${total} ${sectionLabel}
             </span>
             <button
-              class="ui-artifact-pe-modal-paging-btn ui-artifact-pe-modal-paging-next"
+              type="button"
+              class="nx-action-btn-icon ui-artifact-pe-paging-next"
               aria-label="Next"
               ?disabled=${index >= total - 1}
               @click=${() => this._setModalIndex(index + 1)}
-            ></button>
+            >${icon('s2-icon-chevronup-20-n')}</button>
           </div>
         </div>
       </nx-dialog>

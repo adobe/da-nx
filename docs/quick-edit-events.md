@@ -93,6 +93,9 @@ flow; the standalone portal does not consume it.
 
 Native drops from outside the browser are a separate path: only image Files on an
 existing image are accepted, and they use `IMAGE_REPLACE` like the replace action.
+When the host sends `INIT` with `config.disableLocalUpload: true` (da-live sets it from
+the site's `aem.assets.disableLocalUpload`), the iframe refuses these drops too; images
+then come from AEM Assets only.
 
 ### `SET_BODY` (`rerenderScope`)
 
