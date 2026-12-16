@@ -50,23 +50,67 @@ describe('cma-controller reload resume', () => {
   beforeEach(reset);
   afterEach(reset);
 
-  it('persists the episode id per site on session-ready', () => {
+  it('persists the episode id per site and identity on session-ready', async () => {
     const { controller } = makeController({ context: { org: 'o', site: 's' } });
+    await controller._resolveIdentityKey();
     controller._onSessionReady({ episode_id: 'ep-123' });
     expect(controller._episodeId).to.equal('ep-123');
-    expect(sessionStorage.getItem('nx2:cma-episode:o/s')).to.equal('ep-123');
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal('ep-123');
     expect(controller._resuming).to.equal(false);
   });
 
-  it('keeps per-site pointers isolated', () => {
+  it('keeps per-site pointers isolated', async () => {
     const { controller } = makeController({ context: { org: 'o', site: 's1' } });
+    await controller._resolveIdentityKey();
     controller._onSessionReady({ episode_id: 'ep-1' });
     controller.setContext({ org: 'o', site: 's2' });
     expect(controller._restoreEpisodeId()).to.equal(undefined);
   });
 
+  it('keeps pointers isolated across identities in the same tab (shared sessionStorage)', async () => {
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+    setMockIms({ userId: 'user-a' });
+    await controller._resolveIdentityKey();
+    controller._onSessionReady({ episode_id: 'ep-a' });
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:user-a')).to.equal('ep-a');
+
+    // Same tab, no reload: a second identity signs in (e.g. a shared/test
+    // profile switching accounts) and gets its own controller instance.
+    resetMockIms();
+    setMockIms({ userId: 'user-b' });
+    const second = makeController({ context: { org: 'o', site: 's' } }).controller;
+    await second._resolveIdentityKey();
+
+    expect(second._restoreEpisodeId()).to.equal(undefined);
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:user-a')).to.equal('ep-a');
+  });
+
+  it('keeps no pointer when IMS returns no user id', async () => {
+    setMockIms({ userId: '' });
+    sessionStorage.setItem('nx2:cma-episode:o/s:', 'ep-shared');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+
+    await controller.loadEpisodes();
+    expect(controller._resuming).to.not.equal(true);
+
+    controller._onSessionReady({ episode_id: 'ep-new' });
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:')).to.equal('ep-shared');
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith('nx2:cma-episode:'))).to.have.length(1);
+  });
+
+  it('starts chat with no resume pointer when IMS rejects (e.g. a timeout)', async () => {
+    setMockIms({ rejectError: new Error('IMS timeout') });
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-stored');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+
+    await controller.loadEpisodes();
+
+    expect(controller._resuming).to.not.equal(true);
+    expect(controller._episodeId).to.equal(undefined);
+  });
+
   it('resumes the stored session (no REST list) and marks the attempt', async () => {
-    sessionStorage.setItem('nx2:cma-episode:o/s', 'ep-stored');
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-stored');
     const { controller } = makeController({ context: { org: 'o', site: 's' } });
 
     await controller.loadEpisodes();
@@ -84,7 +128,7 @@ describe('cma-controller reload resume', () => {
   });
 
   it('drops a rejected resume pointer and starts fresh', async () => {
-    sessionStorage.setItem('nx2:cma-episode:o/s', 'ep-dead');
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-dead');
     const { controller } = makeController({ context: { org: 'o', site: 's' } });
     await controller.loadEpisodes();
     expect(controller._resuming).to.equal(true);
@@ -92,15 +136,56 @@ describe('cma-controller reload resume', () => {
     controller._onSessionError({ data: { message: 'gone' } });
 
     expect(controller._resuming).to.equal(false);
-    expect(sessionStorage.getItem('nx2:cma-episode:o/s')).to.equal(null);
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal(null);
     expect(controller._episodeId).to.equal(undefined);
   });
 
-  it('clears the resume pointer on an explicit new session', () => {
-    sessionStorage.setItem('nx2:cma-episode:o/s', 'ep-old');
+  it('recovers from the bridge ownership reject on resume (real ERROR frame shape)', async () => {
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-not-mine');
     const { controller } = makeController({ context: { org: 'o', site: 's' } });
+    await controller.loadEpisodes();
+
+    controller._onSessionError({ type: 'ERROR', message: 'Session does not belong to the calling user' });
+
+    expect(controller._resuming).to.equal(false);
+    expect(controller._episodeId).to.equal(undefined);
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal(null);
+    expect(controller._messages).to.deep.equal([]);
+  });
+
+  it('surfaces an ownership error during a live turn instead of wiping the conversation', async () => {
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+    await controller._resolveIdentityKey();
+    controller._episodeId = 'ep-123';
+    controller._messages = [{ role: 'user', content: 'earlier question' }];
+    controller._thinking = true;
+
+    controller._onSessionError({ type: 'ERROR', message: 'Session does not belong to the calling tenant' });
+
+    expect(controller._episodeId).to.equal('ep-123');
+    expect(controller._messages[0]).to.deep.equal({ role: 'user', content: 'earlier question' });
+    expect(controller._messages.at(-1).content).to.match(/^Error: /);
+  });
+
+  it('a new chat started while identity resolves is not overridden by the old pointer', async () => {
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-old');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+
+    const loading = controller.loadEpisodes();
     controller.startNewEpisode();
-    expect(sessionStorage.getItem('nx2:cma-episode:o/s')).to.equal(null);
+    await loading;
+
+    expect(controller._resuming).to.not.equal(true);
+    expect(controller._episodeId).to.equal(undefined);
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal(null);
+  });
+
+  it('clears the resume pointer on an explicit new session', async () => {
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-old');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+    await controller._resolveIdentityKey();
+    controller.startNewEpisode();
+    expect(sessionStorage.getItem('nx2:cma-episode:o/s:test-user@AdobeID')).to.equal(null);
   });
 });
 
