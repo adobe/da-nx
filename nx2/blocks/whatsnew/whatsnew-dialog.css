@@ -16,23 +16,21 @@
   border-radius: var(--s2-corner-radius-800);
 }
 
+.wn-dialog::part(close) {
+  border-radius: var(--s2-corner-radius-800);
+}
+
 .wn-body {
   flex: 1 1 auto;
   min-height: 0;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+
+  /* First row reserves the space under the dialog's close button. */
+  grid-template-rows: calc(32px + var(--s2-spacing-100)) minmax(0, 1fr);
   border-radius: var(--s2-corner-radius-800);
   overflow: hidden;
-}
-
-.wn-close.nx-action-btn-icon {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  margin: var(--s2-spacing-100) var(--s2-spacing-100) 0 0;
-  border-radius: var(--s2-corner-radius-800);
 }
 
 .wn-toc {
@@ -206,7 +204,7 @@
 
   /* .wn-body itself owns scrolling here, so the sticky toc heading can sit above passing cards. */
   .wn-body {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
     background: var(--s2-gray-50);
     overflow-y: auto;
@@ -219,15 +217,6 @@
     grid-column: 1;
     grid-row: 1;
     padding: var(--s2-spacing-500) var(--s2-spacing-600);
-  }
-
-  .wn-close {
-    position: sticky;
-    top: var(--s2-spacing-100);
-    z-index: 1;
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
   }
 
   .wn-toc-scroll {

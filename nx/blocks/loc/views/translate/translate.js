@@ -15,6 +15,23 @@ import { validateService, configErrorMessage } from '../../utils/validate-config
 const style = await loadStyle(import.meta.url);
 const spinnerStyle = await loadStyle(new URL('../../../../../nx2/styles/spinner.css', import.meta.url).href);
 
+const MAX_LISTED_SAVE_ERRORS = 5;
+
+export function saveErrorsToError(errors) {
+  if (errors.length === 1) return new Error(errors[0].text);
+  const error = new Error(`${errors.length} items failed to save:`);
+  error.items = errors.slice(0, MAX_LISTED_SAVE_ERRORS).map(({ text }) => text);
+  const more = errors.length - MAX_LISTED_SAVE_ERRORS;
+  if (more > 0) error.items.push(`…and ${more} more.`);
+  return error;
+}
+
+function errorMessage(error) {
+  const message = { text: error.message, type: 'error' };
+  if (error.items?.length) message.items = error.items;
+  return message;
+}
+
 class NxLocTranslate extends LitElement {
   static properties = {
     project: { attribute: false },
@@ -257,14 +274,9 @@ class NxLocTranslate extends LitElement {
       // skip checking for finished languages, which would otherwise
       // immediately overwrite the error message with "Checking for
       // languages to save" before the user ever sees it.
-      if (this._message?.type !== 'error') {
-        // See if anything is finished immediately
-        if (tracksProgress) await this.checkAndSaveLangs(conf);
-        else this.checkAndSaveLangs(conf);
-      }
+      if (this._message?.type !== 'error') await this.checkAndSaveLangs(conf);
     } catch (error) {
-      if (!tracksProgress) throw error;
-      this.handleMessage({ text: error.message, type: 'error' });
+      this.handleMessage(errorMessage(error));
     } finally {
       this._sendAllBusy = false;
       if (tracksProgress) this.requestUpdate();
@@ -304,8 +316,10 @@ class NxLocTranslate extends LitElement {
 
     const pageErrors = this._service.connector.getPageErrors?.(conf);
     if (pageErrors) this._urlErrors = pageErrors.length ? pageErrors : undefined;
-    if (saved?.errors.length) throw new Error(saved.errors.map(({ text }) => text).join(' '));
-    this.handleMessage(undefined);
+    if (saved?.errors.length) throw saveErrorsToError(saved.errors);
+
+    // Keep a dependent-language submission error visible.
+    if (this._message?.type !== 'error') this.handleMessage(undefined);
   }
 
   /**
@@ -315,19 +329,27 @@ class NxLocTranslate extends LitElement {
    */
   async handleGetStatus() {
     if (this.supportsManagedStatus) return this.handleManagedStatus();
-    if (this.isBusy) return undefined;
+    if (this._getStatusBusy || this.isBusy) return undefined;
+    const { path } = this;
     this._getStatusBusy = true;
     try {
       const conf = await this.getBaseTranslationConf(false);
       const result = await this._service.connector.getStatusAll(
         removeWaitingLanguagesFromConf(conf),
       );
+      const statusError = this._message?.type === 'error' ? this._message : undefined;
       await this.checkAndSaveLangs(conf);
-      const opts = this.tracksProgress ? { path: conf.path } : {};
-      await this.handleSaveLangs(undefined, { waitForSave: true, ...opts });
+      if (statusError && this._message?.type !== 'error') this.handleMessage(statusError);
       if (result?.message) this.handleMessage(result.message);
     } catch (error) {
-      this.handleMessage({ text: error.message, type: 'error' });
+      this.handleMessage(errorMessage(error));
+    }
+    // Persist status changes even when saving a language failed.
+    try {
+      const opts = this.tracksProgress ? { path } : {};
+      await this.handleSaveLangs(undefined, { waitForSave: true, ...opts });
+    } catch (error) {
+      if (this._message?.type !== 'error') this.handleMessage(errorMessage(error));
     } finally {
       this._getStatusBusy = false;
     }
@@ -349,7 +371,7 @@ class NxLocTranslate extends LitElement {
       await conf.actions.saveState(undefined, { waitForSave: true });
       if (result?.message) this.handleMessage(result.message);
     } catch (error) {
-      if (!controller.signal.aborted) this.handleMessage({ text: error.message, type: 'error' });
+      if (!controller.signal.aborted) this.handleMessage(errorMessage(error));
     } finally {
       this._getStatusBusy = false;
       this._statusController = undefined;
@@ -467,6 +489,12 @@ class NxLocTranslate extends LitElement {
     return this._translateLangs.filter((lang) => this.canCancelLang(lang)).length;
   }
 
+  // A cancel the connector is still finishing needs status checks to resolve.
+  get canGetStatus() {
+    return this.incompleteLangs > 0
+      || this._translateLangs.some((lang) => lang.translation?.cancelPending);
+  }
+
   get canCancel() {
     return !!(this._service?.connector?.cancelTranslation) && this.incompleteLangs;
   }
@@ -507,7 +535,7 @@ class NxLocTranslate extends LitElement {
                 ${this._cancelAllBusy ? this.renderSpinner() : nothing} Cancel project
               </sl-button>
             ` : nothing}
-            ${this.incompleteLangs ? html`
+            ${this.canGetStatus ? html`
               <sl-button @click=${this.handleGetStatus} class="accent" ?disabled=${this._getStatusBusy || this.isBusy}>
                 ${this._getStatusBusy ? this.renderSpinner() : nothing} Get status
               </sl-button>
