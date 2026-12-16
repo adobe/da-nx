@@ -1,4 +1,5 @@
 import { fetchDaConfigs } from './daConfig.js';
+import { hasImsOrg } from './entitlement.js';
 
 // Experience Workspace flags live in the `flags` sheet of the DA config docs,
 // keyed `ew.*`. Site-level config overrides org-level (it is fetched last).
@@ -174,12 +175,13 @@ export async function getCoworkerConfig({ org, site }) {
   };
 }
 
-// 'true': Coworker; 'false': legacy da-agent (temporary, remove after the migration); else CMA.
+// 'true': Coworker; 'false': legacy da-agent (temporary, remove after the migration); else CMA,
+// unless the user has no IMS org (the bridge rejects AUTH without x-tenant-id): legacy.
 export async function resolveHarness({ org, site }) {
   const value = (await getEWFlags({ org, site }))['ew.coworker'];
   if (value === 'true') return 'coworker';
   if (value === 'false') return 'legacy';
-  return 'cma';
+  return (await hasImsOrg()) ? 'cma' : 'legacy';
 }
 
 export async function isCoworkerEnabled({ org, site }) {

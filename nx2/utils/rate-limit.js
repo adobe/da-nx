@@ -166,8 +166,10 @@ function getSite(url) {
   return origin === API_ORIGIN && sites === 'sites' && site ? { org, site } : undefined;
 }
 
-export async function pacedFetch({ url, opts, maxWaitMs = MAX_WAIT_MS }) {
-  const send = () => fetch(url, opts);
+export async function pacedFetch({
+  url, opts, maxWaitMs = MAX_WAIT_MS, fetch: authFetch,
+}) {
+  const send = () => (authFetch ?? fetch)(url, opts);
   const site = getSite(url);
   if (!site) return send();
   try {
