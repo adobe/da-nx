@@ -1,3 +1,10 @@
+## [1.81.1](https://github.com/adobe/da-nx/compare/v1.81.0...v1.81.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* update RUM loader ([#1147](https://github.com/adobe/da-nx/issues/1147)) ([11cbbdc](https://github.com/adobe/da-nx/commit/11cbbdc5a73ecba022d11c06adce193373742991))
+
 # [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
 
 
