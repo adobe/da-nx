@@ -98,6 +98,17 @@ describe('cma-controller reload resume', () => {
     expect(Object.keys(sessionStorage).filter((k) => k.startsWith('nx2:cma-episode:'))).to.have.length(1);
   });
 
+  it('starts chat with no resume pointer when IMS rejects (e.g. a timeout)', async () => {
+    setMockIms({ rejectError: new Error('IMS timeout') });
+    sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-stored');
+    const { controller } = makeController({ context: { org: 'o', site: 's' } });
+
+    await controller.loadEpisodes();
+
+    expect(controller._resuming).to.not.equal(true);
+    expect(controller._episodeId).to.equal(undefined);
+  });
+
   it('resumes the stored session (no REST list) and marks the attempt', async () => {
     sessionStorage.setItem('nx2:cma-episode:o/s:test-user@AdobeID', 'ep-stored');
     const { controller } = makeController({ context: { org: 'o', site: 's' } });

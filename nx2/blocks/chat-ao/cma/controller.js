@@ -36,11 +36,17 @@ function friendlyBackendError(message) {
 // per-identity pointer in sessionStorage rather than an orchestrator episode list.
 // See docs/chat-ao-controller-decoupling.md and docs/chat-ao-alt-harness.md.
 export default class CmaChatController extends BaseChatController {
-  // Cached so the sync _episodeStorageKey() can scope by identity.
+  // Cached so the sync _episodeStorageKey() can scope by identity. Swallows
+  // IMS failures (e.g. a timeout) so a reload-resume check never blocks chat
+  // startup - falls back to no identity, same as an IMS-reported empty userId.
   async _resolveIdentityKey() {
     if (this._identityKey === undefined) {
-      const { userId } = await loadIms();
-      this._identityKey ??= userId ?? '';
+      try {
+        const { userId } = await loadIms();
+        this._identityKey = userId ?? '';
+      } catch {
+        this._identityKey = '';
+      }
     }
     return this._identityKey;
   }
