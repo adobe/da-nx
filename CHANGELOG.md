@@ -1,3 +1,10 @@
+## [1.81.3](https://github.com/adobe/da-nx/compare/v1.81.2...v1.81.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** scope the CMA resume pointer to the signed-in user ([#1151](https://github.com/adobe/da-nx/issues/1151)) ([65411ac](https://github.com/adobe/da-nx/commit/65411acb5bc67a502deb6f48666550f9c10d4194))
+
 ## [1.81.2](https://github.com/adobe/da-nx/compare/v1.81.1...v1.81.2) (2026-12-16)
 
 
