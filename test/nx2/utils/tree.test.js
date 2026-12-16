@@ -9,7 +9,6 @@ import { Queue, crawl } from '../../../nx2/public/utils/tree.js';
 const imsPath = '../../../nx2/utils/ims.js';
 const { resetMockIms } = await import(imsPath);
 
-const STORAGE_KEY = 'hlx6-upgrade';
 const ORG = 'testorg';
 const SITE = 'testsite';
 const BASE = `/${ORG}/${SITE}`;
@@ -156,7 +155,6 @@ describe('Queue', () => {
 describe('getChildren via crawl (legacy DA)', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   afterEach(() => {
@@ -247,15 +245,10 @@ describe('getChildren via crawl (legacy DA)', () => {
 describe('getChildren via crawl (HLX6)', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
-    // Pre-seed localStorage so isHlx6(HLX6_ORG, HLX6_SITE) returns true
-    // without firing a ping (the in-memory cache will be populated on first call).
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
   });
 
   afterEach(() => {
     restoreFetch();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   it('hits AEM_API source endpoint for HLX6 sites', async () => {
@@ -263,7 +256,7 @@ describe('getChildren via crawl (HLX6)', () => {
       // Subfolder crawl returns no children.
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, concurrent: 10, throttle: 10 });
     await results;
@@ -276,7 +269,7 @@ describe('getChildren via crawl (HLX6)', () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, concurrent: 10, throttle: 10 });
     const files = await results;
@@ -295,7 +288,6 @@ describe('getChildren via crawl (HLX6)', () => {
 describe('crawl', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   afterEach(() => {
@@ -490,19 +482,17 @@ describe('crawl', () => {
 describe('crawl on a Helix 6 site', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
   });
 
   afterEach(() => {
     restoreFetch();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   it('passes its abort signal to each list request', async () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
     await results;
@@ -516,7 +506,7 @@ describe('crawl on a Helix 6 site', () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return errorResp(500);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
     const files = await results;
@@ -526,7 +516,7 @@ describe('crawl on a Helix 6 site', () => {
   });
 
   it('reports a folder whose list throws', async () => {
-    installFetch(() => { throw new TypeError('Failed to fetch'); });
+    installFetch(() => { throw new TypeError('Failed to fetch'); }, { pingHlx6: true });
 
     const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
     const files = await results;
@@ -543,7 +533,7 @@ describe('crawl on a Helix 6 site', () => {
       signal = opts.signal;
       opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
       sent();
-    }));
+    }), { pingHlx6: true });
 
     const { results, cancelCrawl, getListErrors } = crawl({
       path: `${HLX6_BASE}/content`, callback: null, throttle: 10,
@@ -566,7 +556,7 @@ describe('crawl on a Helix 6 site', () => {
         opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
         sent();
       });
-    });
+    }, { pingHlx6: true });
 
     const { results, cancelCrawl, getListErrors } = crawl({
       path: `/${HLX6_ORG}`, callback: null, throttle: 10,

@@ -248,7 +248,6 @@ describe('findFragments', () => {
 
     const started = Date.now();
     const { fragments, failed } = await findFragments([{ path: '/page1' }], 'org', site, { onPause });
-    localStorage.removeItem('hlx6-upgrade');
     expect(fragments.map((f) => f.path)).to.deep.equal(['/fragments/header']);
     expect(failed).to.deep.equal([]);
     expect(paused).to.equal(true);
@@ -281,7 +280,6 @@ describe('findFragments', () => {
     second.abort();
     await firstScan;
     const { failed } = await secondScan;
-    localStorage.removeItem('hlx6-upgrade');
     expect(paused).to.equal(true);
     expect(failed).to.deep.equal([]);
   });
@@ -306,7 +304,6 @@ describe('findFragments', () => {
     await firstReadDone;
     controller.abort();
     const { fragments, failed } = await scan;
-    localStorage.removeItem('hlx6-upgrade');
     expect(reads).to.equal(1);
     expect(fragments).to.deep.equal([]);
     expect(failed).to.deep.equal([]);
