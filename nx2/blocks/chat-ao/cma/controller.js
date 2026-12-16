@@ -32,14 +32,30 @@ function friendlyBackendError(message) {
 }
 
 // CMA bridge harness: WS-only (no REST episode list/history). The bridge replays
-// a session's history on attach, so reload-resume is driven by a per-site
-// pointer in sessionStorage rather than an orchestrator episode list.
+// a session's history on attach, so reload-resume is driven by a per-site,
+// per-identity pointer in sessionStorage rather than an orchestrator episode list.
 // See docs/chat-ao-controller-decoupling.md and docs/chat-ao-alt-harness.md.
 export default class CmaChatController extends BaseChatController {
+  // Cached so the sync _episodeStorageKey() can scope by identity. Swallows
+  // IMS failures (e.g. a timeout) so a reload-resume check never blocks chat
+  // startup - falls back to no identity, same as an IMS-reported empty userId.
+  async _resolveIdentityKey() {
+    if (this._identityKey === undefined) {
+      try {
+        const { userId } = await loadIms();
+        this._identityKey = userId ?? '';
+      } catch {
+        this._identityKey = '';
+      }
+    }
+    return this._identityKey;
+  }
+
   async _connectionInfo() {
     const {
       accessToken, userId, tenantId, email, name, projectedProductContext,
     } = await loadIms();
+    this._identityKey ??= userId ?? '';
     const { org, site } = this._context ?? {};
     const siteId = org && site ? `${org}/${site}` : undefined;
     return {
@@ -108,16 +124,13 @@ export default class CmaChatController extends BaseChatController {
     }
   }
 
-  // Per-site resume pointer: the id of the session last active in THIS tab for
-  // the current site, so a page reload reconnects to it (the bridge replays its
-  // history) instead of starting a new session. Keyed by site so it can't
-  // surface another site's conversation (the bridge rejects a cross-site attach
-  // anyway — see the S12 site guard). sessionStorage survives reload (same tab)
-  // and clears when the tab closes.
+  // Resume pointer for this tab, keyed by site and IMS user: sessionStorage
+  // survives an in-tab account switch, which must not inherit another user's
+  // session. Null until the identity resolves, or with no user id, so no unscoped key is used.
   _episodeStorageKey() {
-    if (this._isolated) return null;
+    if (this._isolated || !this._identityKey) return null;
     const { org, site } = this._context ?? {};
-    return org && site ? `nx2:cma-episode:${org}/${site}` : null;
+    return org && site ? `nx2:cma-episode:${org}/${site}:${this._identityKey}` : null;
   }
 
   _storeEpisodeId(id) {
@@ -140,8 +153,19 @@ export default class CmaChatController extends BaseChatController {
   }
 
   // WS-only: no episode list to fetch. Resume the session last used in this tab
-  // for the current site so a reload doesn't lose the conversation.
+  // for the current site/identity so a reload doesn't lose the conversation.
   async loadEpisodes() {
+    const epoch = this._newEpisodeEpoch;
+    await this._resolveIdentityKey();
+    if (epoch !== this._newEpisodeEpoch) {
+      // New chat won the race with identity resolution: startNewEpisode()'s own
+      // clear ran before the identity key was known, so it was a no-op. Clear
+      // the now-identity-scoped pointer here, unless a newer episode/message
+      // already claimed it.
+      if (!this._episodeId && !this._thinking) this._storeEpisodeId(undefined);
+      return;
+    }
+    if (this._episodeId || this._thinking) return;
     const stored = this._restoreEpisodeId();
     if (stored) {
       this._resuming = true;
@@ -201,7 +225,8 @@ export default class CmaChatController extends BaseChatController {
   startNewEpisode() {
     if (this._blockedByActiveTurn) return;
     this._resuming = false;
-    this._storeEpisodeId(undefined); // drop the resume pointer for this site
+    this._newEpisodeEpoch = (this._newEpisodeEpoch ?? 0) + 1;
+    this._storeEpisodeId(undefined); // drop the resume pointer for this site/identity
     super.startNewEpisode();
   }
 }
