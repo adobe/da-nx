@@ -1,6 +1,6 @@
 /* eslint-disable no-continue */
 import { source } from '../../../../nx2/utils/api.js';
-import { getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
+import { getSitePause } from '../../../../nx2/utils/rate-limit.js';
 import { appendHtmlUnlessExtension } from './utils.js';
 
 const FRAGMENT_SELECTOR = 'a[href*="/fragments/"], .fragment a';
@@ -37,18 +37,21 @@ function toPathname(href) {
   }
 }
 
-export async function findFragments(resources, org, site, { limit, onPause, signal } = {}) {
-  const siteLimit = limit ?? await getSiteLimiter({ org, site });
-  const read = (path) => {
-    const task = () => source.get(`/${org}/${site}${appendHtmlUnlessExtension(path)}`);
-    return siteLimit ? withRetry(task, { limit: siteLimit, cost: 2, onPause, signal }) : task();
-  };
+export async function findFragments(resources, org, site, { onPause, signal } = {}) {
+  const read = (path) => source.get(
+    `/${org}/${site}${appendHtmlUnlessExtension(path)}`,
+    { opts: { signal } },
+  );
   const existingPaths = new Set(resources.map((res) => res.path));
   const visited = new Set();
   const discovered = [];
   const failed = [];
 
   const queue = [...resources];
+
+  const pause = getSitePause({ org, site });
+  if (onPause && pause.pausedFor() > 0) onPause();
+  const stopListening = onPause && pause.onPause(onPause);
 
   while (queue.length > 0) {
     const batch = queue.splice(0, 10);
@@ -86,5 +89,6 @@ export async function findFragments(resources, org, site, { limit, onPause, sign
     }
   }
 
+  stopListening?.();
   return { fragments: discovered, failed };
 }
