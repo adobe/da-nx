@@ -1,3 +1,10 @@
+## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** pace helix 6 fragment reads and list the pages a scan can't read ([#1114](https://github.com/adobe/da-nx/issues/1114)) ([0d68948](https://github.com/adobe/da-nx/commit/0d689488701eb993fa12c26a98a3c18d42a6a219))
+
 ## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
 
 
