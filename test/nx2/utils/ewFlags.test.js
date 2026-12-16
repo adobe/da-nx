@@ -4,6 +4,7 @@ import { fetchDaConfigs } from '../../../nx2/utils/daConfig.js';
 import {
   calls, installFetch, restoreFetch,
 } from '../mocks/fetch.js';
+import { resetMockIms, setMockIms } from '../mocks/ims.js';
 import {
   getEWFlags, isEWEnabled, isEwChatDisabled, isEwChatEnabled,
   getCoworkerConfig, isCoworkerEnabled, getManifestId, resolveHarness,
@@ -247,7 +248,12 @@ describe('isCoworkerEnabled', () => {
 // Global escape hatch (temporary, see resolveHarness's own comment): explicit
 // 'false' routes to legacy da-agent instead of CMA, for an org still mid-migration.
 describe('resolveHarness', () => {
-  afterEach(() => restoreFetch());
+  // Any org passes (no service-code check): the bridge only needs a tenant.
+  beforeEach(() => setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'other' } }] }));
+  afterEach(() => {
+    restoreFetch();
+    resetMockIms();
+  });
 
   it('returns coworker for ew.coworker=true', async () => {
     installFlagsByPath({
@@ -273,6 +279,20 @@ describe('resolveHarness', () => {
       '/rh-site4/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } }),
     });
     expect(await resolveHarness({ org: 'rh-org4', site: 'rh-site4' })).to.equal('cma');
+  });
+
+  it('returns legacy instead of cma when the user has no IMS org', async () => {
+    setMockIms({ projectedProductContext: [] });
+    installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
+    expect(await resolveHarness({ org: 'rh-org5', site: 'rh-site5' })).to.equal('legacy');
+  });
+
+  it('still returns coworker for ew.coworker=true when the user has no IMS org', async () => {
+    setMockIms({ projectedProductContext: [] });
+    installFlagsByPath({
+      '/rh-site6/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org6', site: 'rh-site6' })).to.equal('coworker');
   });
 });
 

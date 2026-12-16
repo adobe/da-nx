@@ -7,6 +7,7 @@ import { hashChange } from '../../../../nx2/utils/utils.js';
 import { setupPanels } from '../../../../nx/blocks/shell/panels.js';
 import decorate from '../../../../nx/blocks/shell/shell.js';
 import { createHostActions } from '../../../../nx/utils/sdk.js';
+import { resetMockIms, setMockIms } from '../../../nx2/mocks/ims.js';
 
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 10); });
 
@@ -36,6 +37,8 @@ describe('nx2 fullscreen shell', () => {
   });
 
   beforeEach(async () => {
+    // A signed-in user with an IMS org: CMA needs one (resolveHarness).
+    setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1' } }] });
     sinon.spy(hashChange, 'subscribe');
     originalUrl = window.location.href;
     originalTitle = document.title;
@@ -84,6 +87,7 @@ describe('nx2 fullscreen shell', () => {
   });
 
   afterEach(() => {
+    resetMockIms();
     hashChange.subscribe.returnValues.forEach((unsubscribe) => unsubscribe());
     connections.forEach((connection) => connection.destroy());
     connections.length = 0;
