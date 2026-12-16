@@ -65,7 +65,7 @@ describe('parse', () => {
         `/media_${absolute}.png`,
         `/media_${other}.png`,
       ]);
-      expect([...usage.siteMedia]).to.have.members([`/media_${own}.png`, `/media_${absolute}.png`]);
+      expect([...usage.siteMedia.keys()]).to.have.members([`/media_${own}.png`, `/media_${absolute}.png`]);
     } finally {
       fetchStub.restore();
     }

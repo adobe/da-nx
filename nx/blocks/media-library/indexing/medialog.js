@@ -469,15 +469,16 @@ export function reconcileMediaReferences({
     assets.get(key).entries.push(entry);
   });
 
+  const isHlx6 = sourceOrigin === AEM_API_ORIGIN;
   usageMap.images?.forEach((pages, path) => {
     const key = getDedupeKey(path).replace(/^\/(?=media_)/, '');
-    if (sourceOrigin === AEM_API_ORIGIN && usageMap.siteMedia?.has(path)
-      && !/\.svg$/i.test(path) && !assets.has(key)) {
+    const sitePages = usageMap.siteMedia?.get(path) ?? [];
+    if (isHlx6 && sitePages.length && !/\.svg$/i.test(path) && !assets.has(key)) {
       assets.set(key, { entries: [], pages: new Set(), path });
     }
     const asset = assets.get(key);
     if (!asset) return;
-    pages.forEach((page) => {
+    (isHlx6 ? sitePages : pages).forEach((page) => {
       const doc = normalizePath(page);
       if (usageMap.successfulPages.has(doc)) asset.pages.add(doc);
     });

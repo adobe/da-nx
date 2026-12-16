@@ -138,7 +138,7 @@ describe('verified linked references', () => {
       pdfs: new Map(),
       fragments: new Map(),
       externalMedia: new Map(),
-      siteMedia: new Set([`/media_${hash}.png`]),
+      siteMedia: new Map([[`/media_${hash}.png`, ['/docs/a.md']]]),
       successfulPages: new Set(['/docs/a.md']),
     });
     const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
@@ -181,7 +181,7 @@ describe('verified linked references', () => {
       pdfs: new Map(),
       fragments: new Map(),
       externalMedia: new Map(),
-      siteMedia: new Set([`/media_${svg}.svg`]),
+      siteMedia: new Map([[`/media_${svg}.svg`, ['/docs/a.md']]]),
       successfulPages: new Set(['/docs/a.md']),
     };
     const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
