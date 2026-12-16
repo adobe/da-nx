@@ -1,3 +1,10 @@
+# [1.82.0](https://github.com/adobe/da-nx/compare/v1.81.3...v1.82.0) (2026-12-16)
+
+
+### Features
+
+* **api:** let callers pass their own fetch to daFetch, source and versions ([#1145](https://github.com/adobe/da-nx/issues/1145)) ([9fcecde](https://github.com/adobe/da-nx/commit/9fcecde21e749a73e73789fa0dbb903cbce3f8f4))
+
 ## [1.81.3](https://github.com/adobe/da-nx/compare/v1.81.2...v1.81.3) (2026-12-16)
 
 
