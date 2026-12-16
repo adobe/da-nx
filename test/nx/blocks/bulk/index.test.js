@@ -226,12 +226,12 @@ describe('bulk operations', () => {
     });
 
     it('gives every row of a job the status of a failed job request', async () => {
-      serve((url, opts) => (opts?.method === 'POST' ? json({}, 429) : undefined));
-      const urls = formatUrls(urlList('bulk-429', ['/a', '/b', '/c']), 'preview');
+      serve((url, opts) => (opts?.method === 'POST' ? json({}, 503) : undefined));
+      const urls = formatUrls(urlList('bulk-503', ['/a', '/b', '/c']), 'preview');
       const singles = await sendBatches({ urls });
 
       expect(urls.map(({ ok, status }) => [ok, status])).to.deep.equal([
-        [false, 429], [false, 429], [false, 429],
+        [false, 503], [false, 503], [false, 503],
       ]);
       expect(singles).to.deep.equal([]);
     });

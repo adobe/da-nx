@@ -125,9 +125,9 @@ Document CRUD on `source` paths. Bridges DA's `/source` and AEM's `/sites/{site}
 
 | Method         | Signature                                                                                     | Notes                                                                                                                                                                                          |
 | -------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get`          | `({ org, site, path })` or `(fullPath)`                                                       | GET — raw `Response`.                                                                                                                                                                          |
+| `get`          | `({ org, site, path, opts? })` or `(fullPath, { opts? })`                                     | GET — raw `Response`. `opts` (e.g. `signal`) goes to the fetch.                                                                                                                                |
 | `list`         | `({ org, site, path?, continuationToken? })` or `(fullPath, { continuationToken? })`            | List a folder. Returns `{ ok, items, continuationToken, permissions }` (normalized — items match legacy DA shape regardless of server). Pass `{ org }` (no site) to list at org level — merges DA-legacy folders (`${DA_ADMIN}/list/{org}`) with hlx6 source-bus sites (`org.listSites`), deduped by name. Only DA paginates; `org.listSites` is only queried on the first page (no `continuationToken`). Bulk lists paginate — pass `continuationToken` back into the next call. |
-| `save`         | `({ org, site, path, body })` or `(fullPath, { body })`                                       | Upload — raw `Response`. POST for both branches. **DA-legacy**: wraps `body` as a Blob in `multipart/form-data` field `data`, with the Blob's type set from the path extension via `TYPE_MAP`. **hlx6**: sends `body` raw (string, Blob, or File); `Content-Type` is set from the path extension via `TYPE_MAP` and overrides any auto-applied Blob type. Extensions not in `TYPE_MAP` send no `Content-Type`. On success, `resp.json()` is normalized to DA's `{ source: { contentUrl } }` shape (`contentUrl` = the written source URL), since the hlx6 endpoint returns an empty body; non-ok responses pass through unchanged. |
+| `save`         | `({ org, site, path, body, opts? })` or `(fullPath, { body, opts? })`                         | Upload — raw `Response`. POST for both branches; `opts` (e.g. `signal`) goes to the fetch. **DA-legacy**: wraps `body` as a Blob in `multipart/form-data` field `data`, with the Blob's type set from the path extension via `TYPE_MAP`. **hlx6**: sends `body` raw (string, Blob, or File); `Content-Type` is set from the path extension via `TYPE_MAP` and overrides any auto-applied Blob type. Extensions not in `TYPE_MAP` send no `Content-Type`. On success, `resp.json()` is normalized to DA's `{ source: { contentUrl } }` shape (`contentUrl` = the written source URL), since the hlx6 endpoint returns an empty body; non-ok responses pass through unchanged. |
 | `getMetadata`  | `({ org, site, path })` or `(fullPath)`                                                       | HEAD — raw `Response`. Value is in `resp.headers` (`doc-id`, `last-modified`, etc.).                                                                                                          |
 | `delete`       | `({ org, site, path, continuationToken? })` or `(fullPath, { continuationToken? })`           | DELETE — raw `Response` (typically 204). For recursive folder deletion use `deleteFolder`.                                                                                                    |
 | `copy`         | `({ org, site, path, destination, collision?, continuationToken? })` or `(fullPath, { destination, collision?, continuationToken? })` | Raw `Response`. `path` = source, `destination` = target. **hlx6**: PUT to dest URL with `?source=…&collision=…` query. **DA**: POST `/copy/{org}/{site}{path}` with `multipart/form-data` field `destination`. |
@@ -487,7 +487,7 @@ For a boolean ok-check on a `Response`-returning method, destructure directly wi
 
 Fire-and-forget GET to `${DA_ADMIN}/logout`. Returns nothing.
 
-### `daFetch({ url, opts?, redirect?, fetch? })`
+### `daFetch({ url, opts?, redirect?, fetch?, pace?, maxWaitMs? })`
 
 The low-level fetch primitive. Most callers shouldn't use it directly — namespace methods handle URL construction, body shaping, and routing. Reach for `daFetch` only when you need to hit an endpoint not covered by a namespace.
 
@@ -497,6 +497,17 @@ const resp = await daFetch({
   opts: { method: 'POST', body: formData },
 });
 ```
+
+The API limits each Helix 6 site to 10 requests per second and answers 429 for 60 s above that. So `daFetch` paces the requests to a Helix 6 site on the API (`/{org}/sites/{site}/…`), whichever namespace method sends them:
+
+- every request in the document to the same site shares one pace: 5 starts per second, 4 in flight.
+- a `fetch` passed to `daFetch` (or to a namespace method) goes through the same pace.
+- a 429 pauses the site for its `retry-after` (60 s at most), then the request is tried again, twice at most. That holds for every method, because the API refuses a request before it runs.
+- `opts.signal` stops the wait as well as the request.
+- `maxWaitMs` (default 120 s) limits only the wait before the request starts; it doesn't stop a running request. When the wait would run out, `daFetch` answers a `429` with `retry-after` instead of sending.
+- the wait counts from the call, and a site starts 5 requests per second. Requests queued behind about 600 others on one site (about 300 during a 60 s pause) can't start within 120 s, so a caller that sends more than that at once gets `429`s for requests it never sent. Keep such a queue to a few requests at a time per site.
+- `pace: false` sends at once. Use it for a `ReadableStream` body, which can't be sent a second time.
+- `getSitePause({ org, site })` from `rate-limit.js` gives `{ pausedFor(), onPause(listener) }` for a "site busy" message while requests wait. `onPause` returns a function that removes the listener.
 
 ---
 
