@@ -1,6 +1,5 @@
 import { expect } from '@esm-bundle/chai';
 import { findFragments } from '../../nx/blocks/snapshot-admin/utils/fragments.js';
-import { createLimiter } from '../../nx2/utils/rate-limit.js';
 import { AEM_API, HLX_ADMIN } from '../../nx2/utils/utils.js';
 
 function mockHtml(links = [], imgAlts = []) {
@@ -204,19 +203,6 @@ describe('findFragments', () => {
     expect(reads).to.deep.equal([`${AEM_API}/org/sites/hlx6-fragments/source/page1.html`]);
   });
 
-  it('Counts each paced read as two requests', async () => {
-    const clock = { t: 0 };
-    const limit = createLimiter({
-      rate: 5,
-      now: () => clock.t,
-      wait: async (ms) => { clock.t += ms; },
-    });
-    window.fetch = async () => new Response(mockHtml([]), { status: 200 });
-
-    await findFragments([{ path: '/page1' }, { path: '/page2' }], 'org', 'site', { limit });
-    expect(clock.t).to.equal(400);
-  });
-
   it('Lists the pages it could not read', async () => {
     window.fetch = async (url) => {
       const href = url.toString();
@@ -232,59 +218,96 @@ describe('findFragments', () => {
     expect(failed).to.deep.equal(['/page1', '/page2']);
   });
 
-  it('Waits out a rate limit and reads the page', async () => {
-    const clock = { t: 0 };
-    const limit = createLimiter({
-      rate: 5,
-      now: () => clock.t,
-      wait: async (ms) => { clock.t += ms; },
-    });
-    let reads = 0;
-    window.fetch = async () => {
-      reads += 1;
-      if (reads === 1) return new Response('', { status: 429, headers: { 'retry-after': '60' } });
-      return new Response(mockHtml(['https://example.com/fragments/header']), { status: 200 });
-    };
-
-    const { fragments, failed } = await findFragments([{ path: '/page1' }], 'org', 'site', { limit });
-    expect(fragments.map((f) => f.path)).to.deep.equal(['/fragments/header']);
-    expect(failed).to.deep.equal([]);
-    expect(clock.t).to.be.at.least(60000);
-  });
-
-  it('Says the site is busy when a scan starts during a pause', async () => {
-    const clock = { t: 0 };
-    const limit = createLimiter({
-      rate: 5,
-      now: () => clock.t,
-      wait: async (ms) => { clock.t += ms; },
-    });
-    limit.pause(30000);
-    window.fetch = async () => new Response(mockHtml(), { status: 200 });
-    let paused = false;
-    const onPause = () => { paused = true; };
-
-    const { failed } = await findFragments([{ path: '/page1' }], 'org', 'site', { limit, onPause });
-    expect(failed).to.deep.equal([]);
-    expect(paused).to.equal(true);
-  });
-
-  it('Stops reading and reports no unread pages when the scan is cancelled', async () => {
+  it('Passes the scan signal to each read', async () => {
     const controller = new AbortController();
-    const limit = createLimiter();
-    limit.pause(60000);
-    let reads = 0;
-    window.fetch = async () => {
-      reads += 1;
+    const signals = [];
+    window.fetch = async (url, opts) => {
+      if (!url.toString().startsWith(`${HLX_ADMIN}/ping/`)) signals.push(opts?.signal);
       return new Response(mockHtml([]), { status: 200 });
     };
 
-    const scan = findFragments([{ path: '/page1' }, { path: '/page2' }], 'org', 'site', {
-      limit, signal: controller.signal,
+    const resources = [{ path: '/page1' }, { path: '/page2' }];
+    await findFragments(resources, 'org', 'site', { signal: controller.signal });
+    expect(signals.length).to.equal(2);
+    expect(signals.every((signal) => signal === controller.signal)).to.equal(true);
+  });
+
+  it('Waits out a rate limit on a Helix 6 site and says the site is busy', async () => {
+    const site = `hlx6-wait-${Date.now()}`;
+    let reads = 0;
+    window.fetch = async (url) => {
+      if (url.toString().startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      reads += 1;
+      if (reads === 1) return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+      return new Response(mockHtml(['https://example.com/fragments/header']), { status: 200 });
+    };
+    let paused = false;
+    const onPause = () => { paused = true; };
+
+    const started = Date.now();
+    const { fragments, failed } = await findFragments([{ path: '/page1' }], 'org', site, { onPause });
+    localStorage.removeItem('hlx6-upgrade');
+    expect(fragments.map((f) => f.path)).to.deep.equal(['/fragments/header']);
+    expect(failed).to.deep.equal([]);
+    expect(paused).to.equal(true);
+    expect(Date.now() - started).to.be.at.least(990);
+  });
+
+  it('Says the site is busy when a scan starts during a pause', async () => {
+    const site = `hlx6-busy-${Date.now()}`;
+    let pauseSet;
+    const pauseIsSet = new Promise((resolve) => { pauseSet = resolve; });
+    window.fetch = async (url) => {
+      const href = url.toString();
+      if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      setTimeout(pauseSet);
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    };
+    const first = new AbortController();
+    const firstScan = findFragments([{ path: '/page1' }], 'org', site, { signal: first.signal });
+    await pauseIsSet;
+
+    const second = new AbortController();
+    let paused = false;
+    const onPause = () => { paused = true; };
+    const secondScan = findFragments([{ path: '/page2' }], 'org', site, {
+      onPause, signal: second.signal,
     });
+    first.abort();
+    second.abort();
+    await firstScan;
+    const { failed } = await secondScan;
+    localStorage.removeItem('hlx6-upgrade');
+    expect(paused).to.equal(true);
+    expect(failed).to.deep.equal([]);
+  });
+
+  it('Stops reading and reports no unread pages when the scan is cancelled', async () => {
+    const site = `hlx6-cancel-${Date.now()}`;
+    const controller = new AbortController();
+    let reads = 0;
+    let firstRead;
+    const firstReadDone = new Promise((resolve) => { firstRead = resolve; });
+    window.fetch = async (url) => {
+      if (url.toString().startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      reads += 1;
+      setTimeout(firstRead);
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    };
+
+    const resources = [{ path: '/page1' }, { path: '/page2' }];
+    const scan = findFragments(resources, 'org', site, { signal: controller.signal });
+    await firstReadDone;
     controller.abort();
     const { fragments, failed } = await scan;
-    expect(reads).to.equal(0);
+    localStorage.removeItem('hlx6-upgrade');
+    expect(reads).to.equal(1);
     expect(fragments).to.deep.equal([]);
     expect(failed).to.deep.equal([]);
   });
