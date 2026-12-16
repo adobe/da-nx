@@ -106,6 +106,7 @@ export async function withRetry(task, {
   if (pausedFor > 0 && !signal?.aborted) onPause?.(pausedFor);
   // Pause inside the task, so the pause holds before limit() frees the slot for a queued call.
   const pausing = async () => {
+    // Assumes 429s carry CORS headers (helix-api-service v1.99.1); else a TypeError and no pause.
     const resp = await task();
     if (resp?.status === 429) limit.pause(getPauseMs(resp));
     return resp;
