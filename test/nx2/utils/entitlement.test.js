@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { isCmaEntitled, REQUIRED_SERVICE_CODES } from '../../../nx2/utils/entitlement.js';
+import { hasImsOrg, isCmaEntitled, REQUIRED_SERVICE_CODES } from '../../../nx2/utils/entitlement.js';
 import { resetMockIms, setMockIms } from '../mocks/ims.js';
 
 describe('isCmaEntitled', () => {
@@ -81,5 +81,24 @@ describe('isCmaEntitled', () => {
   it('returns false for an anonymous (signed-out) profile', async () => {
     setMockIms({ anonymous: true });
     expect(await isCmaEntitled()).to.be.false;
+  });
+});
+
+describe('hasImsOrg', () => {
+  beforeEach(resetMockIms);
+  afterEach(resetMockIms);
+
+  it('is false with no product context', async () => {
+    expect(await hasImsOrg()).to.be.false;
+  });
+
+  it('is false when no entry has an owning org', async () => {
+    setMockIms({ projectedProductContext: [{ prodCtx: { serviceCode: 'acp' } }] });
+    expect(await hasImsOrg()).to.be.false;
+  });
+
+  it('is true for any org, whatever its service code', async () => {
+    setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'other' } }] });
+    expect(await hasImsOrg()).to.be.true;
   });
 });
