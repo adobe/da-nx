@@ -202,6 +202,15 @@ describe('api.js', () => {
         expect(starts[1] - starts[0]).to.be.at.least(190);
       });
 
+      it('paces the requests sent through a given fetch', async () => {
+        setMockIms({ token: null });
+        const url = siteUrl();
+        await daFetch({ url, fetch: sdkFetch });
+        await daFetch({ url, fetch: sdkFetch });
+        expect(starts[1] - starts[0]).to.be.at.least(190);
+        expect(authHeaders()).to.deep.equal(['Bearer sdk-token', 'Bearer sdk-token']);
+      });
+
       it('sends at once with pace: false', async () => {
         const url = siteUrl();
         await daFetch({ url, pace: false });
