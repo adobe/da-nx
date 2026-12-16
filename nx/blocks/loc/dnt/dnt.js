@@ -34,7 +34,7 @@ export function makeIconSpans(html) {
 }
 
 export function resetIcons(doc) {
-  const icons = doc.querySelectorAll('span.icon');
+  const icons = doc.querySelectorAll(`span.icon:not(${VALUE_SELECTOR} *)`);
   icons.forEach((icon) => {
     const parent = icon.parentElement;
     const iconClass = [...icon.classList].find((cls) => cls.startsWith('icon-'));
