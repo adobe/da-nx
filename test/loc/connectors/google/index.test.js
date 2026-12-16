@@ -220,6 +220,22 @@ describe('google connector - partial failures', () => {
     expect(getPageErrors({ ...project, langs })).to.deep.equal([]);
   });
 
+  it('leaves a failed save out of the page errors', async () => {
+    const langs = [{ name: 'French', code: 'fr', location: '/fr' }];
+    const langsWithUrls = makeLangsWithUrls(['<p>one</p>', '<p>two</p>']);
+    await sendAllLanguages({
+      ...project, langs, langsWithUrls, options: {}, actions,
+    });
+    const failingSave = sinon.stub().callsFake(async (url) => {
+      const ok = !url.destination.endsWith('page-1.html');
+      url.status = ok ? 'success' : 'error';
+      if (!ok) url.error = `${url.destination}: Save failed (500)`;
+    });
+    await saveItems({ ...project, lang: langs[0], saveFn: failingSave });
+
+    expect(getPageErrors({ ...project, langs })).to.deep.equal([]);
+  });
+
   it('retries after rollout saves a copy of the project languages', async () => {
     const langs = [{ name: 'French', code: 'fr', location: '/fr' }];
     const conf = {
