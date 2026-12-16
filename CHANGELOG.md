@@ -1,3 +1,10 @@
+## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **bulk:** batch requests and send version and index to helix 6 ([#1150](https://github.com/adobe/da-nx/issues/1150)) ([2fb47be](https://github.com/adobe/da-nx/commit/2fb47be4ea63392097db5e39cdd5a8616cfcfed3))
+
 ## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
 
 
