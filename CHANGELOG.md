@@ -1,3 +1,10 @@
+## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** hide shadowed site skills from the / menu ([#1153](https://github.com/adobe/da-nx/issues/1153)) ([0d7183f](https://github.com/adobe/da-nx/commit/0d7183f50e064bdeb5836b9ca09fed79816d23a3))
+
 ## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
 
 
