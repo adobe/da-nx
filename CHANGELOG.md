@@ -1,3 +1,52 @@
+## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** pace helix 6 fragment reads and list the pages a scan can't read ([#1114](https://github.com/adobe/da-nx/issues/1114)) ([0d68948](https://github.com/adobe/da-nx/commit/0d689488701eb993fa12c26a98a3c18d42a6a219))
+
+## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat:** route users without an IMS org to da-agent, not CMA ([#1152](https://github.com/adobe/da-nx/issues/1152)) ([a4f4859](https://github.com/adobe/da-nx/commit/a4f48599ce9c2330d90e6c9c942d282e29815415)), closes [#1121](https://github.com/adobe/da-nx/issues/1121) [#89](https://github.com/adobe/da-nx/issues/89)
+
+## [1.82.1](https://github.com/adobe/da-nx/compare/v1.82.0...v1.82.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** show the status code on preview errors ([#1073](https://github.com/adobe/da-nx/issues/1073)) ([7522022](https://github.com/adobe/da-nx/commit/7522022c500ddfd2683a41b70c4058085547b9f2))
+
+# [1.82.0](https://github.com/adobe/da-nx/compare/v1.81.3...v1.82.0) (2026-12-16)
+
+
+### Features
+
+* **api:** let callers pass their own fetch to daFetch, source and versions ([#1145](https://github.com/adobe/da-nx/issues/1145)) ([9fcecde](https://github.com/adobe/da-nx/commit/9fcecde21e749a73e73789fa0dbb903cbce3f8f4))
+
+## [1.81.3](https://github.com/adobe/da-nx/compare/v1.81.2...v1.81.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** scope the CMA resume pointer to the signed-in user ([#1151](https://github.com/adobe/da-nx/issues/1151)) ([65411ac](https://github.com/adobe/da-nx/commit/65411acb5bc67a502deb6f48666550f9c10d4194))
+
+## [1.81.2](https://github.com/adobe/da-nx/compare/v1.81.1...v1.81.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** give a new snapshot the org and site of its list ([#1118](https://github.com/adobe/da-nx/issues/1118)) ([2546fac](https://github.com/adobe/da-nx/commit/2546fac6dae24fc3b4afb94ecaadb1f792a0dc98))
+
+## [1.81.1](https://github.com/adobe/da-nx/compare/v1.81.0...v1.81.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* update RUM loader ([#1147](https://github.com/adobe/da-nx/issues/1147)) ([11cbbdc](https://github.com/adobe/da-nx/commit/11cbbdc5a73ecba022d11c06adce193373742991))
+
 # [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
 
 
