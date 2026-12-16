@@ -1,6 +1,5 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { formatUrls, sendAction } from './index.js';
-import { Queue } from '../../../nx2/public/utils/tree.js';
+import { formatUrls, runBulk } from './index.js';
 import { loadStyle } from '../../../nx2/utils/utils.js';
 
 await import('../../public/sl/components.js');
@@ -99,14 +98,12 @@ class NxBulk extends LitElement {
 
     this._baseUrls = formatUrls(urls, action, hasDelete);
 
-    const callback = async (url) => {
-      if (this._cancel) return;
-      await sendAction(url, label);
-      this.requestUpdate();
-    };
-
-    const queue = new Queue(callback, 5, null, 150);
-    await this._baseUrls.map((url) => queue.push(url));
+    await runBulk({
+      urls: this._baseUrls,
+      label,
+      isCanceled: () => this._cancel,
+      onUpdate: () => this.requestUpdate(),
+    });
   }
 
   handleSelect(e) {
