@@ -1,5 +1,5 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { DA_ADMIN, loadStyle } from '../../../../../nx2/utils/utils.js';
+import { loadStyle } from '../../../../../nx2/utils/utils.js';
 import {
   calculateTime,
   formatDate,
@@ -9,8 +9,6 @@ import {
 } from '../index.js';
 import { copy } from '../../utils/utils.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
-import { createRolloutResolver } from '../../utils/placeholders.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -43,19 +41,12 @@ class NxLocRollout extends LitElement {
     lang.rolloutTime = undefined;
     lang.rolledOut = 0;
     lang.errors = [];
-    const load = (path) => daFetch({ url: `${DA_ADMIN}/source${path}` });
-    const resolver = createRolloutResolver({ load, sitePath: this.sitePath });
     const items = lang.locales.reduce((acc, locale) => {
       const localeItems = this.urls.map((url) => {
         const source = `${this.sitePath}${lang.location}${url.basePath}`;
         const destination = `${this.sitePath}${locale.code}${url.basePath}`;
         return async () => {
-          const copyUrl = { source, destination, root: locale.code };
-          const { error } = await resolver.prepareSource(copyUrl);
-          if (error) {
-            lang.errors.push({ source, destination, error });
-            return;
-          }
+          const copyUrl = { source, destination };
           let resp;
           if (this.conflictBehavior === 'overwrite') {
             resp = await copy.overwriteCopy(copyUrl, this.title, { recordBaseline: true });
@@ -75,7 +66,7 @@ class NxLocRollout extends LitElement {
           } else {
             // eslint-disable-next-line no-console
             console.log('there was an error');
-            lang.errors.push({ source, destination });
+            lang.errors.push({ source, destination, error: copyUrl.error });
           }
         };
       });
