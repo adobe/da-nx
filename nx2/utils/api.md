@@ -505,6 +505,7 @@ The API limits each Helix 6 site to 10 requests per second and answers 429 for 6
 - a 429 pauses the site for its `retry-after` (60 s at most), then the request is tried again, twice at most. That holds for every method, because the API refuses a request before it runs.
 - `opts.signal` stops the wait as well as the request.
 - `maxWaitMs` (default 120 s) limits only the wait before the request starts; it doesn't stop a running request. When the wait would run out, `daFetch` answers a `429` with `retry-after` instead of sending.
+- the wait counts from the call, and a site starts 5 requests per second. Requests queued behind about 600 others on one site (about 300 during a 60 s pause) can't start within 120 s, so a caller that sends more than that at once gets `429`s for requests it never sent. Keep such a queue to a few requests at a time per site.
 - `pace: false` sends at once. Use it for a `ReadableStream` body, which can't be sent a second time.
 - `getSitePause({ org, site })` from `rate-limit.js` gives `{ pausedFor(), onPause(listener) }` for a "site busy" message while requests wait. `onPause` returns a function that removes the listener.
 
