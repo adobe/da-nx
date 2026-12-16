@@ -7,7 +7,7 @@ Four consumers use it.
 - **Canvas** (da-live `blocks/canvas/ew-panel-extensions/aem-assets.js`)
 - **Canvas rail panel** (da-live `blocks/canvas/ew-canvas-assets/`)
 - **Classic editor** (da-live `blocks/edit/da-assets/`)
-- **SC editor** (`nx/blocks/form/utils/aem-selector.js`)
+- **Form editor** (da-live `blocks/form/assets/aem-selector.js`)
 
 da-live loads these files at runtime through `getNx2()`, for example `` await import(`${getNx2()}/utils/aem-assets/urls.js`) ``. That makes every export a cross-repository contract. Keep file names, export names, and positional signatures backward compatible. Add new behavior through new exports or optional trailing parameters.
 
@@ -21,6 +21,7 @@ aem-assets/
   config.js             Dynamic Media and approved-only rules
   filter-schema.js      Content Advisor filters
   selector-props.js     Asset Selector props and feature set
+  external-brief.js     Content Advisor brief from the page content
   repository-config.js  DA site config resolution into repoConfig
   urls.js               URL builders, rendition resolution, metadata readers
   image-modifiers.js    Site-wide query modifiers for delivery image URLs
@@ -180,6 +181,10 @@ The default export is the base path `/adobe/assets`.
 - `dragAndDrop: true` adds `acvConfig` with `dragOptions` (all asset types) and `selectionType: 'multiple'`, so assets can be dragged out of the selector. Drop targets read `JSON.parse(e.dataTransfer.getData(ASSET_DRAG_DATA_TYPE))`, an array of assets, where `ASSET_DRAG_DATA_TYPE` is `'collectionviewdata'`.
 - `rememberAssetFolder(repoConfig, assetPath)` remembers the folder of a selected asset per repository, in memory, so the picker reopens there. Delivery-tier repos have no folder structure and are ignored.
 
+### `external-brief.js`
+
+- `formatExternalBrief(document)` builds the Content Advisor brief from a ProseMirror document. It uses the first `h1` as the title and the plain text of the document as content. It returns an empty string when the document has no text. Pass the result as `externalBrief` to `buildAssetSelectorProps` so the advisor recommends assets that match the page.
+
 ### `repository-config.js`
 
 - `getRepositoryConfig(owner, repo)` resolves the config keys into `repoConfig`. It returns `null` when there is no owner or no `aem.repositoryId`.
@@ -239,7 +244,7 @@ Helpers.
 | `DM_ERROR_MSG` | Author + DM, and the asset is not approved for delivery |
 | `PUBLISH_ERROR_MSG` | Author + Publish, and the asset is not published |
 
-Callers own the UI for each error. Canvas and the classic editor ignore a missing format silently and show the other two in their error panel. The SC editor shows every error inline and keeps the previous value.
+Callers own the UI for each error. Canvas and the classic editor ignore a missing format silently and show the other two in their error panel. The form editor shows every error inline and keeps the previous value.
 
 ### `selector.js`
 

@@ -9,7 +9,9 @@ import {
   requestAemRole,
   runAemPreviewOrPublish,
 } from '../../utils/aem-preview-publish.js';
-import { versions, status as statusApi } from '../../utils/api.js';
+import { versions, status as statusApi, isHlx6 } from '../../utils/api.js';
+import { EDITOR, getEditorName } from '../../utils/editor-path.js';
+import { AEM_STATUS_EVENT } from '../../utils/aem-status-events.js';
 import { VERSION_EVENT } from '../../utils/version-events.js';
 import { BRANCH_EVENT, requestCanvasBranch } from '../../utils/branch-events.js';
 import { fetchDaConfigs, getFirstSheet } from '../../utils/daConfig.js';
@@ -74,6 +76,26 @@ function buildPrepareDetails(state) {
   };
 }
 
+// On Helix 6, the form editor opens a path without an extension as the `.json` document.
+// For such a path, the document is known only after a lookup.
+const needsDocLookup = (state) => state?.view === EDITOR.FORM
+  && Boolean(state.org && state.site && state.path) && !/\.(html|json)$/.test(state.path);
+
+const docKey = ({ view, org, site, path }) => `${view}#/${org}/${site}/${path}`;
+
+async function resolveDocState(state) {
+  const { org, site, path, fullpath } = state;
+  try {
+    if (await isHlx6(org, site)
+      && await getEditorName({ org, site, path: `${path}.json` }) === EDITOR.FORM) {
+      return { ...state, path: `${path}.json`, fullpath: fullpath && `${fullpath}.json` };
+    }
+  } catch {
+    // Without the site type, keep the path of the editor URL.
+  }
+  return state;
+}
+
 async function shouldHidePublish(hashState) {
   const { org, site } = hashState || {};
   const fullpath = buildPrepareDetails(hashState)?.fullpath;
@@ -110,6 +132,8 @@ class NXEwActions extends LitElement {
     // URL most recently copied ('preview' | 'live'), for copy-button feedback.
     _copied: { state: true },
     _aemHrefs: { state: true },
+    // The resolved document for a path that needs a lookup ({ key, state }).
+    _doc: { state: true },
   };
 
   get _prepareMenu() {
@@ -129,12 +153,37 @@ class NXEwActions extends LitElement {
   }
 
   get _prepareDetails() {
-    // Stable ref per hash-state: an unstable object makes <prepare-menu> reset() mid-run.
-    if (this._pdHashState !== this._hashState) {
-      this._pdHashState = this._hashState;
-      this._pdValue = buildPrepareDetails(this._hashState);
+    // Stable ref per document: an unstable object makes <prepare-menu> reset() mid-run.
+    const doc = this._docState;
+    if (this._pdDocState !== doc) {
+      this._pdDocState = doc;
+      this._pdValue = buildPrepareDetails(doc);
     }
     return this._pdValue;
+  }
+
+  // The open document. It is `null` while the lookup for its path is not complete.
+  get _docState() {
+    const state = this._hashState;
+    if (!needsDocLookup(state)) return state;
+    return this._doc?.key === docKey(state) ? this._doc.state : null;
+  }
+
+  _resolveDoc(state) {
+    if (!needsDocLookup(state)) return Promise.resolve(state);
+    const key = docKey(state);
+    if (this._docLookup?.key !== key) {
+      const lookup = { key };
+      lookup.promise = resolveDocState(state).then((doc) => {
+        if (this._docLookup === lookup) {
+          this._doc = { key, state: doc };
+          this._loadStatus();
+        }
+        return doc;
+      });
+      this._docLookup = lookup;
+    }
+    return this._docLookup.promise;
   }
 
   connectedCallback() {
@@ -143,6 +192,7 @@ class NXEwActions extends LitElement {
     this._target = 'preview';
     this.shadowRoot.adoptedStyleSheets = [style, buttonStyle];
     document.addEventListener(BRANCH_EVENT.STATE, this._onBranchState);
+    document.addEventListener(AEM_STATUS_EVENT.CHANGED, this._onAemStatusChanged);
     this._unsubHash = hashChange.subscribe((state) => {
       const prevPath = this._prepareDetails?.fullpath;
       this._hashState = state;
@@ -161,6 +211,11 @@ class NXEwActions extends LitElement {
     const { path, status } = e.detail || {};
     if (path !== this._prepareDetails?.fullpath) return;
     this._preflightPassed = status === 'success';
+  };
+
+  _onAemStatusChanged = ({ detail }) => {
+    const path = this._prepareDetails?.fullpath.replace(/\.html$/, '').toLowerCase();
+    if (path && detail?.path?.toLowerCase() === path) this._loadStatus({ force: true });
   };
 
   async _checkEnforcePreflight() {
@@ -224,6 +279,7 @@ class NXEwActions extends LitElement {
     document.removeEventListener(PREFLIGHT_EVENT.STATUS, this._onPreflightStatus);
     this._cancelPreflight?.(undefined);
     document.removeEventListener(BRANCH_EVENT.STATE, this._onBranchState);
+    document.removeEventListener(AEM_STATUS_EVENT.CHANGED, this._onAemStatusChanged);
     this._branchAbort?.abort();
     this._branchPromise = undefined;
   }
@@ -232,30 +288,34 @@ class NXEwActions extends LitElement {
   // updates that don't change the doc don't refetch; `force` refreshes after a
   // preview/publish so the cards and badge reflect the new state.
   async _loadStatus({ force = false } = {}) {
-    const aemPath = buildAemPathFromHashState(this._hashState);
+    const aemPath = buildAemPathFromHashState(this._docState);
     if (!aemPath) {
       this._status = undefined;
       this._statusKey = null;
+      this._statusRequest = null;
+      this._statusLoading = false;
       return;
     }
     if (!force && aemPath === this._statusKey) return;
+    const request = {};
+    this._statusRequest = request;
     this._statusKey = aemPath;
     this._statusLoading = true;
     try {
       const resp = await statusApi.get(aemPath);
-      if (this._statusKey !== aemPath) return; // navigated away mid-flight
-      this._status = resp?.ok ? await resp.json() : undefined;
+      const status = resp?.ok ? await resp.json() : undefined;
+      if (this._statusRequest === request) this._status = status;
     } catch {
-      if (this._statusKey === aemPath) this._status = undefined;
+      if (this._statusRequest === request) this._status = undefined;
     } finally {
-      if (this._statusKey === aemPath) this._statusLoading = false;
+      if (this._statusRequest === request) this._statusLoading = false;
     }
   }
 
   _env(kind) {
     const env = this._status?.[kind];
     if (!env) return { ok: false, url: null, time: null };
-    const aemPath = buildAemPathFromHashState(this._hashState);
+    const aemPath = buildAemPathFromHashState(this._docState);
     const metaUrl = aemPath && this._resolveOpenUrl(kind === 'live' ? 'publish' : 'preview', aemPath);
     const { webPath } = this._status;
     const branchUrl = getAemBranchHref({
@@ -333,6 +393,7 @@ class NXEwActions extends LitElement {
       this._updateHidePublish();
       this._updateBranch();
       this._updateAemHrefs();
+      this._resolveDoc(this._hashState);
     }
   }
 
@@ -460,10 +521,11 @@ class NXEwActions extends LitElement {
   }
 
   async _runAemAction(action) {
-    const aemPath = buildAemPathFromHashState(this._hashState);
-    if (!aemPath || this._busy) return;
-    const versionPath = this._prepareDetails?.fullpath;
     const branchPath = this._branchPath;
+    const doc = this._docState ?? await this._resolveDoc(this._hashState);
+    const aemPath = buildAemPathFromHashState(doc);
+    if (!aemPath || this._busy) return;
+    const versionPath = buildPrepareDetails(doc)?.fullpath;
     const metaUrl = this._resolveOpenUrl(action, aemPath);
 
     this._dialog = undefined;

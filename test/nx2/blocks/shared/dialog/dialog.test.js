@@ -78,4 +78,61 @@ describe('nx-dialog sizing', () => {
     expect(actions.hidden).to.be.false;
     expect(getComputedStyle(actions).display).to.equal('flex');
   });
+
+  it('blocks the heading tooltip while preserving the heading and control tooltips', async () => {
+    const { dialog } = await openDialog('<button title="Close">Close</button>');
+    dialog.setAttribute('title', 'Preflight');
+    await dialog.updateComplete;
+
+    const nativeDialog = dialog.shadowRoot.querySelector('dialog');
+    const heading = dialog.shadowRoot.querySelector('h2');
+    expect(nativeDialog.getAttribute('title')).to.equal('');
+    expect(dialog.getAttribute('title')).to.equal('Preflight');
+    expect(heading.textContent).to.equal('Preflight');
+    expect(nativeDialog.getAttribute('aria-labelledby')).to.equal(heading.id);
+    expect(nativeDialog.hasAttribute('aria-label')).to.be.false;
+    expect(dialog.querySelector('button').getAttribute('title')).to.equal('Close');
+  });
+
+  it('preserves the accessible-name fallback for an empty heading', async () => {
+    const { dialog } = await openDialog();
+    dialog.setAttribute('title', ' ');
+    await dialog.updateComplete;
+
+    const nativeDialog = dialog.shadowRoot.querySelector('dialog');
+    expect(nativeDialog.getAttribute('aria-label')).to.equal('Dialog');
+    expect(nativeDialog.hasAttribute('aria-labelledby')).to.be.false;
+    expect(dialog.shadowRoot.querySelector('h2')).to.be.null;
+  });
+});
+
+describe('nx-dialog close button', () => {
+  afterEach(() => {
+    document.querySelectorAll('nx-dialog').forEach((el) => el.remove());
+  });
+
+  it('renders no close button unless closable', async () => {
+    const dialog = document.createElement('nx-dialog');
+    document.body.append(dialog);
+    await dialog.updateComplete;
+
+    expect(dialog.shadowRoot.querySelector('.close')).to.be.null;
+  });
+
+  it('closes and fires close from the close button when closable', async () => {
+    const dialog = document.createElement('nx-dialog');
+    dialog.closable = true;
+    dialog.title = 'Title';
+    document.body.append(dialog);
+    await dialog.updateComplete;
+    let closed = 0;
+    dialog.addEventListener('close', () => { closed += 1; });
+
+    const close = dialog.shadowRoot.querySelector('.close');
+    expect(close.getAttribute('aria-label')).to.equal('Close');
+    close.click();
+
+    expect(closed).to.equal(1);
+    expect(dialog.shadowRoot.querySelector('dialog').open).to.be.false;
+  });
 });
