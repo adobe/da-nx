@@ -263,19 +263,25 @@ describe('withRetry', () => {
     expect(pauses).to.deep.equal([]);
   });
 
-  it('treats a TypeError as a rate limit and waits 60 s before trying again', async () => {
+  it('throws a TypeError at once, without pausing the site or trying again', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
-    const starts = [];
+    const pauses = [];
     let calls = 0;
-    const resp = await withRetry(async () => {
-      starts.push(clock.t);
-      calls += 1;
-      if (calls === 1) throw new TypeError('Failed to fetch');
-      return new Response('ok');
-    }, { limit });
-    expect(resp.status).to.equal(200);
-    expect(starts).to.deep.equal([0, 60000]);
+    let error;
+    try {
+      await withRetry(async () => {
+        calls += 1;
+        throw new TypeError('Failed to fetch');
+      }, { limit, onPause: (ms) => pauses.push(ms) });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('TypeError');
+    expect(calls).to.equal(1);
+    expect(clock.t).to.equal(0);
+    expect(limit.pausedFor()).to.equal(0);
+    expect(pauses).to.deep.equal([]);
   });
 
   it('returns the last 429 once the retries are used up', async () => {
@@ -291,25 +297,6 @@ describe('withRetry', () => {
     expect(limit.pausedFor()).to.equal(60000);
   });
 
-  it('throws the last TypeError once the retries are used up', async () => {
-    const clock = fakeClock();
-    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
-    let calls = 0;
-    let error;
-    try {
-      await withRetry(async () => {
-        calls += 1;
-        throw new TypeError('Failed to fetch');
-      }, { limit, retries: 2 });
-    } catch (e) {
-      error = e;
-    }
-    expect(error?.name).to.equal('TypeError');
-    expect(calls).to.equal(3);
-    expect(clock.t).to.be.at.least(120000);
-    expect(limit.pausedFor()).to.equal(60000);
-  });
-
   it('holds a queued call for the pause of a 429 that comes back after the pacing interval', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, maxInFlight: 1, wait: clock.wait, now: clock.now });
@@ -318,19 +305,6 @@ describe('withRetry', () => {
       clock.t += 500;
       return tooMany();
     }, { limit, retries: 0 });
-    const second = limit(async () => { starts.push(clock.t); });
-    await Promise.all([first, second]);
-    expect(starts).to.deep.equal([60500]);
-  });
-
-  it('holds a queued call for the pause of a TypeError that comes after the pacing interval', async () => {
-    const clock = fakeClock();
-    const limit = createLimiter({ rate: 5, maxInFlight: 1, wait: clock.wait, now: clock.now });
-    const starts = [];
-    const first = withRetry(async () => {
-      clock.t += 500;
-      throw new TypeError('Failed to fetch');
-    }, { limit, retries: 0 }).catch(() => {});
     const second = limit(async () => { starts.push(clock.t); });
     await Promise.all([first, second]);
     expect(starts).to.deep.equal([60500]);
