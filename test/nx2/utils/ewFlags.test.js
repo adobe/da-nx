@@ -6,7 +6,7 @@ import {
 } from '../mocks/fetch.js';
 import {
   getEWFlags, isEWEnabled, isEwChatDisabled, isEwChatEnabled,
-  getCoworkerConfig, isCoworkerEnabled, getManifestId,
+  getCoworkerConfig, isCoworkerEnabled, getManifestId, resolveHarness,
 } from '../../../nx2/utils/ewFlags.js';
 
 // getEWFlags -> daConfig.fetchDaConfigs -> api.js's config.get(), which
@@ -241,6 +241,38 @@ describe('isCoworkerEnabled', () => {
   it('returns false when ew.coworker flag is not set at any level', async () => {
     installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
     expect(await isCoworkerEnabled({ org: 'cw-org2', site: 'cw-site2' })).to.be.false;
+  });
+});
+
+// Global escape hatch (temporary, see resolveHarness's own comment): explicit
+// 'false' routes to legacy da-agent instead of CMA, for an org still mid-migration.
+describe('resolveHarness', () => {
+  afterEach(() => restoreFetch());
+
+  it('returns coworker for ew.coworker=true', async () => {
+    installFlagsByPath({
+      '/rh-site1/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org1', site: 'rh-site1' })).to.equal('coworker');
+  });
+
+  it('returns legacy for ew.coworker=false (the escape hatch)', async () => {
+    installFlagsByPath({
+      '/rh-site2/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'false' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org2', site: 'rh-site2' })).to.equal('legacy');
+  });
+
+  it('returns cma when the flag is unset', async () => {
+    installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
+    expect(await resolveHarness({ org: 'rh-org3', site: 'rh-site3' })).to.equal('cma');
+  });
+
+  it('returns cma for any other flag value', async () => {
+    installFlagsByPath({
+      '/rh-site4/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org4', site: 'rh-site4' })).to.equal('cma');
   });
 });
 
