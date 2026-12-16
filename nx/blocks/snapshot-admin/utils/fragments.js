@@ -53,42 +53,45 @@ export async function findFragments(resources, org, site, { onPause, signal } = 
   if (pause.pausedFor() > 0) onPause?.();
   const stopListening = onPause && pause.onPause(onPause);
 
-  while (queue.length > 0) {
-    const batch = queue.splice(0, 10);
+  try {
+    while (queue.length > 0) {
+      const batch = queue.splice(0, 10);
 
-    const results = await Promise.all(batch.map(async (res) => {
-      const { path } = res;
-      if (visited.has(path)) return {};
-      visited.add(path);
+      const results = await Promise.all(batch.map(async (res) => {
+        const { path } = res;
+        if (visited.has(path)) return {};
+        visited.add(path);
 
-      try {
-        const resp = await read(path);
-        if (resp.status === 404) return {};
-        if (!resp.ok) return { unread: path };
-        const text = await resp.text();
-        return { hrefs: getFragmentUrls(text) };
-      } catch (e) {
-        return e?.name === 'AbortError' ? {} : { unread: path };
-      }
-    }));
+        try {
+          const resp = await read(path);
+          if (resp.status === 404) return {};
+          if (!resp.ok) return { unread: path };
+          const text = await resp.text();
+          return { hrefs: getFragmentUrls(text) };
+        } catch (e) {
+          return e?.name === 'AbortError' ? {} : { unread: path };
+        }
+      }));
 
-    if (signal?.aborted) break;
-    for (const { hrefs = [], unread } of results) {
-      if (unread) failed.push(unread);
-      for (const href of hrefs) {
-        const pathname = toPathname(href);
-        if (!pathname) continue;
-        if (!pathname.includes('/fragments/')) continue;
-        if (existingPaths.has(pathname)) continue;
-        if (visited.has(pathname)) continue;
+      if (signal?.aborted) break;
+      for (const { hrefs = [], unread } of results) {
+        if (unread) failed.push(unread);
+        for (const href of hrefs) {
+          const pathname = toPathname(href);
+          if (!pathname) continue;
+          if (!pathname.includes('/fragments/')) continue;
+          if (existingPaths.has(pathname)) continue;
+          if (visited.has(pathname)) continue;
 
-        existingPaths.add(pathname);
-        discovered.push({ path: pathname, selected: true });
-        queue.push({ path: pathname });
+          existingPaths.add(pathname);
+          discovered.push({ path: pathname, selected: true });
+          queue.push({ path: pathname });
+        }
       }
     }
+  } finally {
+    stopListening?.();
   }
 
-  stopListening?.();
   return { fragments: discovered, failed };
 }
