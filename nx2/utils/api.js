@@ -648,13 +648,7 @@ export const daFetch = async ({
   if (isPrivilegedOrigin) opts.referrerPolicy = 'unsafe-url';
 
   const canToken = accessToken && ALLOWED_TOKEN.some((origin) => new URL(url).origin === origin);
-  if (canToken) {
-    opts.headers.Authorization = `Bearer ${accessToken.token}`;
-    if (isPrivilegedOrigin) {
-      opts.headers['x-content-source-authorization'] = `Bearer ${accessToken.token}`;
-      opts.headers.Authorization = `Bearer ${accessToken.token}`;
-    }
-  }
+  if (canToken) opts.headers.Authorization = `Bearer ${accessToken.token}`;
 
   const resp = await (authFetch ?? fetch)(url, opts);
   if (resp.status === 401 || resp.status === 403) {
