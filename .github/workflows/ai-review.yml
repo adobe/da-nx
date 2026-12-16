@@ -6,6 +6,11 @@ name: AI Review
 #
 # The check is advisory until it is added to a ruleset. Drafts, Renovate's pull requests
 # and pull requests from forks (which get no secrets on pull_request) are not reviewed.
+#
+# A push that doesn't change the pull request's own diff (typically merging main into the
+# branch) isn't reviewed again: diff-check fingerprints the diff from the merge base to the
+# head, and remember stores the fingerprint after a successful review. A skipped review
+# still counts as passed if the check is made required.
 
 on:
   pull_request:
@@ -19,11 +24,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ai-review:
+  diff-check:
     # branches of this repository only
     if: >-
       !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.fingerprint.outputs.key }}
+      reviewed: ${{ steps.lookup.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: fingerprint
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          base="$(git merge-base "$BASE_SHA" HEAD)"
+          # without index lines: an edit elsewhere in the same file doesn't change the PR's diff
+          sum="$(git diff --no-color --no-ext-diff "$base" HEAD | { grep -v '^index ' || true; } | sha256sum | cut -c1-16)"
+          echo "key=ai-review-$PR_NUMBER-$sum" >> "$GITHUB_OUTPUT"
+      - id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: .ai-review-reviewed
+          key: ${{ steps.fingerprint.outputs.key }}
+          lookup-only: true
+
+  ai-review:
+    needs: diff-check
+    if: needs.diff-check.outputs.reviewed != 'true'
     uses: adobe/helix-shared-workflows/.github/workflows/ai-review.yml@5761ca262daf0b661b7796831b7ab8b2fd8fd350 # v1.3.2
     secrets:
       AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
@@ -69,3 +103,15 @@ jobs:
         the change adds or changes without an entry in the style guide is a finding
         (AGENTS.md). The apps themselves need an Adobe IMS sign-in, so for those rely on
         the tests and the code.
+
+  remember:
+    needs: [diff-check, ai-review]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          KEY: ${{ needs.diff-check.outputs.key }}
+        run: echo "$KEY" > .ai-review-reviewed
+      - uses: actions/cache/save@v4
+        with:
+          path: .ai-review-reviewed
+          key: ${{ needs.diff-check.outputs.key }}
