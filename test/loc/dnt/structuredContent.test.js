@@ -170,6 +170,16 @@ describe('structured content translation', () => {
     expect(JSON.parse(json).data.body).to.equal(expected);
   });
 
+  it('keeps the icons of rich text through an unchanged round trip', async () => {
+    const body = '<p><span class="icon icon-home"></span> Hi</p>';
+    const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, body } });
+    const html = await addDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
+    const json = await removeDnt({
+      org: 'org', site: 'site', html, ext: 'json',
+    });
+    expect(JSON.parse(json).data.body).to.equal(body);
+  });
+
   it('reads a line break written as CRLF as one line break', async () => {
     const doc = JSON.stringify({ ...DOC, data: { ...DOC.data, intro: 'one\r\ntwo' } });
     const html = await addDnt(doc, {}, { fileType: 'json', schema: SCHEMA });
