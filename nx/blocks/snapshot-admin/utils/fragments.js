@@ -50,7 +50,7 @@ export async function findFragments(resources, org, site, { onPause, signal } = 
   const queue = [...resources];
 
   const pause = getSitePause({ org, site });
-  if (onPause && pause.pausedFor() > 0) onPause();
+  if (pause.pausedFor() > 0) onPause?.();
   const stopListening = onPause && pause.onPause(onPause);
 
   while (queue.length > 0) {
