@@ -24,3 +24,15 @@ export async function isCmaEntitled() {
     return false;
   }
 }
+
+// The bridge requires x-tenant-id (the org getOrgId() picks); a user with no
+// org can't use CMA at all. UI routing only; the bridge enforces it.
+export async function hasImsOrg() {
+  try {
+    const { projectedProductContext } = await loadIms();
+    return Array.isArray(projectedProductContext)
+      && projectedProductContext.some((entry) => entry?.prodCtx?.owningEntity);
+  } catch {
+    return false;
+  }
+}

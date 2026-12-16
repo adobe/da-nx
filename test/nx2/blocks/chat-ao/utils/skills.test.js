@@ -167,6 +167,19 @@ describe('fetchSkills', () => {
     expect(await fetchSkills()).to.deep.equal([{ name: 'writeBlog', description: '' }]);
   });
 
+  it('lists a name once when the site skill is shadowed by the user\'s own skill', async () => {
+    installFetch({
+      body: JSON.stringify({
+        skills: [
+          { name: 'create-project', scope: 'owner', description: 'mine' },
+          { name: 'create-project', scope: 'site', description: 'site', shadowed_by: 'sk_mine' },
+        ],
+      }),
+    });
+
+    expect(await fetchSkills()).to.deep.equal([{ name: 'create-project', description: 'mine' }]);
+  });
+
   it('returns skills sorted alphabetically (case-insensitive) with their descriptions', async () => {
     installFetch({
       body: JSON.stringify({
