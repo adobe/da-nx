@@ -1,3 +1,10 @@
+## [1.82.8](https://github.com/adobe/da-nx/compare/v1.82.7...v1.82.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** retry only on HTTP 429 ([#1142](https://github.com/adobe/da-nx/issues/1142)) ([4a70ca3](https://github.com/adobe/da-nx/commit/4a70ca33b92e05b9337eb668dcdd158f334f90f7))
+
 ## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
 
 
