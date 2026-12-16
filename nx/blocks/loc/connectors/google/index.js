@@ -60,7 +60,7 @@ async function translatePages({ org, site, urls }) {
 
 export function getPageErrors({ langs, ...project }) {
   return langs.flatMap((lang) => (results.get(resultKey(project, lang)) || [])
-    .filter((url) => url.error));
+    .filter((url) => url.error && url.sourceContent === undefined));
 }
 
 export const requiredKeys = [];
