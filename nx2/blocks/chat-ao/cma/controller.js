@@ -25,6 +25,9 @@ function friendlyBackendError(message) {
   if (/not provisioned|not entitled/i.test(message)) {
     return 'This organization isn\'t provisioned for the alternate assistant yet.';
   }
+  if (/x-tenant-id and x-user-id are required/i.test(message)) {
+    return 'Your Adobe account isn\'t linked to an organization, so this assistant isn\'t available.';
+  }
   if (/gate misconfigured/i.test(message)) {
     return 'The alternate assistant is temporarily unavailable. Please try again shortly.';
   }
