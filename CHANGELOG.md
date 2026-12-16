@@ -1,3 +1,10 @@
+## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat:** route users without an IMS org to da-agent, not CMA ([#1152](https://github.com/adobe/da-nx/issues/1152)) ([a4f4859](https://github.com/adobe/da-nx/commit/a4f48599ce9c2330d90e6c9c942d282e29815415)), closes [#1121](https://github.com/adobe/da-nx/issues/1121) [#89](https://github.com/adobe/da-nx/issues/89)
+
 ## [1.82.1](https://github.com/adobe/da-nx/compare/v1.82.0...v1.82.1) (2026-12-16)
 
 
