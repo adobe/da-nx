@@ -1,3 +1,38 @@
+## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* expose config permissions from the shared config cache ([#1156](https://github.com/adobe/da-nx/issues/1156)) ([12056f0](https://github.com/adobe/da-nx/commit/12056f0c13babf586661f98f270fa65b101ec5ce))
+
+## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** hide shadowed site skills from the / menu ([#1153](https://github.com/adobe/da-nx/issues/1153)) ([0d7183f](https://github.com/adobe/da-nx/commit/0d7183f50e064bdeb5836b9ca09fed79816d23a3))
+
+## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **bulk:** batch requests and send version and index to helix 6 ([#1150](https://github.com/adobe/da-nx/issues/1150)) ([2fb47be](https://github.com/adobe/da-nx/commit/2fb47be4ea63392097db5e39cdd5a8616cfcfed3))
+
+## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **converters:** keep image src relative when stripping the size hash ([#1143](https://github.com/adobe/da-nx/issues/1143)) ([8d5428a](https://github.com/adobe/da-nx/commit/8d5428ac1581391b1281619a6c86f8cfbf534a5a)), closes [#width](https://github.com/adobe/da-nx/issues/width) [#width](https://github.com/adobe/da-nx/issues/width)
+
+## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** pace helix 6 fragment reads and list the pages a scan can't read ([#1114](https://github.com/adobe/da-nx/issues/1114)) ([0d68948](https://github.com/adobe/da-nx/commit/0d689488701eb993fa12c26a98a3c18d42a6a219))
+
 ## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
 
 
