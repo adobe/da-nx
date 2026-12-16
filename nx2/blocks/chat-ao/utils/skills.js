@@ -49,7 +49,8 @@ function parseSkillsListResponse(json) {
   const skills = Array.isArray(json?.skills) ? json.skills : null;
   if (!skills) return null;
   return normalizeSkills(skills
-    .filter((s) => !s?.hidden && s?.user_invocable !== false)
+    // shadowed_by: a site skill the session replaces with the user's same-name skill.
+    .filter((s) => !s?.hidden && !s?.shadowed_by && s?.user_invocable !== false)
     .map((s) => ({ name: s?.name, description: pickDescription(s ?? {}) })));
 }
 

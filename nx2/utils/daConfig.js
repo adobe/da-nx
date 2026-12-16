@@ -4,6 +4,13 @@ import { getFirstSheet } from './utils.js';
 // Kept here for existing importers; lives in utils.js so callers can use it without api.js.
 export { getFirstSheet };
 
+const configPermissions = new WeakMap();
+
+/** The response's x-da-actions permissions for a config returned by fetchDaConfigs. */
+export function getConfigPermissions(json) {
+  return json && typeof json === 'object' ? configPermissions.get(json) : undefined;
+}
+
 /**
  * Fetches org and (optionally) site configs, caching the in-flight/resolved
  * promises by path so repeated calls for the same org/site reuse one request
@@ -33,13 +40,19 @@ export const fetchDaConfigs = (() => {
       if (isLoadError(e)) return { error, status: 0 };
       throw e;
     }
-    if (!resp.ok) return { error, status: resp.status };
-    try {
-      return await resp.json();
-    } catch (e) {
-      if (isLoadError(e)) return { error, status: resp.status };
-      throw e;
+    let result;
+    if (!resp.ok) {
+      result = { error, status: resp.status };
+    } else {
+      try {
+        result = await resp.json();
+      } catch (e) {
+        if (!isLoadError(e)) throw e;
+        result = { error, status: resp.status };
+      }
     }
+    if (result && typeof result === 'object') configPermissions.set(result, resp.permissions);
+    return result;
   };
 
   // Failed responses are evicted so the next call retries.

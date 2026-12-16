@@ -274,6 +274,13 @@ describe('cma-controller error surfacing', () => {
     const last = controller._messages.at(-1);
     expect(last.content).to.contain('isn\'t provisioned for the alternate assistant');
   });
+
+  it('maps the bridge missing-tenant reject to a readable message', () => {
+    const { controller } = makeController();
+    controller._thinking = true;
+    controller._onSessionError({ type: 'ERROR', message: 'x-tenant-id and x-user-id are required' });
+    expect(controller._messages.at(-1).content).to.contain('isn\'t linked to an organization');
+  });
 });
 
 describe('cma-controller never calls Agent Orchestrator', () => {

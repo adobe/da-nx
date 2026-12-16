@@ -1,7 +1,7 @@
 {
   "name": "nexter",
   "private": true,
-  "version": "1.81.3",
+  "version": "1.82.7",
   "description": "Next generation unified shell for Edge Delivery applications.",
   "type": "module",
   "scripts": {
@@ -19,7 +19,6 @@
     "test:file:watch": "wtr --config ./web-test-runner.config.mjs --node-resolve --port=2000 --coverage --watch",
     "build:mdast": "esbuild --format=esm --minify ./nx/deps/mdast/src/index.js --bundle --outfile=./nx/deps/mdast/dist/index.js",
     "build:codemirror": "esbuild --format=esm --minify ./nx/deps/codemirror/src/index.js --bundle --outfile=./nx/deps/codemirror/dist/index.js",
-    "build:da-sc-sdk": "esbuild --format=esm --minify ./nx/deps/da-sc-sdk/src/index.js --bundle --outfile=./nx/deps/da-sc-sdk/dist/index.js",
     "build:da-lit": "esbuild --format=esm --minify ./deps/lit/src/index.js --bundle --outfile=./deps/lit/dist/index.js",
     "build:ml-lit": "esbuild --format=esm --minify ./nx/deps/ml-lit/src/index.js --bundle --outfile=./nx/deps/ml-lit/dist/index.js",
     "build:virtualizer": "esbuild --format=esm --minify ./nx/deps/virtualizer/src/index.js --bundle --outfile=./nx/deps/virtualizer/dist/index.js",
@@ -83,7 +82,6 @@
     "stylelint-config-standard": "41.1.0"
   },
   "dependencies": {
-    "@adobe/da-sc-sdk": "^0.8.0",
     "@adobe/helix-markdown-support": "^7.1.18",
     "@adobe/mdast-util-gridtables": "^4.0.6",
     "@adobe/remark-gridtables": "^3.0.6",
