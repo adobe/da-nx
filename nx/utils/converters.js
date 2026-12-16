@@ -134,7 +134,7 @@ function makeHast(mdast) {
 function removeImageSizeHash(dom) {
   const imgs = dom.querySelectorAll('[src*="#width"]');
   imgs.forEach((img) => {
-    img.setAttribute('src', img.src.split('#width')[0]);
+    img.setAttribute('src', img.getAttribute('src').split('#width')[0]);
   });
 }
 
