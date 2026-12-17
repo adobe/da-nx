@@ -1,3 +1,10 @@
+## [1.82.11](https://github.com/adobe/da-nx/compare/v1.82.10...v1.82.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** use the source bus on Helix 6 sites ([#1082](https://github.com/adobe/da-nx/issues/1082)) ([0b47b24](https://github.com/adobe/da-nx/commit/0b47b24d10d13921b62f3d9a78ccaeaea87fd1d3))
+
 ## [1.82.10](https://github.com/adobe/da-nx/compare/v1.82.9...v1.82.10) (2026-12-17)
 
 
