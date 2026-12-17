@@ -1,3 +1,10 @@
+## [1.82.12](https://github.com/adobe/da-nx/compare/v1.82.11...v1.82.12) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** keep earlier helix 6 image translations on overwrite and merge ([#1115](https://github.com/adobe/da-nx/issues/1115)) ([b4f0e19](https://github.com/adobe/da-nx/commit/b4f0e1903c42133707b9a0d3cb44b40286afc8ee))
+
 ## [1.82.11](https://github.com/adobe/da-nx/compare/v1.82.10...v1.82.11) (2026-12-17)
 
 
