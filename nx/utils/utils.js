@@ -1,4 +1,5 @@
 import { env } from '../scripts/nexter.js';
+import { getSiteOrigin, previewLogin } from '../../nx2/utils/site-origin.js';
 
 export const SUPPORTED_FILES = {
   html: 'text/html',
@@ -66,6 +67,12 @@ export const DA_ETC = getEnv('da-etc', DA_ETC_ENVS);
 export const HLX_ADMIN = 'https://admin.hlx.page';
 export const AEM_API = 'https://api.aem.live';
 
+/** Env-aware live-preview domain, e.g. preview.da.live (stage, da.page and local aware). */
+export function getLivePreviewDomain() {
+  const domain = DA_PREVIEW.replace(/^https?:\/\//, '');
+  return window.location.origin === 'https://da.page' ? domain.replace('.live', '.page') : domain;
+}
+
 /**
  * Builds a live-preview URL for a site, e.g.
  * https://main--repo--org.preview.da.live. Uses the env-aware DA_PREVIEW origin
@@ -77,10 +84,9 @@ export const AEM_API = 'https://api.aem.live';
  * @returns {string} The live-preview origin
  */
 export function getLivePreviewUrl(org, repo, ref = 'main') {
-  let domain = DA_PREVIEW.replace(/^https?:\/\//, '');
-  if (window.location.origin === 'https://da.page') domain = domain.replace('.live', '.page');
-  const protocol = domain.startsWith('localhost') ? 'http' : 'https';
-  return `${protocol}://${ref}--${repo}--${org}.${domain}`;
+  return getSiteOrigin({
+    org, site: repo, ref, domain: getLivePreviewDomain(),
+  });
 }
 
 /**
@@ -96,9 +102,8 @@ export async function livePreviewLogin(org, repo, ref, imsDetails) {
   try {
     const ims = imsDetails || await (await import('./ims.js')).loadIms();
     if (ims.anonymous || !ims.accessToken?.token) return false;
-    const resp = await fetch(`${getLivePreviewUrl(org, repo, ref)}/gimme_cookie`, {
-      credentials: 'include',
-      headers: { Authorization: `Bearer ${ims.accessToken.token}` },
+    const resp = await previewLogin({
+      org, site: repo, ref, domain: getLivePreviewDomain(), token: ims.accessToken.token,
     });
     return resp.ok;
   } catch {

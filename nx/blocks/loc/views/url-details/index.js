@@ -1,5 +1,6 @@
 import { HLX_ADMIN } from '../../../../../nx2/utils/utils.js';
 import { daFetch } from '../../../../../nx2/utils/api.js';
+import { createLimiter, withRetry } from '../../../../../nx2/utils/rate-limit.js';
 import { getHasExt, formatDate } from '../../utils/utils.js';
 
 function getDate(suppliedDate) {
@@ -39,11 +40,28 @@ export function getAemPaths(path) {
   };
 }
 
-export async function getAemDetails(path) {
-  const [org, site, ...parts] = splitPath(path);
+const limiters = {};
 
-  const resp = await daFetch({ url: `${HLX_ADMIN}/status/${org}/${site}/main/${parts.join('/')}` });
-  if (!resp.ok) return { preview: 'Unknown', publish: 'Unknown' };
+function getLimiter(org, site) {
+  const key = `/${org}/${site}`;
+  limiters[key] ??= createLimiter();
+  return limiters[key];
+}
+
+export async function getAemDetails({ path, signal }) {
+  const [org, site, ...parts] = splitPath(path);
+  const url = `${HLX_ADMIN}/status/${org}/${site}/main/${parts.join('/')}`;
+
+  let resp;
+  try {
+    resp = await withRetry(
+      () => daFetch({ url, opts: { method: 'GET', signal } }),
+      { limit: getLimiter(org, site), cost: 2, signal },
+    );
+  } catch (e) {
+    if (signal?.aborted) throw e;
+  }
+  if (!resp?.ok) return { preview: 'Unknown', publish: 'Unknown' };
   const json = await resp.json();
 
   const { lastModified: previewDate } = json.preview;

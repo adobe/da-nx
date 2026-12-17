@@ -3,7 +3,6 @@ import { LitElement, html, nothing } from '../../../../nx/public/deps/lit/dist/i
 import getStyle from '../../../../nx/public/utils/styles.js';
 import getSvg from '../../../../nx/public/utils/svg.js';
 import { createCopy } from '../../../../nx/public/loc/copy.js';
-import { createRolloutResolver } from '../../../../nx/blocks/loc/utils/placeholders.js';
 import { DA_ORIGIN } from '../../utils/constants.js';
 import getPrefixDetails, { rolloutPrefix } from './index.js';
 
@@ -45,12 +44,11 @@ export default class DaRollout extends LitElement {
   async getRolloutInfo() {
     const { org, repo, path, token } = this;
     const {
-      currPrefix, prefixes, isLocale, isSourceStore, smartOverwrite,
+      currPrefix, prefixes, isLocale, smartOverwrite,
     } = await getPrefixDetails(org, repo, token, path);
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
-    this._isSourceStore = isSourceStore;
     this._smartOverwrite = smartOverwrite;
   }
 
@@ -59,17 +57,12 @@ export default class DaRollout extends LitElement {
     const formData = new FormData(e.target);
     const { behavior, label } = Object.fromEntries(formData);
     const copyLabel = label === '' ? 'Adhoc' : label;
-    const { org, repo, token } = this;
-    const resolver = !this._isSourceStore && createRolloutResolver({
-      load: (path) => fetch(`${DA_ORIGIN}/source${path}`, { headers: { Authorization: `Bearer ${token}` } }),
-      sitePath: `/${org}/${repo}`,
-    });
     if (this._busy) return;
     this._busy = true;
     try {
       await Promise.all(this._active.map(async (prefix) => {
         await rolloutPrefix({
-          prefix, behavior, label: copyLabel, resolver, copy: this.copy,
+          prefix, behavior, label: copyLabel, copy: this.copy,
         });
         this.requestUpdate();
       }));

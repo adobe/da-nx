@@ -1,3 +1,162 @@
+## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** retry opening a document after an exception ([#1075](https://github.com/adobe/da-nx/issues/1075)) ([5ddbbb0](https://github.com/adobe/da-nx/commit/5ddbbb0779c94298f0bf6cdb851fd22f981e5131))
+
+## [1.82.8](https://github.com/adobe/da-nx/compare/v1.82.7...v1.82.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** retry only on HTTP 429 ([#1142](https://github.com/adobe/da-nx/issues/1142)) ([4a70ca3](https://github.com/adobe/da-nx/commit/4a70ca33b92e05b9337eb668dcdd158f334f90f7))
+
+## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* expose config permissions from the shared config cache ([#1156](https://github.com/adobe/da-nx/issues/1156)) ([12056f0](https://github.com/adobe/da-nx/commit/12056f0c13babf586661f98f270fa65b101ec5ce))
+
+## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** hide shadowed site skills from the / menu ([#1153](https://github.com/adobe/da-nx/issues/1153)) ([0d7183f](https://github.com/adobe/da-nx/commit/0d7183f50e064bdeb5836b9ca09fed79816d23a3))
+
+## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **bulk:** batch requests and send version and index to helix 6 ([#1150](https://github.com/adobe/da-nx/issues/1150)) ([2fb47be](https://github.com/adobe/da-nx/commit/2fb47be4ea63392097db5e39cdd5a8616cfcfed3))
+
+## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **converters:** keep image src relative when stripping the size hash ([#1143](https://github.com/adobe/da-nx/issues/1143)) ([8d5428a](https://github.com/adobe/da-nx/commit/8d5428ac1581391b1281619a6c86f8cfbf534a5a)), closes [#width](https://github.com/adobe/da-nx/issues/width) [#width](https://github.com/adobe/da-nx/issues/width)
+
+## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** pace helix 6 fragment reads and list the pages a scan can't read ([#1114](https://github.com/adobe/da-nx/issues/1114)) ([0d68948](https://github.com/adobe/da-nx/commit/0d689488701eb993fa12c26a98a3c18d42a6a219))
+
+## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat:** route users without an IMS org to da-agent, not CMA ([#1152](https://github.com/adobe/da-nx/issues/1152)) ([a4f4859](https://github.com/adobe/da-nx/commit/a4f48599ce9c2330d90e6c9c942d282e29815415)), closes [#1121](https://github.com/adobe/da-nx/issues/1121) [#89](https://github.com/adobe/da-nx/issues/89)
+
+## [1.82.1](https://github.com/adobe/da-nx/compare/v1.82.0...v1.82.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** show the status code on preview errors ([#1073](https://github.com/adobe/da-nx/issues/1073)) ([7522022](https://github.com/adobe/da-nx/commit/7522022c500ddfd2683a41b70c4058085547b9f2))
+
+# [1.82.0](https://github.com/adobe/da-nx/compare/v1.81.3...v1.82.0) (2026-12-16)
+
+
+### Features
+
+* **api:** let callers pass their own fetch to daFetch, source and versions ([#1145](https://github.com/adobe/da-nx/issues/1145)) ([9fcecde](https://github.com/adobe/da-nx/commit/9fcecde21e749a73e73789fa0dbb903cbce3f8f4))
+
+## [1.81.3](https://github.com/adobe/da-nx/compare/v1.81.2...v1.81.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** scope the CMA resume pointer to the signed-in user ([#1151](https://github.com/adobe/da-nx/issues/1151)) ([65411ac](https://github.com/adobe/da-nx/commit/65411acb5bc67a502deb6f48666550f9c10d4194))
+
+## [1.81.2](https://github.com/adobe/da-nx/compare/v1.81.1...v1.81.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** give a new snapshot the org and site of its list ([#1118](https://github.com/adobe/da-nx/issues/1118)) ([2546fac](https://github.com/adobe/da-nx/commit/2546fac6dae24fc3b4afb94ecaadb1f792a0dc98))
+
+## [1.81.1](https://github.com/adobe/da-nx/compare/v1.81.0...v1.81.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* update RUM loader ([#1147](https://github.com/adobe/da-nx/issues/1147)) ([11cbbdc](https://github.com/adobe/da-nx/commit/11cbbdc5a73ecba022d11c06adce193373742991))
+
+# [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** set CMA for every site unless ew.coworker is "true" ([#1121](https://github.com/adobe/da-nx/issues/1121)) ([ca25985](https://github.com/adobe/da-nx/commit/ca2598598f37941f8ae08292db5416e4bb8deb02))
+
+## [1.80.3](https://github.com/adobe/da-nx/compare/v1.80.2...v1.80.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** map avif and webp mime types ([#1139](https://github.com/adobe/da-nx/issues/1139)) ([34023e5](https://github.com/adobe/da-nx/commit/34023e5b5eea826021b351766d18788b8a7c3690))
+
+## [1.80.2](https://github.com/adobe/da-nx/compare/v1.80.1...v1.80.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **dialog:** prevent inherited heading tooltips ([2f8f34f](https://github.com/adobe/da-nx/commit/2f8f34fdb0bcc1b6203f479d0b18c9e64b529f55))
+
+## [1.80.1](https://github.com/adobe/da-nx/compare/v1.80.0...v1.80.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** skip the helix 6 check for org-level .da paths ([#1072](https://github.com/adobe/da-nx/issues/1072)) ([5b875e7](https://github.com/adobe/da-nx/commit/5b875e704aae62861d7ad9384df2963839e35220))
+
+# [1.80.0](https://github.com/adobe/da-nx/compare/v1.79.0...v1.80.0) (2026-12-11)
+
+
+### Features
+
+* **loc:** list translated pages on complete view ([#1134](https://github.com/adobe/da-nx/issues/1134)) ([fc90588](https://github.com/adobe/da-nx/commit/fc9058852775260b2253da5b890482840a37368a))
+
+# [1.79.0](https://github.com/adobe/da-nx/compare/v1.78.1...v1.79.0) (2026-12-11)
+
+
+### Features
+
+* **marketplace:** show by adobe badge on cards and details page ([#1132](https://github.com/adobe/da-nx/issues/1132)) ([a8637bd](https://github.com/adobe/da-nx/commit/a8637bde417b1eb21d8c4a3e53d5a5b26c40b6ad))
+
+## [1.78.1](https://github.com/adobe/da-nx/compare/v1.78.0...v1.78.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** validate app host and pin IMS token postMessage origin ([#1126](https://github.com/adobe/da-nx/issues/1126)) ([dea062c](https://github.com/adobe/da-nx/commit/dea062cd9bbfae14ea23b31b003b6feaee8603b3)), closes [#1127](https://github.com/adobe/da-nx/issues/1127)
+
+# [1.78.0](https://github.com/adobe/da-nx/compare/v1.77.0...v1.78.0) (2026-12-11)
+
+
+### Features
+
+* show task update in chat ([#1089](https://github.com/adobe/da-nx/issues/1089)) ([2c8ab83](https://github.com/adobe/da-nx/commit/2c8ab83c8547d765f45761c67ea29e8e20778a5b))
+
+# [1.77.0](https://github.com/adobe/da-nx/compare/v1.76.3...v1.77.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **media-library:** use standard preview hosts for media ([#1128](https://github.com/adobe/da-nx/issues/1128)) ([b990501](https://github.com/adobe/da-nx/commit/b9905019a26639dd7055f9bf719e8d9047b978fa))
+
+
+### Features
+
+* **aem-assets:** add formatExternalBrief for content advisor recommendations ([#882](https://github.com/adobe/da-nx/issues/882)) ([087662a](https://github.com/adobe/da-nx/commit/087662a99c88465f47500d18faddffb08538edfd))
+
 ## [1.76.3](https://github.com/adobe/da-nx/compare/v1.76.2...v1.76.3) (2026-12-10)
 
 

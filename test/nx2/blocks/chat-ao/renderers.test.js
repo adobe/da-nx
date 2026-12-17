@@ -1,6 +1,8 @@
 import { expect } from '@esm-bundle/chai';
 import { render } from 'da-lit';
-import { renderMessages as renderAoMessages, renderPermissionCard } from '../../../../nx2/blocks/chat-ao/renderers.js';
+import {
+  renderMessages as renderAoMessages, renderPermissionCard, renderTaskList,
+} from '../../../../nx2/blocks/chat-ao/renderers.js';
 import { renderMessages as renderChatMessages } from '../../../../nx2/blocks/chat/renderers/renderers.js';
 import { getResponseCopies } from '../../../../nx2/blocks/shared/chat/copy-button.js';
 
@@ -9,6 +11,158 @@ function mount(pending, onDecide) {
   render(renderPermissionCard(pending, { onDecide }), host);
   return host;
 }
+
+describe('task activity', () => {
+  it('does not render historical recovery links in tool activity', () => {
+    const host = document.createElement('div');
+    const messages = [
+      {
+        role: 'assistant',
+        toolCall: {
+          toolCallId: 't1:summary',
+          status: 'summary',
+          tasks: [{ id: '1', subject: 'Inspect', status: 'completed' }],
+        },
+      },
+      {
+        role: 'assistant',
+        toolCall: {
+          toolCallId: 'create-1',
+          toolName: 'task_create',
+          status: 'success',
+          tasks: [{ id: '1', subject: 'Publish', status: 'pending' }],
+        },
+      },
+    ];
+    render(renderAoMessages({ messages }), host);
+    expect(host.querySelector('.task-reopen')).to.equal(null);
+    expect(host.querySelectorAll('.message')).to.have.length(1);
+  });
+
+  it('hides routine task rows without hiding failures or actual work tools', () => {
+    const host = document.createElement('div');
+    const routineCalls = ['task_create', 'task_update'].flatMap((toolName) => (
+      ['detected', 'running', 'success'].map((status) => ({
+        toolName, status, arguments: { subject: 'Inspect the page' }, result: 'Done',
+      }))
+    ));
+    const visibleCalls = [
+      { toolName: 'api_request', status: 'success', result: 'Page fetched' },
+      { toolName: 'task_create', status: 'error', result: 'Creation failed' },
+      { toolName: 'task_update', status: 'error', result: 'Update failed' },
+    ];
+    const messages = [...routineCalls, ...visibleCalls]
+      .map((toolCall) => ({ role: 'assistant', toolCall }));
+    render(renderAoMessages({ messages }), host);
+    expect(host.querySelectorAll('.message')).to.have.length(3);
+    expect([...host.querySelectorAll('.tool-call-card summary')].map((el) => el.textContent))
+      .to.deep.equal(['Using api_request', 'Using task_create', 'Using task_update']);
+    expect(host.querySelectorAll('.tool-call-error')).to.have.length(2);
+  });
+});
+
+describe('renderTaskList', () => {
+  it('dismisses without toggling the task disclosure', () => {
+    const host = document.createElement('div');
+    let dismissed = false;
+    render(renderTaskList([{ id: '1', subject: 'Inspect the page', status: 'pending' }], {
+      onDismiss: () => { dismissed = true; },
+    }), host);
+    const close = host.querySelector('button[aria-label="Dismiss tasks"]');
+    expect(close.closest('summary')).to.equal(null);
+    close.click();
+    expect(dismissed).to.equal(true);
+    expect(host.querySelector('details').open).to.equal(true);
+  });
+
+  it('renders progress, active labels, numbered tasks, and escaped completion results', () => {
+    const host = document.createElement('div');
+    render(renderTaskList([
+      { id: '1', subject: 'Update the page', status: 'in_progress', active_form: 'Updating the page' },
+      { id: '2', subject: 'Publish', status: 'pending' },
+      { id: '3', subject: 'Review', status: 'completed', result: '<img src=x onerror=alert(1)>' },
+    ]), host);
+
+    expect(host.querySelector('details').open).to.equal(true);
+    expect(host.querySelector('.task-list-count').textContent).to.equal('1/3 completed');
+    expect([...host.querySelectorAll('.task-number')].map((el) => el.textContent)).to.deep.equal(['1', '2', '3']);
+    expect(host.querySelector('.task-in-progress .task-subject').textContent).to.equal('Updating the page');
+    expect(host.querySelector('.task-in-progress .nx-loading-spinner')).to.exist;
+    expect(host.querySelector('.task-pending .task-status').getAttribute('aria-label')).to.equal('Pending');
+    expect(host.querySelector('.task-completed .task-subject').textContent).to.equal('Review');
+    expect(host.querySelector('.task-result').textContent).to.equal('<img src=x onerror=alert(1)>');
+    expect(host.querySelector('img')).to.equal(null);
+  });
+
+  it('omits empty and absent task lists', () => {
+    const host = document.createElement('div');
+    render(renderTaskList(), host);
+    expect(host.querySelector('.task-list')).to.equal(null);
+    render(renderTaskList([]), host);
+    expect(host.querySelector('.task-list')).to.equal(null);
+  });
+
+  it('uses the task description until a result is available', () => {
+    const host = document.createElement('div');
+    render(renderTaskList([{
+      id: '1', subject: 'Inspect the page', description: 'Check the title and hero', status: 'pending',
+    }]), host);
+    expect(host.querySelector('.task-result').textContent).to.equal('Check the title and hero');
+    expect(host.querySelector('.task-result').title).to.equal('Check the title and hero');
+  });
+
+  [320, 720].forEach((width) => {
+    ['light', 'dark'].forEach((theme) => {
+      it(`aligns the header and shows every task without inner scrolling at ${width}px in ${theme} mode`, async () => {
+        const host = document.createElement('div');
+        const longText = 'A long task description that must stay on a single line. '.repeat(12);
+        render(renderTaskList(Array.from({ length: 6 }, (_, index) => ({
+          id: String(index),
+          subject: `Task ${index + 1}: ${longText}`,
+          status: 'completed',
+          result: longText,
+        }))), host);
+        const style = document.createElement('style');
+        const styles = await Promise.all(['/nx2/styles/styles.css', '/nx2/blocks/chat-ao/chat-ao.css']
+          .map(async (href) => (await fetch(href)).text()));
+        style.textContent = styles.join('\n');
+        host.append(style);
+        host.style.width = `${width}px`;
+        host.style.colorScheme = theme;
+        host.style.fontFamily = 'Arial, sans-serif';
+        document.body.append(host);
+        try {
+          const panel = host.querySelector('.task-list');
+          const list = host.querySelector('ol');
+          const header = host.querySelector('summary').getBoundingClientRect();
+          const close = host.querySelector('.task-list-close').getBoundingClientRect();
+          const count = host.querySelector('.task-list-count').getBoundingClientRect();
+          const rows = [...host.querySelectorAll('.task-item')];
+          expect(list.scrollHeight).to.equal(list.clientHeight);
+          expect(list.clientHeight).to.be.greaterThan(240);
+          expect(rows.at(-1).getBoundingClientRect().bottom)
+            .to.be.at.most(panel.getBoundingClientRect().bottom);
+          expect(close.top + close.height / 2).to.be.closeTo(header.top + header.height / 2, 0.5);
+          expect(count.right).to.be.at.most(close.left);
+          expect(host.scrollWidth).to.be.at.most(width);
+          rows.forEach((row) => {
+            const subject = row.querySelector('.task-subject');
+            const description = row.querySelector('.task-result');
+            expect(subject.getBoundingClientRect().height)
+              .to.equal(parseFloat(getComputedStyle(subject).lineHeight));
+            expect(description.getBoundingClientRect().height)
+              .to.equal(parseFloat(getComputedStyle(description).lineHeight));
+            expect(description.scrollWidth).to.be.greaterThan(description.clientWidth);
+            expect(getComputedStyle(description).textOverflow).to.equal('ellipsis');
+            expect(description.title).to.equal(longText);
+          });
+        } finally {
+          host.remove();
+        }
+      });
+    });
+  });
+});
 
 describe('renderPermissionCard keydown', () => {
   const pending = {
@@ -234,6 +388,25 @@ describe('renderPermissionCard keydown', () => {
       afterEach(() => {
         navigator.clipboard.writeText = writeText;
       });
+
+      if (name === 'AO') {
+        ['task_create', 'task_update'].forEach((toolName) => {
+          it(`keeps Copy on an answer followed by a hidden ${toolName}`, () => {
+            const host = document.createElement('div');
+            render(renderMessages({
+              messages: [
+                user('Update the page'),
+                assistant('The page is **updated**.'),
+                { role: 'assistant', toolCall: { toolName, status: 'success' } },
+              ],
+            }), host);
+            expect(host.querySelectorAll('.message-assistant')).to.have.length(1);
+            expect(host.querySelectorAll('.message-action-copy')).to.have.length(1);
+            host.querySelector('.message-action-copy').click();
+            expect(copied).to.deep.equal(['The page is **updated**.']);
+          });
+        });
+      }
 
       it('copies all assistant text once after the final activity, excluding user and tool content', () => {
         const host = document.createElement('div');

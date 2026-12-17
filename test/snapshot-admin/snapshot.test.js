@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { render } from 'da-lit';
 import { setConfig } from '../../nx2/scripts/nx.js';
 import { formatLocalDate } from '../../nx/blocks/snapshot-admin/utils/utils.js';
 
@@ -922,6 +923,97 @@ describe('NxSnapshot', () => {
     });
   });
 
+  describe('openFindFragments when pages cannot be read', () => {
+    it('Remembers the pages it could not read', async () => {
+      setupFetchMock(originalFetch, {
+        '/source/': () => new Response('', { status: 500 }),
+      });
+
+      const el = await createElement({ basics: { name: 'test-snapshot', org: 'org', site: 'site' } });
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      await el.openFindFragments();
+      expect(el._unreadPages).to.deep.equal(['/page1']);
+    });
+
+    it('Shows the incomplete scan after the dialog closes', async () => {
+      const el = await createElement();
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      el._unreadPages = ['/page1'];
+      el._fragmentDetails = undefined;
+      el.requestUpdate();
+      await el.updateComplete;
+      const warning = el.shadowRoot.querySelector('.nx-snapshot-unread')?.textContent ?? '';
+      expect(warning).to.include('1 page');
+    });
+
+    it('Asks before requesting review with unread pages', async () => {
+      const el = await createElement();
+      el._unreadPages = ['/page1'];
+      const reviews = [];
+      el.executeReview = async (state) => { reviews.push(state); };
+      await el.handleReview('request');
+      expect(reviews).to.deep.equal([]);
+      expect(el._message.heading).to.equal('Fragments may be missing');
+      expect(el._message.actions.map((a) => a.value)).to.deep.equal(['cancel', 'unread-request']);
+      await el.handleDialog({ detail: 'unread-request' });
+      expect(reviews).to.deep.equal(['request']);
+    });
+
+    it('Asks before publishing with unread pages, then shows the publish confirm', async () => {
+      const el = await createElement();
+      el._unreadPages = ['/page1'];
+      await el.handleReview('approve');
+      expect(el._message.heading).to.equal('Fragments may be missing');
+      await el.handleDialog({ detail: 'unread-approve' });
+      expect(el._message.heading).to.equal('Approve & Publish Snapshot');
+    });
+
+    it('Keeps a cancelled scan closed when it finishes', async () => {
+      let finish;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      setupFetchMock(originalFetch, {
+        '/page1.html': () => new Promise((resolve) => {
+          finish = resolve;
+          start();
+        }),
+      });
+      const el = await createElement({ basics: { name: 'test-snapshot', org: 'org', site: 'site' } });
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      const scan = el.openFindFragments();
+      await started;
+      await el.handleFragmentDialog({ detail: 'cancel' });
+      finish(new Response('', { status: 500 }));
+      await Promise.race([scan, new Promise((resolve) => { setTimeout(resolve, 500); })]);
+      expect(el._fragmentDetails === undefined).to.equal(true);
+      expect(el._findingFragments).to.equal(false);
+      expect(el._unreadPages).to.equal(undefined);
+    });
+
+    it('Keeps the earlier unread pages when a rescan is cancelled', async () => {
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      setupFetchMock(originalFetch, {
+        '/page1.html': () => new Promise(() => { start(); }),
+      });
+      const el = await createElement({ basics: { name: 'test-snapshot', org: 'org', site: 'site' } });
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      el._unreadPages = ['/page0'];
+      el.openFindFragments();
+      await started;
+      await el.handleFragmentDialog({ detail: 'cancel' });
+      expect(el._unreadPages).to.deep.equal(['/page0']);
+    });
+
+    it('Scans again when asked to try again', async () => {
+      const el = await createElement();
+      let scans = 0;
+      el.openFindFragments = async () => { scans += 1; };
+      await el.handleFragmentDialog({ detail: 'retry' });
+      expect(scans).to.equal(1);
+    });
+  });
+
   describe('handleFragmentToggle', () => {
     it('Toggles fragment selected state', async () => {
       const el = await createElement();
@@ -976,6 +1068,28 @@ describe('NxSnapshot', () => {
       el._discoveredFragments = [{ path: '/fragments/a', selected: false }];
       el.updateFragmentDialog();
       expect(el._fragmentDetails.actions).to.have.length(1);
+    });
+
+    it('Lists the pages it could not read and offers to try again', async () => {
+      const el = await createElement();
+      el._findingFragments = false;
+      el._discoveredFragments = [];
+      el._unreadPages = ['/page1', '/page2'];
+      el.updateFragmentDialog();
+      expect(el._fragmentDetails.actions.map((a) => a.value)).to.deep.equal(['cancel', 'retry']);
+      const div = document.createElement('div');
+      render(el._fragmentDetails.message, div);
+      expect(div.textContent).to.include('/page2');
+      expect(div.textContent).to.not.include('No new fragments found');
+    });
+
+    it('Keeps Add to URLs for the fragments it found when pages could not be read', async () => {
+      const el = await createElement();
+      el._findingFragments = false;
+      el._discoveredFragments = [{ path: '/fragments/a', selected: true }];
+      el._unreadPages = ['/page1'];
+      el.updateFragmentDialog();
+      expect(el._fragmentDetails.actions.map((a) => a.value)).to.deep.equal(['cancel', 'retry', 'add']);
     });
 
     it('Shows empty message when no fragments discovered', async () => {

@@ -16,6 +16,9 @@ function mockFetch(json) {
   });
 }
 
+// An org without the acp/dma_tartan service code: still CMA (#1121), unlike no org at all.
+const orgNotEntitled = { projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'other' } }] };
+
 function withUrl(hash, search, fn) {
   const originalHash = window.location.hash;
   const originalSearch = window.location.search;
@@ -30,7 +33,10 @@ function withUrl(hash, search, fn) {
 describe('useAoChat', () => {
   let savedFetch;
   beforeEach(() => { savedFetch = window.fetch; });
-  afterEach(() => { window.fetch = savedFetch; });
+  afterEach(() => {
+    window.fetch = savedFetch;
+    resetMockIms();
+  });
 
   it('forces AO via ?nx-chat-ao=true regardless of org/site or the flag', async () => {
     await withUrl('', '?nx-chat-ao=true', async () => {
@@ -64,9 +70,17 @@ describe('useAoChat', () => {
     });
   });
 
-  it('resolves false when the org/site has no ew.coworker flag', async () => {
+  it('resolves true (CMA) when the org/site has no ew.coworker flag', async () => {
+    setMockIms(orgNotEntitled);
     window.fetch = mockFetch({ flags: { data: [] } });
     await withUrl('#/chat-org2/chat-site2', '', async () => {
+      expect(await useAoChat()).to.equal(true);
+    });
+  });
+
+  it('resolves false (legacy da-agent) when ew.coworker=false — the escape hatch', async () => {
+    window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'false' }] } });
+    await withUrl('#/chat-org-legacy/chat-site-legacy', '', async () => {
       expect(await useAoChat()).to.equal(false);
     });
   });
@@ -109,12 +123,12 @@ describe('loadChat — ew.coworker=cma harness selection', () => {
     });
   });
 
-  it('falls back to legacy when ew.coworker=cma but the user is NOT entitled', async () => {
+  it('selects CMA when ew.coworker=cma without a client-side entitlement check', async () => {
+    setMockIms(orgNotEntitled);
     window.fetch = mockFetch({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } });
     await withUrl('#/cma-org2/cma-site2', '', async () => {
       const chat = await loadChat();
-      // not entitled => cma downgrades to legacy, no Coworker fallback
-      expect(chat.tagName.toLowerCase()).to.equal('nx-chat');
+      expect(chat.tagName.toLowerCase()).to.equal('nx-chat-ao');
     });
   });
 
@@ -130,9 +144,9 @@ describe('loadChat — ew.coworker=cma harness selection', () => {
   });
 });
 
-// The harness resolution table for the single `ew.coworker` flag. One setting,
-// no contradictory state: 'cma' upgrades to CMA when entitled and falls back
-// to legacy otherwise, 'true' is Coworker, unset is legacy.
+// The harness resolution table for the single `ew.coworker` flag:
+// 'true' is Coworker, 'false' is the legacy da-agent escape hatch, anything
+// else is CMA (the bridge enforces access).
 describe('loadChat — harness resolution table', () => {
   let savedFetch;
   beforeEach(() => {
@@ -151,15 +165,17 @@ describe('loadChat — harness resolution table', () => {
   };
 
   const rows = [
-    { name: 'ew.coworker unset -> legacy', value: null, entitled: false, tag: 'nx-chat' },
-    { name: 'ew.coworker=true -> Coworker (AO)', value: 'true', entitled: false, tag: 'nx-chat-ao' },
-    { name: 'ew.coworker=cma, entitled -> CMA (AO)', value: 'cma', entitled: true, tag: 'nx-chat-ao' },
-    { name: 'ew.coworker=cma, NOT entitled -> legacy', value: 'cma', entitled: false, tag: 'nx-chat' },
+    { name: 'ew.coworker unset -> CMA', value: null, ims: orgNotEntitled, tag: 'nx-chat-ao' },
+    { name: 'ew.coworker=true -> Coworker (AO)', value: 'true', tag: 'nx-chat-ao' },
+    { name: 'ew.coworker=cma, entitled -> CMA (AO)', value: 'cma', ims: entitledCtx, tag: 'nx-chat-ao' },
+    { name: 'ew.coworker=cma, NOT entitled -> CMA', value: 'cma', ims: orgNotEntitled, tag: 'nx-chat-ao' },
+    { name: 'ew.coworker unset, no IMS org -> legacy da-agent', value: null, tag: 'nx-chat' },
+    { name: 'ew.coworker=false -> legacy da-agent (escape hatch)', value: 'false', tag: 'nx-chat' },
   ];
 
   rows.forEach((row, i) => {
     it(`${row.name}`, async () => {
-      if (row.entitled) setMockIms(entitledCtx);
+      if (row.ims) setMockIms(row.ims);
       const data = row.value ? [{ key: 'ew.coworker', value: row.value }] : [];
       window.fetch = mockFetch({ flags: { data } });
       await withUrl(`#/table-org${i}/table-site${i}`, '', async () => {
