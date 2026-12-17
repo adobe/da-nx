@@ -1,3 +1,38 @@
+## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** retry opening a document after an exception ([#1075](https://github.com/adobe/da-nx/issues/1075)) ([5ddbbb0](https://github.com/adobe/da-nx/commit/5ddbbb0779c94298f0bf6cdb851fd22f981e5131))
+
+## [1.82.8](https://github.com/adobe/da-nx/compare/v1.82.7...v1.82.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** retry only on HTTP 429 ([#1142](https://github.com/adobe/da-nx/issues/1142)) ([4a70ca3](https://github.com/adobe/da-nx/commit/4a70ca33b92e05b9337eb668dcdd158f334f90f7))
+
+## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* expose config permissions from the shared config cache ([#1156](https://github.com/adobe/da-nx/issues/1156)) ([12056f0](https://github.com/adobe/da-nx/commit/12056f0c13babf586661f98f270fa65b101ec5ce))
+
+## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** hide shadowed site skills from the / menu ([#1153](https://github.com/adobe/da-nx/issues/1153)) ([0d7183f](https://github.com/adobe/da-nx/commit/0d7183f50e064bdeb5836b9ca09fed79816d23a3))
+
+## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **bulk:** batch requests and send version and index to helix 6 ([#1150](https://github.com/adobe/da-nx/issues/1150)) ([2fb47be](https://github.com/adobe/da-nx/commit/2fb47be4ea63392097db5e39cdd5a8616cfcfed3))
+
 ## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
 
 
