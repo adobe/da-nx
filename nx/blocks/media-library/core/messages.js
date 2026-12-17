@@ -89,6 +89,8 @@ const MESSAGES = {
   UI_SOURCE_PATHS: 'Source',
   UI_FILE_NAMES: 'File names',
   UI_FILE_NAMES_ARIA: 'File names for {name}',
+  UI_MULTIPLE_FILE_NAMES: 'Multiple file names',
+  UI_SHOW_MULTIPLE_FILE_NAMES: 'Show assets with multiple distinct file names',
   UI_EXTERNAL_MEDIA_TYPE: 'External {type}',
   UI_YOUTUBE_NAME: 'YouTube - {id}',
   UI_VIMEO_NAME: 'Vimeo - {id}',

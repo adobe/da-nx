@@ -70,7 +70,7 @@ function installMediaLibraryShellStyles() {
 
 const VALID_FILTERS = new Set([
   'all', 'images', 'videos', 'documents', 'fragments',
-  'icons', 'links', 'noReferences',
+  'icons', 'links', 'noReferences', 'multipleFileNames',
 ]);
 const DEFAULT_FILTER = 'images';
 

@@ -45,6 +45,39 @@ describe('media-library startup', () => {
     sinon.restore();
   });
 
+  it('restores the Multiple file names report from its URL', () => {
+    el.attachShadow({ mode: 'open' });
+    window.history.replaceState({}, '', '/apps/media-library?filter=multipleFileNames#/org/site');
+    el._hydrateStateFromUrl();
+    expect(getAppState().selectedFilterType).to.equal('multipleFileNames');
+  });
+
+  it('selects the filename report from Reports and preserves the existing No References action', async () => {
+    await import('../../../nx/blocks/media-library/ui/views/sidebar/sidebar.js');
+    const sidebar = document.createElement('nx-media-sidebar');
+    sidebar.isIndexExpanded = true;
+    sidebar.addEventListener('filter', (event) => el.handleFilter(event));
+    document.body.append(sidebar);
+    try {
+      await sidebar.updateComplete;
+      const reports = [...sidebar.shadowRoot.querySelectorAll('.report-btn')];
+      const filenames = reports.find((button) => button.textContent.trim() === 'Multiple file names');
+      expect(filenames).not.to.equal(undefined);
+      filenames.click();
+      await sidebar.updateComplete;
+      expect(getAppState().selectedFilterType).to.equal('multipleFileNames');
+      expect(filenames.getAttribute('aria-pressed')).to.equal('true');
+      const noReferences = reports.find((button) => button.textContent.trim() === 'No References');
+      noReferences.click();
+      await sidebar.updateComplete;
+      expect(getAppState().selectedFilterType).to.equal('noReferences');
+      expect(filenames.getAttribute('aria-pressed')).to.equal('false');
+      expect(noReferences.getAttribute('aria-pressed')).to.equal('true');
+    } finally {
+      sidebar.remove();
+    }
+  });
+
   it('restores List preference without rendering Grid while the List renderer loads', async () => {
     localStorage.setItem('media-library-view', JSON.stringify('list'));
     el = document.createElement('nx-media-library');

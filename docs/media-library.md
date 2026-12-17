@@ -25,6 +25,14 @@ Keeping those slots stable prevents a run of failures from pulling the entire
 library into view and requesting every thumbnail. Switching views does not retry
 these failed thumbnails.
 
+Reports includes a Multiple file names filter for assets with two or more
+distinct original filenames, using the same rule as the Duplicate icon.
+Repeated page-local filenames and generated `media_<hash>` names do not qualify.
+Results keep one card or row per asset, preserve document reference counts,
+and support search (including filename suggestions) in both layouts.
+The report is shareable with `filter=multipleFileNames`; it needs no index
+rebuild. No References and Export retain their existing behavior.
+
 List shows the name, filter-aligned category (Image, SVG, Video, PDF,
 or Fragment), references, and update time. External categories include their
 origin, such as External image or External video, using the same site-boundary
