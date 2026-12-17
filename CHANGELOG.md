@@ -1,3 +1,10 @@
+## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** retry opening a document after an exception ([#1075](https://github.com/adobe/da-nx/issues/1075)) ([5ddbbb0](https://github.com/adobe/da-nx/commit/5ddbbb0779c94298f0bf6cdb851fd22f981e5131))
+
 ## [1.82.8](https://github.com/adobe/da-nx/compare/v1.82.7...v1.82.8) (2026-12-16)
 
 
