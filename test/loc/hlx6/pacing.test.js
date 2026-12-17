@@ -99,7 +99,6 @@ describe('loc source pacing', () => {
       const results = [
         new Response('', { status: 503 }),
         { ok: false, items: [], status: 429 },
-        { ok: true, items: [{ name: 'a' }], status: 200 },
       ];
       const starts = [];
       const result = await withRetry(async () => {
