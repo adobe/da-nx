@@ -45,7 +45,7 @@ const limiters = {};
 
 function getLimiter(org, site) {
   const key = `/${org}/${site}`;
-  limiters[key] ??= createLimiter();
+  limiters[key] ??= createLimiter({ rate: 2.5 });
   return limiters[key];
 }
 
