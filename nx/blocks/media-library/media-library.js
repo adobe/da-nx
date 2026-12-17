@@ -287,6 +287,11 @@ class NxMediaLibrary extends LitElement {
   async handleViewChange({ detail: { value } }) {
     if (value !== 'grid' && value !== 'list') throw new Error('Unsupported media view');
     if (value === 'list' && !this._listView && !await this.loadListView()) return;
+    if (value === 'grid' && this.siteAuthInfo && !this._previewChecked) {
+      const generation = this._previewGeneration;
+      const allowed = await this.checkPreviewAccess(this.displayMediaData, { rasterOnly: false });
+      if (!allowed || generation !== this._previewGeneration) return;
+    }
     this._viewMode = value;
     if (!setLocalStorageItem(Storage.MEDIA_VIEW, value)) {
       showNotification(getMessage('NOTIFY_WARNING'), getMessage('UI_VIEW_PREFERENCE_FAILED'), 'warning');
@@ -524,7 +529,7 @@ class NxMediaLibrary extends LitElement {
     }
   }
 
-  _attemptModalResolution({ mediaData, referencesLoading = false } = {}) {
+  async _attemptModalResolution({ mediaData, referencesLoading = false } = {}) {
     if (this.siteAuthInfo?.error || this.siteAuthInfo?.authFailed || this._previewChecking) return;
     const state = getAppState();
     if (state.isValidating) return;
@@ -552,6 +557,15 @@ class NxMediaLibrary extends LitElement {
     }
 
     if (matchedItem) {
+      if (this.siteAuthInfo && !this._previewChecked) {
+        const generation = this._previewGeneration;
+        const allowed = await this.checkPreviewAccess(sourceData, { rasterOnly: false });
+        if (!allowed || generation !== this._previewGeneration) return;
+        const currentKey = getAppState().selectedMediaKey
+          || (!this._hasHydrated && parseRouteState().params.get('media'));
+        if (currentKey !== mediaKey) return;
+        await this.updateComplete;
+      }
       const modal = this.shadowRoot.querySelector('nx-media-info');
       const usageData = referencesLoading
         ? undefined : state.usageIndex?.get(getUsageIndexKey(matchedItem)) || [];
@@ -862,20 +876,20 @@ class NxMediaLibrary extends LitElement {
     this._resultSummaryCache = null;
   }
 
-  checkPreviewAccess(mediaData) {
+  checkPreviewAccess(mediaData, { rasterOnly = this._viewMode === 'list' } = {}) {
     if (!this.siteAuthInfo) return Promise.resolve(false);
     if (this.siteAuthInfo.authFailed || this.siteAuthInfo.error) return Promise.resolve(false);
     if (this._previewChecked) return Promise.resolve(true);
     if (this._previewCheckPromise) {
       return this._previewCheckPromise.then((allowed) => {
         if (!allowed || this._previewChecked) return allowed;
-        return this.checkPreviewAccess(mediaData);
+        return this.checkPreviewAccess(mediaData, { rasterOnly });
       });
     }
 
     const hrefs = [...new Set(mediaData
       .map((item) => getSitePreviewImageUrl(item, this.org, this.repo, {
-        rasterOnly: this._viewMode === 'list',
+        rasterOnly,
       }))
       .filter(Boolean))];
     if (!hrefs.length) {
@@ -1337,6 +1351,12 @@ class NxMediaLibrary extends LitElement {
     const usageData = this._appState.usageIndex?.get(groupingKey) || [];
 
     const snapshot = [...this.displayMediaData];
+    if (this.siteAuthInfo && !this._previewChecked) {
+      const generation = this._previewGeneration;
+      const allowed = await this.checkPreviewAccess([media, ...snapshot], { rasterOnly: false });
+      if (!allowed || generation !== this._previewGeneration) return;
+      await this.updateComplete;
+    }
     let idx = snapshot.findIndex((m) => m === media);
     if (idx === -1) {
       idx = snapshot.findIndex((m) => m && media

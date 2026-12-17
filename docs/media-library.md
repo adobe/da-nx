@@ -16,6 +16,10 @@ List always includes 48px thumbnails, requesting 48px or 96px raster renditions
 from the site's standard preview host (or authenticated preview host). It does
 not download original external images, SVGs, or video posters, or preload video
 metadata. Those resources use type placeholders until opened in details.
+For SVG-only libraries, List defers preview authentication until details open,
+including deep links. Details verify the navigation set before rendering so
+protected SVGs use the authenticated preview host. Switching to Grid also verifies
+deferred SVG access before thumbnails render.
 Failed thumbnails retain their Grid card or List row with a type placeholder.
 Keeping those slots stable prevents a run of failures from pulling the entire
 library into view and requesting every thumbnail. Switching views does not retry

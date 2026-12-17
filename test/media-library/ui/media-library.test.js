@@ -233,6 +233,7 @@ describe('media-library startup', () => {
     const modal = { show: sinon.spy() };
     const context = {
       _hasHydrated: false,
+      _previewChecked: true,
       siteAuthInfo: { requiresAuth: true },
       shadowRoot: { querySelector: () => modal },
     };
@@ -511,6 +512,73 @@ describe('media-library startup', () => {
     expect(window.fetch.called).to.equal(false);
     expect(getAppState().mediaData).to.have.lengthOf(1);
     expect(el._previewChecking).to.equal(false);
+  });
+
+  ['click', 'deep link'].forEach((entry) => {
+    [200, 403].forEach((status) => {
+      it(`defers SVG-only List authentication until details ${entry} and handles ${status}`, async () => {
+        sinon.stub(el, 'initialize');
+        el._hasHydrated = true;
+        el._viewMode = 'list';
+        el._listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+        document.body.append(el);
+        await el.updateComplete;
+        el.siteAuthInfo = { requiresAuth: false };
+        el._previewGeneration = 1;
+        updateAppState({
+          isValidating: false,
+          sitePathValid: true,
+          isLoadingData: false,
+          org: 'org',
+          repo: 'site',
+          selectedFilterType: 'icons',
+          selectedMediaKey: null,
+        });
+        const media = { url: '/media_icon.svg', hash: 'media_icon.svg', type: 'image' };
+        const fetchStub = sinon.stub().callsFake(async (url) => {
+          if (url.includes('gimme_cookie')) return new Response(null, { status: 200 });
+          return new Response(null, {
+            status: url.includes('.preview.da.live/') ? status : 401,
+          });
+        });
+        window.fetch = fetchStub;
+        await el.setMediaData([media]);
+        await el.updateComplete;
+        expect(fetchStub.called).to.equal(false);
+        const modal = el.shadowRoot.querySelector('nx-media-info');
+        const show = sinon.stub(Object.getPrototypeOf(modal), 'show');
+        if (entry === 'click') {
+          await el.handleMediaClick({ detail: { media } });
+        } else {
+          updateAppState({ selectedMediaKey: 'media_icon.svg' });
+          await el._attemptModalResolution();
+        }
+        expect(fetchStub.getCalls().some((call) => call.args[0].includes('gimme_cookie')))
+          .to.equal(true);
+        if (status === 200) {
+          expect(show.calledOnce).to.equal(true);
+          expect(show.firstCall.args[0].usePreviewDaLive).to.equal(true);
+        } else {
+          expect(show.called).to.equal(false);
+          expect(el.siteAuthInfo.authFailed).to.equal(true);
+        }
+      });
+    });
+  });
+
+  it('verifies deferred SVG previews when switching from List to Grid', async () => {
+    sinon.stub(el, 'initialize');
+    el._viewMode = 'list';
+    document.body.append(el);
+    await el.updateComplete;
+    el.siteAuthInfo = { requiresAuth: false };
+    updateAppState({ selectedFilterType: 'icons' });
+    window.fetch = sinon.stub().resolves(new Response(null, { status: 200 }));
+    await el.setMediaData([{ url: '/media_icon.svg', hash: 'media_icon.svg', type: 'image' }]);
+    expect(window.fetch.called).to.equal(false);
+    await el.handleViewChange({ detail: { value: 'grid' } });
+    expect(window.fetch.called).to.equal(true);
+    expect(el._previewChecked).to.equal(true);
   });
 
   it('loads public hashed previews without requesting Sidekick config or preview login', async () => {
