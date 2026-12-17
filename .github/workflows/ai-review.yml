@@ -9,8 +9,13 @@ name: AI Review
 #
 # A push that doesn't change the pull request's own diff (typically merging main into the
 # branch) isn't reviewed again: diff-check fingerprints the diff from the merge base to the
-# head, and remember stores the fingerprint after a successful review. A skipped review
-# still counts as passed if the check is made required.
+# head, and remember stores the fingerprint after a successful review. This is safe only
+# while the check stays advisory: a ruleset that requires `ai-review / review` or
+# `review / <agent>` would see those stay pending on a skipped push's new SHA (only the
+# caller job `ai-review` itself shows as skipped-and-passing, not the nested checks/statuses
+# a real run produces) and block merging. Before requiring the check, either re-post the
+# cached verdict as a status on the new SHA or add a small always-running gate job and
+# require that instead.
 
 on:
   pull_request:
@@ -45,8 +50,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           base="$(git merge-base "$BASE_SHA" HEAD)"
-          # without index lines: an edit elsewhere in the same file doesn't change the PR's diff
-          sum="$(git diff --no-color --no-ext-diff "$base" HEAD | { grep -v '^index ' || true; } | sha256sum | cut -c1-16)"
+          # without index lines: an edit elsewhere in the same file doesn't change the PR's diff.
+          # --binary: plain `git diff` only prints "Binary files a/x and b/x differ" for a binary
+          # file, with no content identifier, so two different binary revisions would otherwise
+          # fingerprint identically and silently skip re-review after the first approval.
+          sum="$(git diff --no-color --no-ext-diff --binary "$base" HEAD | { grep -v '^index ' || true; } | sha256sum | cut -c1-16)"
           echo "key=ai-review-$PR_NUMBER-$sum" >> "$GITHUB_OUTPUT"
       - id: lookup
         uses: actions/cache/restore@v4
