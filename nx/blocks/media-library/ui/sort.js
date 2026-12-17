@@ -1,6 +1,6 @@
 import { FILTER_CONFIG, getFilterLabel } from './filters.js';
 import { getMediaCardLabel } from './templates.js';
-import { getCanonicalMediaTimestamp } from '../core/utils.js';
+import { getMediaActivity } from '../core/utils.js';
 import { getFileName } from '../core/files.js';
 import { getSubtype, isPdfUrl } from '../core/media.js';
 import { isInternalToSite } from '../core/urls.js';
@@ -46,7 +46,7 @@ export function sortMediaResults({
     name: (media) => getMediaResultLabel({ media, org, repo }),
     type: (media) => getMediaCategoryLabel({ media, org, repo }),
     references: getReferenceCount,
-    updated: (media) => getCanonicalMediaTimestamp(media) || undefined,
+    updated: (media) => getMediaActivity(media).timestamp || undefined,
   }[key];
   if (!getValue || !['asc', 'desc'].includes(direction)) {
     throw new RangeError('Unsupported media result ordering');

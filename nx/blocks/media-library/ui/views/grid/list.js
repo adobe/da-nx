@@ -1,10 +1,16 @@
 import { html, nothing } from '../../../../../deps/ml-lit/dist/index.js';
 import { loadStyle } from '../../../../../../nx2/utils/utils.js';
-import { formatDateTime, getCanonicalMediaTimestamp } from '../../../core/utils.js';
+import { formatDateTime, getMediaActivity } from '../../../core/utils.js';
 import { getMessage } from '../../../core/messages.js';
 import { getMediaCategoryLabel, getMediaResultLabel } from '../../sort.js';
 
 export const style = await loadStyle(import.meta.url);
+
+const activityMessages = new Map([
+  ['ingest', 'UI_ACTIVITY_UPLOADED'],
+  ['upload', 'UI_ACTIVITY_UPLOADED'],
+  ['reuse', 'UI_ACTIVITY_REUSED'],
+]);
 
 export function renderListHeader({
   sortKey, sortDirection, sortDisabled, onSort,
@@ -13,7 +19,7 @@ export function renderListHeader({
     { key: 'name', label: 'UI_COLUMN_NAME', className: '' },
     { key: 'type', label: 'UI_COLUMN_TYPE', className: 'list-type' },
     { key: 'references', label: 'UI_COLUMN_REFERENCES', className: 'list-references' },
-    { key: 'updated', label: 'UI_COLUMN_UPDATED', className: 'list-updated' },
+    { key: 'updated', label: 'UI_COLUMN_LAST_ACTIVITY', className: 'list-updated' },
   ];
   return html`
     <div class="list-header media-row-columns" role="row" aria-rowindex="1">
@@ -48,9 +54,13 @@ export function renderMediaRow({
 }) {
   const name = getMediaResultLabel({ media, org, repo });
   const typeText = getMediaCategoryLabel({ media, org, repo });
-  const timestamp = getCanonicalMediaTimestamp(media);
-  const date = timestamp ? new Date(timestamp) : undefined;
-  const updated = date && Number.isFinite(date.getTime()) ? formatDateTime(date) : '-';
+  const activity = getMediaActivity(media);
+  const date = activity.timestamp ? new Date(activity.timestamp) : undefined;
+  const activityAction = getMessage(activityMessages.get(activity.operation) || 'UI_ACTIVITY_LOGGED');
+  const activityText = activity.user
+    ? getMessage('UI_ACTIVITY_BY', { action: activityAction, user: activity.user }) : activityAction;
+  const activityDate = date ? formatDateTime(date) : '';
+  const unavailableActivity = getMessage('UI_ACTIVITY_UNAVAILABLE');
   const action = getMessage(pluginMode ? 'UI_INSERT_MEDIA' : 'UI_COPY_MEDIA_ARIA');
   const references = media.usageCount ?? '-';
   return html`
@@ -73,7 +83,12 @@ export function renderMediaRow({
       </div>
       <span class="list-type" role="cell">${typeText}</span>
       <span class="list-references" role="cell" aria-label="${getMessage('UI_CARD_REFERENCES', { count: references })}">${references}</span>
-      <span class="list-updated" role="cell" title="${getMessage('UI_INDEXED_UPDATED')}">${updated}</span>
+      <span class="list-updated" role="cell" title="${date ? `${activityText}\n${activityDate}` : unavailableActivity}">
+        ${date ? html`
+          <span class="list-activity-action">${activityText}</span>
+          <time class="list-activity-date" datetime="${date.toISOString()}">${activityDate}</time>
+        ` : unavailableActivity}
+      </span>
     </div>
   `;
 }

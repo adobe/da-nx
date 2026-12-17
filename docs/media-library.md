@@ -34,7 +34,7 @@ The report is shareable with `filter=multipleFileNames`; it needs no index
 rebuild. No References and Export retain their existing behavior.
 
 List shows the name, file format (JPG, PNG, SVG, MP4, PDF, etc.),
-references, and update time. Type labels reuse Grid's subtype helper and fall
+references, and Last activity. Type labels reuse Grid's subtype helper and fall
 back to the category when the format is unavailable. External formats retain
 the External prefix, such as External JPG or External Video, using the same
 site-boundary check as the External filter. External YouTube and Vimeo names show the provider
@@ -67,20 +67,27 @@ filtering; searches still match every original filename, and reference counts
 continue to count distinct documents. No index rebuild is needed.
 Clicking pins the popup
 for touch or text selection. Escape, an outside click, or scrolling dismisses it.
-No additional source requests are made. The update time uses the indexed modified
-timestamp, falling back to discovery time; it is not fetched from the source.
-Narrow layouts hide the date and compact the metadata.
+No additional source requests are made. Last activity shows Uploaded for ingest/upload
+events, Reused for reuse events, or Activity logged for other indexed events, with the
+recorded user when available and the event date on a second line. Action, user,
+and date come from the same indexed event; assets with multiple index rows retain
+the latest activity across references and standalone entries. When only an indexed
+modified time is available, the label is Activity logged without attributing that time to
+a user or action. Missing or invalid dates show No activity recorded. This is not a verified
+publication history, and no indexing changes, rebuild, or metadata requests are needed.
+Narrow layouts hide Last activity and compact the metadata.
 List colors use adaptive Spectrum tokens directly. Text maintains at least
 4.5:1 contrast in light and dark modes, including focused and hovered rows.
 
-Name, Type, References, and Updated headers sort in both directions. Inactive
+Name, Type, References, and Last activity headers sort in both directions. Inactive
 headers show a neutral up/down indicator; the active header shows its direction.
 Name sorting
 uses the displayed name with natural numeric ordering; reference counts sort
 numerically. Equal values retain their existing relative order and unknown
 numeric values stay last. The selected order applies to Grid and details
 navigation too, and survives searches, filters, and view switches for the current
-page session. Reload starts with the existing newest-first order.
+page session. Last activity sorts by the displayed activity timestamp;
+reload starts with newest activity first.
 Sort changes are disabled during discovery or loading to preserve progressive
 results. An explicit sort change returns to the first result.
 Sorting and date formatting reuse Intl formatters, and List reuses each thumbnail's

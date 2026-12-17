@@ -218,7 +218,7 @@ describe('media-library startup', () => {
 
   it('remembers view changes and shares ordering across views and details without refiltering', async () => {
     const mediaData = [
-      { url: '/media_a.png', hash: 'a', name: 'Alpha.png', timestamp: 1 },
+      { url: '/media_a.png', hash: 'a', name: 'Alpha.png', timestamp: 1, modifiedTimestamp: 100 },
       { url: '/media_b.png', hash: 'b', name: 'Beta.png', timestamp: 2 },
     ];
     el._appState = {

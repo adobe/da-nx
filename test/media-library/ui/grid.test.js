@@ -23,6 +23,22 @@ describe('media reference counts', () => {
     expect(usageIndex.get('media_abc.svg').map((row) => row.doc)).to.deep.equal(['/a.md', '/b.md']);
     expect(usageIndex.get('media_abc.svg')[0].timestamp).to.equal(2);
   });
+
+  it('keeps the latest activity together across references and standalone entries', () => {
+    const rows = [
+      {
+        url: '/media_abc.png', doc: '/a.md', timestamp: 10, modifiedTimestamp: 100, operation: 'ingest', user: 'Alex',
+      },
+      { url: '/media_abc.png', doc: '', timestamp: 30, operation: 'reuse', user: 'Sam' },
+      { url: '/media_abc.png', doc: '/b.md', timestamp: 20, operation: 'ingest', user: 'Lee' },
+    ];
+    const { uniqueItems, usageIndex } = buildMediaIndexStructures(rows);
+    expect(uniqueItems[0].lastActivity).to.deep.equal({
+      timestamp: 30, operation: 'reuse', user: 'Sam',
+    });
+    expect(usageIndex.get('/media_abc.png')).to.have.length(2);
+    expect(rows.every((row) => !Object.hasOwn(row, 'lastActivity'))).to.equal(true);
+  });
 });
 
 describe('media result ordering', () => {
@@ -68,7 +84,7 @@ describe('media result ordering', () => {
       .to.deep.equal(mediaData);
   });
 
-  it('uses indexed modified time and retains input order for equal values', async () => {
+  it('sorts by activity time rather than unrelated modified time and retains equal-value order', async () => {
     const { sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
     const mediaData = [
       { timestamp: 30, modifiedTimestamp: 10 },
@@ -77,6 +93,8 @@ describe('media result ordering', () => {
       {},
     ];
     expect(sortMediaResults({ mediaData, key: 'updated', direction: 'desc' }))
+      .to.deep.equal(mediaData);
+    expect(sortMediaResults({ mediaData, key: 'updated', direction: 'asc' }))
       .to.deep.equal([mediaData[1], mediaData[2], mediaData[0], mediaData[3]]);
   });
 
@@ -356,6 +374,33 @@ describe('nx-media-grid', () => {
     row.querySelector('.share-button').click();
     expect(opened).to.deep.equal([MEDIA[0]]);
     expect(copied).to.deep.equal([MEDIA[0]]);
+  });
+
+  it('shows Last activity using matching event fields and honest fallbacks', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    const timestamp = Date.UTC(2026, 11, 10, 12);
+    el.mediaData = [
+      { url: '/media_1.png', timestamp, modifiedTimestamp: timestamp + 100000, operation: 'ingest', user: ' Alex ' },
+      { url: '/media_2.png', timestamp, operation: 'reuse' },
+      { url: '/activity/3', timestamp, operation: 'unrecognized', user: 'unknown' },
+      { url: '/activity/4', modifiedTimestamp: timestamp, operation: 'ingest', user: 'Not the uploader' },
+      { url: '/activity/5', timestamp: 'invalid', operation: 'reuse', user: 'Sam' },
+    ];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 5);
+    const cells = [...el.shadowRoot.querySelectorAll('.media-row .list-updated')];
+    expect(el.shadowRoot.querySelector('[data-sort-key="updated"]').textContent.trim())
+      .to.equal('Last activity');
+    expect(cells.slice(0, 4).map((cell) => cell.querySelector('.list-activity-action').textContent))
+      .to.deep.equal(['Uploaded by Alex', 'Reused', 'Activity logged', 'Activity logged']);
+    expect(cells.slice(0, 4).map((cell) => cell.querySelector('time').dateTime))
+      .to.deep.equal(Array(4).fill(new Date(timestamp).toISOString()));
+    expect(cells[4].textContent.trim()).to.equal('No activity recorded');
+    expect(cells[4].querySelector('time')).to.equal(null);
+    expect(cells[4].title).to.equal('No activity recorded');
+    expect(cells[3].title).not.to.include('Not the uploader');
+    expect(cells[0].title).to.include('Uploaded by Alex');
   });
 
   [

@@ -38,6 +38,21 @@ export function pluralize(singular, plural, count) {
 
 export const getCanonicalMediaTimestamp = _getCanonicalMediaTimestamp;
 
+export function getMediaActivity(media) {
+  const event = media?.lastActivity || media;
+  const eventTimestamp = _getCanonicalMediaTimestamp({ timestamp: event?.timestamp });
+  const timestamp = eventTimestamp > 0 ? eventTimestamp : _getCanonicalMediaTimestamp(event);
+  if (timestamp <= 0 || !Number.isFinite(new Date(timestamp).getTime())) {
+    return { timestamp: 0, operation: '', user: '' };
+  }
+  const user = eventTimestamp > 0 && typeof event.user === 'string' ? event.user.trim() : '';
+  return {
+    timestamp,
+    operation: eventTimestamp > 0 ? event.operation || '' : '',
+    user: user.toLowerCase() === 'unknown' ? '' : user,
+  };
+}
+
 export function getItemStatus(item) {
   if (!item) return 'unused';
   if (item.status) return item.status;

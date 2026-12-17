@@ -133,6 +133,24 @@
   color: var(--s2-gray-700);
 }
 
+.list-updated {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.list-activity-action,
+.list-activity-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-activity-action {
+  color: var(--s2-gray-900);
+}
+
 .list-type {
   margin-inline-start: 32px;
 }
