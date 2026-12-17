@@ -9,12 +9,13 @@ let _orgs = { data: [] };
 let _ownerOrg;
 let _tenantId;
 let _projectedProductContext;
+let _rejectError;
 
 export const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
 
 export function setMockIms({
   token, anonymous, userId, displayName, email, io, orgs,
-  ownerOrg, tenantId, projectedProductContext, imsClientId,
+  ownerOrg, tenantId, projectedProductContext, imsClientId, rejectError,
 } = {}) {
   if (token !== undefined) _accessToken = token;
   if (anonymous !== undefined) _anonymous = anonymous;
@@ -27,6 +28,7 @@ export function setMockIms({
   if (ownerOrg !== undefined) _ownerOrg = ownerOrg;
   if (tenantId !== undefined) _tenantId = tenantId;
   if (projectedProductContext !== undefined) _projectedProductContext = projectedProductContext;
+  if (rejectError !== undefined) _rejectError = rejectError;
 }
 
 export function resetMockIms() {
@@ -41,9 +43,11 @@ export function resetMockIms() {
   _ownerOrg = undefined;
   _tenantId = undefined;
   _projectedProductContext = undefined;
+  _rejectError = undefined;
 }
 
 export const loadIms = async () => {
+  if (_rejectError) throw _rejectError;
   if (_anonymous) return { anonymous: true };
   return {
     anonymous: false,

@@ -117,21 +117,15 @@ const COPY_METHODS = {
 const RECORDS_BASELINE = new Set(['merge', 'overwrite']);
 
 export async function rolloutPrefix({
-  prefix, behavior, label, resolver, copy,
+  prefix, behavior, label, copy,
 }) {
   prefix.status = 'none';
-  prefix.root = prefix.path;
+  delete prefix.error;
   delete prefix.skipped;
   delete prefix.removedUpstream;
   delete prefix.reordered;
   delete prefix.sync;
   delete prefix.outcome;
-  const { error } = resolver ? await resolver.prepareSource(prefix) : {};
-  prefix.error = error;
-  if (error) {
-    prefix.status = 'error';
-    return;
-  }
   const method = Object.hasOwn(COPY_METHODS, behavior) ? behavior : 'merge';
   if (method === 'mark-in-sync') {
     await copy.markInSync(prefix);
