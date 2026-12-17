@@ -319,3 +319,36 @@ describe('cma-controller never calls Agent Orchestrator', () => {
     ctrl.destroy?.();
   });
 });
+
+describe('cma-controller mcp_server_error', () => {
+  const frame = (name, ctx = 'sess-1') => ({
+    type: 'mcp_server_error', context_id: ctx, data: { mcp_server_name: name, message: 'raw upstream text' },
+  });
+
+  beforeEach(reset);
+
+  it('shows one notice per server per session, without ending the turn', () => {
+    const { controller } = makeController();
+    controller._thinking = true;
+    controller._handleServerEvent(frame('workfront-mcp'));
+    controller._handleServerEvent(frame('workfront-mcp'));
+    expect(controller._messages).to.have.length(1);
+    expect(controller._messages[0].content).to.include('"workfront-mcp" could not sign in');
+    expect(controller._messages[0].content).to.not.include('raw upstream text');
+    expect(controller._thinking).to.equal(true);
+  });
+
+  it('notices each server and each new session separately', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent(frame('a'));
+    controller._handleServerEvent(frame('b'));
+    controller._handleServerEvent(frame('a', 'sess-2'));
+    expect(controller._messages).to.have.length(3);
+  });
+
+  it('ignores a frame without a server name', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent({ type: 'mcp_server_error', context_id: 'sess-1', data: {} });
+    expect(controller._messages).to.deep.equal([]);
+  });
+});

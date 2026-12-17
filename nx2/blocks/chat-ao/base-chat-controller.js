@@ -47,6 +47,7 @@ const EVENT_HANDLERS = new Map([
   [AO_EVENT.PERMISSION_REQUEST, '_onPermissionRequest'],
   [AO_EVENT.ERROR_CONNECTION, '_onSessionError'],
   [AO_EVENT.ERROR_SESSION, '_onSessionError'],
+  [AO_EVENT.MCP_SERVER_ERROR, '_onMcpServerError'],
 ]);
 
 // Shared chat controller: everything common to both harnesses (AO-direct /
@@ -508,6 +509,19 @@ export default class BaseChatController {
       })),
       decisions: {},
     };
+    this._update();
+  }
+
+  // Not turn-ending: one server's tools are missing, the turn goes on. Once per server per session.
+  _onMcpServerError(evt) {
+    const name = evt.data?.mcp_server_name;
+    if (!name) return;
+    this._mcpServerNotices ??= new Set();
+    const key = `${evt.context_id}:${name}`;
+    if (this._mcpServerNotices.has(key)) return;
+    this._mcpServerNotices.add(key);
+    const content = `The MCP server "${name}" could not sign in, so its tools are unavailable. A site admin needs to set up its credentials.`;
+    this._messages = [...this._messages, { role: 'assistant', content }];
     this._update();
   }
 
