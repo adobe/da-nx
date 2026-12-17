@@ -197,6 +197,8 @@ export default class BaseChatController {
     this._thinking = false;
     this._loadingEpisode = false;
     this._warmedEpisodeId = undefined;
+    this._mcpServerNotices = undefined;
+    this._heldNotices = undefined;
     this._update();
   }
 
@@ -512,16 +514,22 @@ export default class BaseChatController {
     this._update();
   }
 
-  // Not turn-ending: one server's tools are missing, the turn goes on. Once per server per session.
+  // Not turn-ending; once per server per session. The name is site config, rendered as markdown.
   _onMcpServerError(evt) {
-    const name = evt.data?.mcp_server_name;
-    if (!name) return;
+    const raw = evt.data?.mcp_server_name;
+    if (typeof raw !== 'string' || !raw.trim()) return;
     this._mcpServerNotices ??= new Set();
-    const key = `${evt.context_id}:${name}`;
+    const key = `${evt.context_id ?? this._episodeId}:${raw}`;
     if (this._mcpServerNotices.has(key)) return;
     this._mcpServerNotices.add(key);
-    const content = `The MCP server "${name}" could not sign in, so its tools are unavailable. A site admin needs to set up its credentials.`;
-    this._messages = [...this._messages, { role: 'assistant', content }];
+    const label = /^[\w.-]{1,64}$/.test(raw) ? `The MCP server "${raw}"` : 'An MCP server';
+    const notice = { role: 'assistant', content: `${label} could not sign in, so its tools are unavailable. A site admin needs to set up its credentials.` };
+    // Held until the first message so an empty chat keeps its start screen.
+    if (!this._messages.length) {
+      this._heldNotices = [...(this._heldNotices ?? []), notice];
+      return;
+    }
+    this._messages = [...this._messages, notice];
     this._update();
   }
 
@@ -680,7 +688,8 @@ export default class BaseChatController {
       clientMessageId,
       ...(selectionContext.length && { selectionContext }),
       ...(attachmentsMeta.length && { attachmentsMeta }),
-    }];
+    }, ...(this._heldNotices ?? [])];
+    this._heldNotices = undefined;
     this._thinking = true;
     this._update();
 

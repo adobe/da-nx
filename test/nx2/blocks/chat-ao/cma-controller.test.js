@@ -324,31 +324,67 @@ describe('cma-controller mcp_server_error', () => {
   const frame = (name, ctx = 'sess-1') => ({
     type: 'mcp_server_error', context_id: ctx, data: { mcp_server_name: name, message: 'raw upstream text' },
   });
+  const withChat = () => {
+    const made = makeController();
+    made.controller._messages = [{ role: 'user', content: 'hi' }];
+    return made;
+  };
 
   beforeEach(reset);
 
   it('shows one notice per server per session, without ending the turn', () => {
-    const { controller } = makeController();
+    const { controller } = withChat();
     controller._thinking = true;
     controller._handleServerEvent(frame('workfront-mcp'));
     controller._handleServerEvent(frame('workfront-mcp'));
-    expect(controller._messages).to.have.length(1);
-    expect(controller._messages[0].content).to.include('"workfront-mcp" could not sign in');
-    expect(controller._messages[0].content).to.not.include('raw upstream text');
+    expect(controller._messages).to.have.length(2);
+    expect(controller._messages[1].content).to.include('"workfront-mcp" could not sign in');
+    expect(controller._messages[1].content).to.not.include('raw upstream text');
     expect(controller._thinking).to.equal(true);
   });
 
   it('notices each server and each new session separately', () => {
-    const { controller } = makeController();
+    const { controller } = withChat();
     controller._handleServerEvent(frame('a'));
     controller._handleServerEvent(frame('b'));
     controller._handleServerEvent(frame('a', 'sess-2'));
-    expect(controller._messages).to.have.length(3);
+    expect(controller._messages).to.have.length(4);
   });
 
-  it('ignores a frame without a server name', () => {
-    const { controller } = makeController();
+  it('never puts a markdown-capable server name into the notice', () => {
+    const { controller } = withChat();
+    controller._handleServerEvent(frame('x](https://evil.example)![i](https://evil.example/p.png)'));
+    const { content } = controller._messages[1];
+    expect(content).to.match(/^An MCP server could not sign in/);
+    expect(content).to.not.include('evil');
+  });
+
+  it('ignores a frame without a usable server name', () => {
+    const { controller } = withChat();
     controller._handleServerEvent({ type: 'mcp_server_error', context_id: 'sess-1', data: {} });
+    controller._handleServerEvent(frame('   '));
+    controller._handleServerEvent(frame({ not: 'a string' }));
+    expect(controller._messages).to.have.length(1);
+  });
+
+  it('holds a notice in an empty chat and shows it after the first user message', async () => {
+    const { controller } = makeController();
+    controller._handleServerEvent(frame('workfront-mcp'));
     expect(controller._messages).to.deep.equal([]);
+    await controller.sendMessage('hello');
+    expect(controller._messages[0]).to.include({ role: 'user', content: 'hello' });
+    expect(controller._messages[1].content).to.include('"workfront-mcp" could not sign in');
+  });
+
+  it('a new chat forgets earlier notices and held ones', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent(frame('held', undefined));
+    controller._messages = [{ role: 'user', content: 'hi' }];
+    controller._handleServerEvent(frame('a', undefined));
+    controller.startNewEpisode();
+    expect(controller._heldNotices).to.equal(undefined);
+    controller._messages = [{ role: 'user', content: 'again' }];
+    controller._handleServerEvent(frame('a', undefined));
+    expect(controller._messages).to.have.length(2);
   });
 });
