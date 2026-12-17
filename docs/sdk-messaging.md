@@ -242,6 +242,22 @@ external images. They do not apply the site preview's image URL rewriting.
 Extensions can round-trip unchanged images without reconstructing their origin.
 These notifications are not `sdkResponse` replies and have no `requestId`; they do not settle pending `getSelection()`, replacement or `saveDocument()` calls. `getSelection()` remains a one-shot request for selected HTML, independent of this live-document stream.
 
+## Live data subscriptions
+
+Structured content editors advertising `capabilities.liveData === 1` (the DA Live form editor's tool panel extensions) expose `actions.subscribeLiveData(callback)`. Check both the capability and the method before calling; unsupported hosts throw without subscribing.
+
+```js
+const unsubscribe = actions.subscribeLiveData(({ path, schemaName, data }) => {
+  // Render a preview from data, unsaved edits included.
+});
+// When the extension no longer needs updates:
+unsubscribe();
+```
+
+The callback receives `{ path, schemaName, data }`: `path` is the site-relative document path without its extension, `schemaName` names the document's schema, and `data` is the document data object, without its metadata envelope. `schemaName` and `data` are `null` while no document is loaded. Updates include unsaved edits and are debounced by the host; an unchanged document is not resent. They are not save, preview or publish acknowledgements.
+
+The first subscriber sends `{ action: 'subscribeLiveData' }` over the transferred MessagePort. The host replies at once with `{ action: 'liveData', path, schemaName, data }` and sends another after each change. Messages with another shape are ignored. Later subscribers immediately receive the latest data, if any. The last unsubscribe removes the SDK listener, sends `{ action: 'unsubscribeLiveData' }` and discards the cached data; repeated unsubscribe calls are safe. Callback failures are logged without interrupting other subscribers.
+
 ## Chat turn subscriptions
 
 Canvas and fullscreen nx2 hosts advertising `capabilities.chatTurnCompleted === 1` expose
@@ -279,7 +295,7 @@ They are independent of live-document subscriptions and request/response calls.
 
 After 15 seconds without a reply, the SDK returns `{ ok: false, error: 'timeout' }` (`getSelection()` rejects with `timeout`). The host may still complete the operation. Timeout does not cancel it, and the SDK does not retry. Do not automatically retry a mutation or continue work that needed a successful response. Request IDs correlate replies; they do not prevent duplicate execution.
 
-The SDK and EW deploy independently. The `liveDocument`, `sendHTMLReplace`,
+The SDK and EW deploy independently. The `liveDocument`, `liveData`, `sendHTMLReplace`,
 `chatTurnCompleted` and `dragDrop` capabilities are advertised in the ready handshake;
 other actions do not negotiate
 host support. An action's presence does not prove EW support. Unsupported commands

@@ -39,6 +39,8 @@ function handleSdkResponse({ port, action, details }) {
 export function createHostActions({ port, capabilities = {} }) {
   const documentSubscribers = new Set();
   const turnSubscribers = new Set();
+  const dataSubscribers = new Set();
+  let lastData;
   let lastHtml;
   let lastBlockIndex;
   let lastEditable;
@@ -66,6 +68,26 @@ export function createHostActions({ port, capabilities = {} }) {
         console.error('Live document subscriber failed:', error);
       }
     });
+  };
+
+  const isLiveData = (data) => data?.action === 'liveData'
+    && typeof data.path === 'string'
+    && (data.schemaName === null || typeof data.schemaName === 'string')
+    && (data.data === null || (typeof data.data === 'object' && !Array.isArray(data.data)));
+
+  const notifyData = ({ callback }) => {
+    try {
+      callback(lastData);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Live data subscriber failed:', error);
+    }
+  };
+
+  const onDataMessage = ({ data }) => {
+    if (!isLiveData(data)) return;
+    lastData = { path: data.path, schemaName: data.schemaName, data: data.data };
+    dataSubscribers.forEach(notifyData);
   };
 
   const onTurnMessage = ({ data }) => {
@@ -104,6 +126,35 @@ export function createHostActions({ port, capabilities = {} }) {
         port.removeEventListener('message', onTurnMessage);
         try {
           port.postMessage({ action: 'unsubscribeChatTurnCompleted' });
+        } catch {
+          // The host may already have closed the port.
+        }
+      };
+    },
+    subscribeLiveData: (callback) => {
+      if (typeof callback !== 'function') throw new TypeError('callback must be a function');
+      if (capabilities.liveData !== 1) {
+        throw new Error('Live data is not supported by this host');
+      }
+      const subscriber = { callback };
+      if (!dataSubscribers.size) {
+        port.addEventListener('message', onDataMessage);
+        try {
+          port.start();
+          port.postMessage({ action: 'subscribeLiveData' });
+        } catch (error) {
+          port.removeEventListener('message', onDataMessage);
+          throw error;
+        }
+      }
+      dataSubscribers.add(subscriber);
+      if (lastData) notifyData(subscriber);
+      return () => {
+        if (!dataSubscribers.delete(subscriber) || dataSubscribers.size) return;
+        port.removeEventListener('message', onDataMessage);
+        lastData = undefined;
+        try {
+          port.postMessage({ action: 'unsubscribeLiveData' });
         } catch {
           // The host may already have closed the port.
         }

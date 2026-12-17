@@ -489,3 +489,75 @@ describe('SDK subscribeLiveDocument', () => {
     unsubscribe();
   });
 });
+
+describe('SDK subscribeLiveData', () => {
+  let port;
+  let actions;
+
+  beforeEach(() => {
+    port = new EventTarget();
+    port.postMessage = sinon.spy();
+    port.start = sinon.spy();
+    actions = SDK.createHostActions({ port, capabilities: { liveData: 1 } });
+  });
+
+  afterEach(() => sinon.restore());
+
+  const emit = (data) => port.dispatchEvent(new MessageEvent('message', { data }));
+  const snapshot = (data) => ({ action: 'liveData', path: '/forms/roast', schemaName: 'roast', data });
+
+  it('requires the host capability', () => {
+    actions = SDK.createHostActions({ port });
+    expect(() => actions.subscribeLiveData(() => {})).to.throw('not supported');
+    expect(() => actions.subscribeLiveData()).to.throw(TypeError);
+    expect(port.postMessage.called).to.equal(false);
+  });
+
+  it('delivers valid snapshots and ignores other messages', () => {
+    const received = sinon.spy();
+    const unsubscribe = actions.subscribeLiveData(received);
+    expect(port.postMessage.firstCall.args[0]).to.deep.equal({ action: 'subscribeLiveData' });
+    expect(port.start.calledOnce).to.equal(true);
+
+    emit({ action: 'liveDocument', html: '<main></main>', selection: { blockIndex: 0 } });
+    emit({ ...snapshot({ name: 'Kona' }), path: undefined });
+    emit(snapshot(['not', 'an', 'object']));
+    emit(snapshot({ name: 'Kona' }));
+    emit({ action: 'liveData', path: '/forms/roast', schemaName: null, data: null });
+    expect(received.args).to.deep.equal([
+      [{ path: '/forms/roast', schemaName: 'roast', data: { name: 'Kona' } }],
+      [{ path: '/forms/roast', schemaName: null, data: null }],
+    ]);
+    unsubscribe();
+  });
+
+  it('shares one host subscription, replays the latest data and resets after the last unsubscribe', () => {
+    const first = sinon.spy();
+    const second = sinon.spy();
+    const unsubscribeFirst = actions.subscribeLiveData(first);
+    emit(snapshot({ name: 'A' }));
+    const unsubscribeSecond = actions.subscribeLiveData(second);
+    expect(second.firstCall.args[0].data).to.deep.equal({ name: 'A' });
+    unsubscribeFirst();
+    unsubscribeSecond();
+    unsubscribeSecond();
+    expect(port.postMessage.args.map(([message]) => message.action))
+      .to.deep.equal(['subscribeLiveData', 'unsubscribeLiveData']);
+
+    emit(snapshot({ name: 'After' }));
+    const next = sinon.spy();
+    const unsubscribeNext = actions.subscribeLiveData(next);
+    expect(next.called).to.equal(false);
+    unsubscribeNext();
+  });
+
+  it('keeps notifying other subscribers when one throws', () => {
+    sinon.stub(console, 'error');
+    const failing = () => { throw new Error('boom'); };
+    const received = sinon.spy();
+    const unsubscribes = [actions.subscribeLiveData(failing), actions.subscribeLiveData(received)];
+    emit(snapshot({ name: 'B' }));
+    expect(received.calledOnce).to.equal(true);
+    unsubscribes.forEach((unsubscribe) => unsubscribe());
+  });
+});
