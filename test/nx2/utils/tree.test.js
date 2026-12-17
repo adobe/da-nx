@@ -498,7 +498,7 @@ describe('crawl with a limit', () => {
     localStorage.removeItem(STORAGE_KEY);
   });
 
-  it('sends each list through the limit as two counted requests', async () => {
+  it('sends each list through the limit at cost 2', async () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);

@@ -5,7 +5,9 @@ import {
 import {
   calls, installFetch, restoreFetch, lastCall,
 } from '../mocks/fetch.js';
-import { getFirstSheet, fetchDaConfigs, getConfigValue } from '../../../nx2/utils/daConfig.js';
+import {
+  getFirstSheet, fetchDaConfigs, getConfigValue, getConfigPermissions,
+} from '../../../nx2/utils/daConfig.js';
 
 // fetchDaConfigs memoizes per `/{org}` and `/{org}/{site}` key for the
 // lifetime of the module, so every test uses a fresh org/site pair to avoid
@@ -251,6 +253,46 @@ describe('fetchDaConfigs', () => {
     const [orgConfig, siteConfig] = await Promise.all(fetchDaConfigs({ org, site }));
     expect(orgConfig).to.deep.equal({ error: `Error loading /${org}`, status: 0 });
     expect(getFirstSheet(siteConfig)).to.deep.equal([{ key: 'a', value: 'site' }]);
+  });
+});
+
+describe('getConfigPermissions', () => {
+  afterEach(() => restoreFetch());
+
+  it('exposes the x-da-actions permissions without changing the config', async () => {
+    const org = uniq('perm-org');
+    installFetch({ body: JSON.stringify({ data: [] }), headers: { 'x-da-actions': `/${org}=read,write` } });
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org }));
+
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read', 'write']);
+    expect(orgConfig).to.deep.equal({ data: [] });
+  });
+
+  it('keeps the permissions of a failed config request', async () => {
+    const org = uniq('perm-denied');
+    installFetch({ status: 403, body: '', headers: { 'x-da-actions': `/${org}=read` } });
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org }));
+
+    expect(orgConfig).to.deep.equal({ error: `Error loading /${org}`, status: 403 });
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read']);
+  });
+
+  it('hlx6: exposes the permissions of the site config', async () => {
+    const org = uniq('perm-hlx6');
+    const site = uniq('site');
+    installFetch({ pingHlx6: true, body: JSON.stringify({ config: [] }), headers: { 'x-da-actions': `/${org}/${site}=read` } });
+
+    const [, siteConfig] = await Promise.all(fetchDaConfigs({ org, site }));
+
+    expect(getConfigPermissions(siteConfig)).to.deep.equal(['read']);
+  });
+
+  it('returns undefined for values that are not loaded configs', () => {
+    expect(getConfigPermissions(null)).to.equal(undefined);
+    expect(getConfigPermissions(undefined)).to.equal(undefined);
+    expect(getConfigPermissions({ data: [] })).to.equal(undefined);
   });
 });
 
