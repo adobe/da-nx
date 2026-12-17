@@ -19,12 +19,13 @@ describe('filters', () => {
     };
     const rows = [
       { ...media, originalPath: '/media/test.png', doc: '/docs/a.md', timestamp: 3 },
+      { ...media, originalPath: '/.page/test.png', doc: '/docs/b.md', timestamp: 2 },
       { ...media, originalPath: '/other/test1.png', doc: '/docs/a.md', timestamp: 2 },
       { ...media, originalPath: '/other/test,final.png', doc: '', timestamp: 1 },
     ];
     const { uniqueItems, usageIndex } = buildMediaIndexStructures(rows);
     expect(uniqueItems).to.have.lengthOf(1);
-    expect(usageIndex.values().next().value).to.have.lengthOf(1);
+    expect(usageIndex.values().next().value).to.have.lengthOf(2);
     ['test.png', 'test1.png', 'test,final.png', 'name:test1.png'].forEach((query) => {
       expect(filterBySearch(uniqueItems, query), query).to.have.lengthOf(1);
     });

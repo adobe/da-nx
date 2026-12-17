@@ -1,6 +1,7 @@
 import { html, nothing } from '../../../../../deps/ml-lit/dist/index.js';
 import { loadStyle } from '../../../../../../nx2/utils/utils.js';
-import { getOriginalPaths } from '../../../core/files.js';
+import { getSourceNames } from '../../../core/files.js';
+import { isInternalToSite } from '../../../core/urls.js';
 import { formatDateTime, getCanonicalMediaTimestamp } from '../../../core/utils.js';
 import { getMessage } from '../../../core/messages.js';
 import { getMediaCategoryLabel, getMediaResultLabel } from '../../sort.js';
@@ -56,6 +57,9 @@ export function renderMediaRow({
   const updated = date && Number.isFinite(date.getTime()) ? formatDateTime(date) : '-';
   const action = getMessage(pluginMode ? 'UI_INSERT_MEDIA' : 'UI_COPY_MEDIA_ARIA');
   const references = media.usageCount ?? '-';
+  const hasAliases = getSourceNames(media.originalPath).length > 1;
+  const hasSourceInfo = hasAliases
+    || (media.url && org && repo && !isInternalToSite(media.url, org, repo));
   return html`
     <div class="media-row media-row-columns" role="row" aria-rowindex="${index + 2}" data-media-key="${key}">
       <div class="list-name-cell" role="cell">
@@ -68,7 +72,8 @@ export function renderMediaRow({
             <span class="list-compact-meta">${typeText}</span>
           </span>
         </button>
-        <button type="button" class="icon-button source-info-button"
+        <span class="source-info-slot">
+        ${hasSourceInfo ? html`<button type="button" class="icon-button source-info-button"
           aria-label="${getMessage('UI_SOURCE_INFO', { name })}"
           aria-controls="media-source-info" aria-expanded="${sourceMedia === media}"
           aria-describedby="${sourceMedia === media ? 'media-source-info' : nothing}"
@@ -79,8 +84,11 @@ export function renderMediaRow({
           @focus=${(event) => onSourceShow({ event, media })}
           @blur=${onSourceLeave}
           @click=${(event) => onSourceClick({ event, media })}>
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#S2_Icon_InfoCircle_20_N"></use></svg>
-        </button>
+          <svg class="icon ${hasAliases ? 'source-alias-icon' : ''}" viewBox="0 0 20 20" aria-hidden="true">
+            <use href="${hasAliases ? '#Smock_Duplicate_18_N' : '#S2_Icon_InfoCircle_20_N'}"></use>
+          </svg>
+        </button>` : nothing}
+        </span>
         <button type="button" class="icon-button share-button" title="${action}" aria-label="${action}"
           @click=${() => eventHandlers.handleMediaCopy(media)}>
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#Smock_Copy_18_N"></use></svg>
@@ -94,13 +102,14 @@ export function renderMediaRow({
 }
 
 export function renderSourceInfo({ media, onEnter, onLeave, onClose }) {
-  const paths = media ? getOriginalPaths(media.originalPath) : [];
+  const names = media ? getSourceNames(media.originalPath) : [];
+  const hasAliases = names.length > 1;
   return html`
     <nx-popover id="media-source-info" class="source-info" role="tooltip"
       @pointerenter=${onEnter} @pointerleave=${onLeave} @close=${onClose}>
       ${media ? html`
-        <p><strong>${getMessage('UI_SOURCE_PATHS')}</strong></p>
-        <ul>${(paths.length ? paths : [media.url]).map((path) => html`<li>${path}</li>`)}</ul>
+        <p><strong>${getMessage(hasAliases ? 'UI_SOURCE_NAMES' : 'UI_SOURCE_PATHS')}</strong></p>
+        <ul>${(hasAliases ? names : [media.url]).map((name) => html`<li>${name}</li>`)}</ul>
       ` : nothing}
     </nx-popover>
   `;

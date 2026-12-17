@@ -64,11 +64,15 @@ export function mergeOriginalPaths(...values) {
 }
 
 export function getOriginalFilenames(value) {
-  return getOriginalPaths(value).map(getFileName);
+  return [...new Set(getOriginalPaths(value).map(getFileName))];
+}
+
+export function getSourceNames(value) {
+  return getOriginalFilenames(value).filter((name) => name && !/^media_[a-f0-9]+\./i.test(name));
 }
 
 export function getOriginalDisplayName({ originalPath, displayName }) {
-  const names = getOriginalFilenames(originalPath).filter((name) => !/^media_[a-f0-9]+\./i.test(name));
+  const names = getSourceNames(originalPath);
   return names.includes(displayName) ? displayName : names[0] || displayName;
 }
 

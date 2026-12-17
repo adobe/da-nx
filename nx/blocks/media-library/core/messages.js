@@ -87,6 +87,7 @@ const MESSAGES = {
   UI_SORT_LOADING: 'Sorting is available when loading finishes',
   UI_SOURCE_INFO: 'Source information for {name}',
   UI_SOURCE_PATHS: 'Source',
+  UI_SOURCE_NAMES: 'Source names',
   UI_EXTERNAL_MEDIA_TYPE: 'External {type}',
   UI_YOUTUBE_NAME: 'YouTube - {id}',
   UI_VIMEO_NAME: 'Vimeo - {id}',

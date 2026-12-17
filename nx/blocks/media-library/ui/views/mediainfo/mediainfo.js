@@ -14,7 +14,7 @@ import {
   getImageOrientation,
 } from '../../../core/media.js';
 import {
-  formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName, getOriginalPaths,
+  formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName, getSourceNames,
 } from '../../../core/files.js';
 import { getMediaName } from '../../templates.js';
 import { copyMediaToClipboard } from '../../../core/export.js';
@@ -28,7 +28,6 @@ import {
   isPreviewPreferredForMediaUrl,
   etcFetch,
   convertToAemPage,
-  folderPathFromAssetUrl,
 } from '../../../core/urls.js';
 import { getAppState } from '../../../core/state.js';
 import { getEditUrl, getViewUrl, formatDocPath } from '../../../core/paths.js';
@@ -1173,7 +1172,7 @@ class NxMediaInfo extends LitElement {
     const mediaType = getMediaType(this.media);
     const isFragment = mediaType === 'fragment';
     const showMimeType = !isFragment && this._mimeType && this._mimeType !== 'Unknown';
-    const sourcePaths = getOriginalPaths(this.media.originalPath);
+    const sourceNames = getSourceNames(this.media.originalPath);
 
     return html`
       <div class="tab-content">
@@ -1202,20 +1201,15 @@ class NxMediaInfo extends LitElement {
               <div class="metadata-value">${this._mediaOrigin || 'Loading...'}</div>
               <div class="metadata-label">Path</div>
               <div class="metadata-value">${this._mediaPath || 'Loading...'}</div>
-              ${sourcePaths.length > 1 ? html`
-                <div class="metadata-label">Source names</div>
+              ${sourceNames.length > 1 ? html`
+                <div class="metadata-label">${getMessage('UI_SOURCE_NAMES')}</div>
                 <div class="metadata-value">
                   <ul class="source-filenames" role="list">
-                    ${sourcePaths.map((path) => {
-    const folder = folderPathFromAssetUrl(path, this.org, this.repo)
-      || (path.includes('/') ? '/' : '');
-    return html`
+                    ${sourceNames.map((name) => html`
                       <li>
-                        <span class="source-file-name">${getFileName(path)}</span>
-                        ${folder ? html`<span class="source-file-folder">${folder}</span>` : ''}
+                        <span class="source-file-name">${name}</span>
                       </li>
-                    `;
-  })}
+                    `)}
                   </ul>
                 </div>
               ` : ''}

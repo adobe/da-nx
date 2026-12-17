@@ -31,15 +31,25 @@ origin, such as External image or External video, using the same site-boundary
 check as the External filter. External YouTube and Vimeo names show the provider
 and video ID, and external PDFs show the filename rather than the path. These
 labels require no metadata requests and leave original Copy/Insert URLs intact.
-Information and Copy/Insert icons occupy fixed-width slots at the right edge
+Source and Copy/Insert icons occupy fixed-width slots at the right edge
 of the Name column, with long names truncated before them rather than shifting
 the controls. Desktop rows leave 48px between the actions and Type, keeping
 Type labels left-aligned nearer the reference counts, while
 References uses a compact 80px column that still fits its heading and sort arrow,
 shifted 12px toward Type when that column is visible.
-There is no separate Actions column. Hover or focus the
-information icon to see cached source paths or the full external URL, without
-repeating the row name or type; clicking pins the popup
+There is no separate Actions column. Hover or focus the Duplicate icon to see
+distinct cached source names when the same media hash has multiple original
+filenames. External resources without alternate names retain the information
+icon for their full external URL. The Duplicate artwork reuses the existing
+Spectrum SVG paths in a Media Library-local asset with a softer, theme-adaptive
+gray600 color that maintains at least 3:1 contrast, including on hover.
+Page-local copies with the same filename do not create additional names.
+Generated `media_<hash>` filenames are excluded from the Source names section.
+Metadata uses the same distinct names and hides the section when fewer than two
+remain. All original paths are retained for source verification and folder
+filtering; searches still match every original filename, and reference counts
+continue to count distinct documents. No index rebuild is needed.
+Clicking pins the popup
 for touch or text selection. Escape, an outside click, or scrolling dismisses it.
 No additional source requests are made. The update time uses the indexed modified
 timestamp, falling back to discovery time; it is not fetched from the source.

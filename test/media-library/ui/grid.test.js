@@ -6,8 +6,8 @@ import { buildMediaIndexStructures } from '../../../nx/blocks/media-library/ui/d
 import '../../../nx/blocks/media-library/ui/views/grid/grid.js';
 
 const MEDIA = [
-  { url: 'https://main--site--org.aem.page/media_1.png', name: 'one.png', type: 'img > png', usageCount: 2 },
-  { url: 'https://main--site--org.aem.page/media_2.png', name: 'two.png', type: 'img > png', usageCount: 1 },
+  { url: 'https://main--site--org.aem.page/media_1.png', name: 'one.png', type: 'img > png', usageCount: 2, originalPath: '["/images/one.png","/images/banner.png"]' },
+  { url: 'https://main--site--org.aem.page/media_2.png', name: 'two.png', type: 'img > png', usageCount: 1, originalPath: '["/images/two.png","/images/alternate.png"]' },
 ];
 
 describe('media reference counts', () => {
@@ -303,6 +303,7 @@ describe('nx-media-grid', () => {
         await sendMouse({ type: 'move', position: [0, 0] });
         const row = el.shadowRoot.querySelector('.media-row');
         const copy = row.querySelector('.share-button');
+        const source = row.querySelector('.source-info-button');
         const checkContrast = () => {
           const background = getComputedStyle(row).backgroundColor;
           ['.list-name', '.list-updated'].forEach((selector) => {
@@ -319,6 +320,17 @@ describe('nx-media-grid', () => {
             ),
           `${scheme} Copy icon contrast`,
           ).to.be.at.least(3);
+          const sourceBackground = getComputedStyle(source).backgroundColor;
+          const sourceColor = getComputedStyle(source.querySelector('svg')).color;
+          expect(
+            getContrast(
+              sourceColor,
+              sourceBackground === 'rgba(0, 0, 0, 0)' ? background : sourceBackground,
+            ),
+            `${scheme} Source names icon contrast`,
+          ).to.be.at.least(3);
+          expect(getContrast(sourceColor, background))
+            .to.be.lessThan(getContrast(getComputedStyle(copy.querySelector('svg')).color, background));
         };
         checkContrast();
         row.querySelector('.media-open').focus();
@@ -328,6 +340,13 @@ describe('nx-media-grid', () => {
           type: 'move',
           position: [Math.round(bounds.x + bounds.width / 2),
             Math.round(bounds.y + bounds.height / 2)],
+        });
+        checkContrast();
+        const sourceBounds = source.getBoundingClientRect();
+        await sendMouse({
+          type: 'move',
+          position: [Math.round(sourceBounds.x + sourceBounds.width / 2),
+            Math.round(sourceBounds.y + sourceBounds.height / 2)],
         });
         checkContrast();
       } finally {
@@ -371,28 +390,38 @@ describe('nx-media-grid', () => {
     expect(changes).to.have.length(2);
   });
 
-  it('shows cached source paths on hover and click without opening media details', async () => {
+  it('shows distinct cached source names on hover and click without opening media details', async () => {
     el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
     el.viewMode = 'list';
-    el.mediaData = [{ ...MEDIA[0], originalPath: '/images/one.png,/alternate/one.png' }, MEDIA[1]];
+    el.mediaData = [{
+      ...MEDIA[0],
+      originalPath: JSON.stringify([
+        '/images/one.png', '/.page/one.png', '/alternate/banner.png', '/media/media_abc123.png',
+      ]),
+    }, MEDIA[1]];
     await el.updateComplete;
     await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
     const opened = sinon.spy();
     el.addEventListener('mediaClick', opened);
     const info = el.shadowRoot.querySelector('.source-info-button');
+    await el.loadIcons();
+    expect(info.querySelector('use').getAttribute('href')).to.equal('#Smock_Duplicate_18_N');
+    expect(info.querySelector('svg').getBBox().width).to.be.greaterThan(0);
     info.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     await el.updateComplete;
     const popover = el.shadowRoot.querySelector('nx-popover');
     await waitForLayout(() => popover.open);
-    expect(popover.textContent).to.include('/images/one.png');
-    expect(popover.textContent).to.include('/alternate/one.png');
+    expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
+      .to.deep.equal(['one.png', 'banner.png']);
+    expect(popover.querySelector('strong').textContent).to.equal('Source names');
     info.click();
     info.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
     expect(popover.open).to.equal(true);
     el.shadowRoot.querySelectorAll('.source-info-button')[1]
       .dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     await el.updateComplete;
-    expect(popover.textContent).to.include('/images/one.png');
+    expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
+      .to.deep.equal(['one.png', 'banner.png']);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(popover.open).to.equal(false);
     info.focus();
@@ -400,6 +429,26 @@ describe('nx-media-grid', () => {
     el.shadowRoot.querySelector('.media-main').dispatchEvent(new Event('scroll'));
     expect(popover.open).to.equal(false);
     expect(opened.called).to.equal(false);
+  });
+
+  it('does not present repeated page-local filenames as aliases or change reference counts', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.mediaData = [{
+      ...MEDIA[0],
+      usageCount: 4,
+      originalPath: JSON.stringify([
+        '/.page-one/one.png', '/.page-two/one.png', '/.page-three/one.png', '/media/media_abc123.png',
+      ]),
+    }, MEDIA[1]];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 2);
+    const [singleName, aliases] = el.shadowRoot.querySelectorAll('.media-row');
+    expect(singleName.querySelector('.source-info-button')).to.equal(null);
+    expect(singleName.querySelector('.list-references').textContent).to.equal('4');
+    expect(aliases.querySelector('.source-info-button')).not.to.equal(null);
+    expect(singleName.querySelector('.share-button').getBoundingClientRect().left)
+      .to.be.closeTo(aliases.querySelector('.share-button').getBoundingClientRect().left, 0.5);
   });
 
   it('does not fetch original-only images or preload videos in List', async () => {
@@ -441,6 +490,8 @@ describe('nx-media-grid', () => {
     el.addEventListener('mediaCopy', (event) => copied.push(event.detail.media.url));
     rows[0].querySelector('.share-button').click();
     expect(copied).to.deep.equal([media.url]);
+    expect(rows[0].querySelector('.source-info-button use').getAttribute('href'))
+      .to.equal('#S2_Icon_InfoCircle_20_N');
     rows[0].querySelector('.source-info-button').click();
     await el.updateComplete;
     const popover = el.shadowRoot.querySelector('nx-popover');
@@ -499,6 +550,7 @@ describe('nx-media-grid', () => {
     await el.loadIcons();
     expect(el.shadowRoot.querySelectorAll('#S2_Icon_ArrowDown_20_N')).to.have.length(1);
     expect(el.shadowRoot.querySelectorAll('#Smock_Copy_18_N')).to.have.length(1);
+    expect(el.shadowRoot.querySelectorAll('#Smock_Duplicate_18_N')).to.have.length(1);
   });
 
   it('retains failed Grid resources instead of attempting the entire library', async () => {

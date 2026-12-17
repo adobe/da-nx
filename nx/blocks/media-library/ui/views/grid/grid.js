@@ -52,6 +52,7 @@ const ICONS = [
 const LIST_ICONS = [
   `${nx2}/public/icons/S2_Icon_ArrowDown_20_N.svg`,
   `${nx2}/public/icons/S2_Icon_InfoCircle_20_N.svg`,
+  `${nx}/blocks/media-library/assets/Smock_Duplicate_18_N.svg`,
 ];
 
 class NxMediaGrid extends LitElement {

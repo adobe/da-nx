@@ -194,6 +194,7 @@
   display: none;
 }
 
+.source-info-slot,
 .list-name-cell .icon-button {
   width: 32px;
   height: 32px;
@@ -202,8 +203,16 @@
   border-radius: var(--s2-corner-radius-200, 4px);
 }
 
+.source-info-slot {
+  display: flex;
+}
+
 .list-view .list-name-cell .icon-button svg.icon {
   color: var(--s2-gray-800);
+}
+
+.list-view .list-name-cell .icon-button svg.source-alias-icon {
+  color: var(--s2-gray-600);
 }
 
 .list-name-cell .icon-button:hover {
