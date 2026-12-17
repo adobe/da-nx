@@ -73,6 +73,7 @@ export const AO_EVENT = {
   TURN_ABORTED: 'turn_aborted',
   ERROR_CONNECTION: 'ERROR',
   ERROR_SESSION: 'error',
+  MCP_SERVER_ERROR: 'mcp_server_error',
   EPISODE_TITLE_UPDATED: 'episode_title_updated',
   USER_MESSAGE: 'user_message',
   USER_QUESTION: 'user_question',
