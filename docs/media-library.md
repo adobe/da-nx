@@ -33,10 +33,11 @@ and support search (including filename suggestions) in both layouts.
 The report is shareable with `filter=multipleFileNames`; it needs no index
 rebuild. No References and Export retain their existing behavior.
 
-List shows the name, filter-aligned category (Image, SVG, Video, PDF,
-or Fragment), references, and update time. External categories include their
-origin, such as External image or External video, using the same site-boundary
-check as the External filter. External YouTube and Vimeo names show the provider
+List shows the name, file format (JPG, PNG, SVG, MP4, PDF, etc.),
+references, and update time. Type labels reuse Grid's subtype helper and fall
+back to the category when the format is unavailable. External formats retain
+the External prefix, such as External JPG or External Video, using the same
+site-boundary check as the External filter. External YouTube and Vimeo names show the provider
 and video ID, and external PDFs show the filename rather than the path. These
 labels require no metadata requests and leave original Copy/Insert URLs intact.
 Source and Copy/Insert icons occupy fixed-width slots at the right edge

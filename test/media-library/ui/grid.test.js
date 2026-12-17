@@ -37,7 +37,7 @@ describe('media result ordering', () => {
     expect(mediaData[0].name).to.equal('a.png');
   });
 
-  it('uses filter-aligned categories and sorts them alphabetically in either direction', async () => {
+  it('uses Grid file formats and sorts them alphabetically in either direction', async () => {
     const { getMediaCategoryLabel, sortMediaResults } = await import('../../../nx/blocks/media-library/ui/sort.js');
     const mediaData = [
       { url: '/media_photo.jpg', type: 'image' },
@@ -45,10 +45,15 @@ describe('media result ordering', () => {
       { url: '/media_clip.mp4', type: 'video' },
       { url: '/guide.pdf', type: 'document' },
       { url: '/fragments/card', type: 'fragment' },
+      { url: '/media_photo.PNG?width=96#preview', type: 'image' },
+      { url: '/media_photo.jpeg', type: 'image' },
     ];
     expect(mediaData.map((media) => getMediaCategoryLabel({ media })))
-      .to.deep.equal(['Image', 'SVG', 'Video', 'PDF', 'Fragment']);
-    const expected = [mediaData[4], mediaData[0], mediaData[3], mediaData[1], mediaData[2]];
+      .to.deep.equal(['JPG', 'SVG', 'MP4', 'PDF', 'Fragment', 'PNG', 'JPEG']);
+    const expected = [
+      mediaData[4], mediaData[6], mediaData[0], mediaData[2],
+      mediaData[3], mediaData[5], mediaData[1],
+    ];
     expect(sortMediaResults({ mediaData, key: 'type', direction: 'asc' })).to.deep.equal(expected);
     expect(sortMediaResults({ mediaData, key: 'type', direction: 'desc' }))
       .to.deep.equal([...expected].reverse());
@@ -86,12 +91,23 @@ describe('media result ordering', () => {
       { url: 'https://vimeo.com/1084537', type: 'video' },
     ];
     expect(mediaData.map((media) => getMediaCategoryLabel({ media, org: 'org', repo: 'site' })))
-      .to.deep.equal(['External image', 'External image', 'Image', 'PDF', 'External PDF', 'External video']);
+      .to.deep.equal(['External JPG', 'External JPG', 'JPG', 'PDF', 'External PDF', 'External Video']);
     expect(sortMediaResults({
       mediaData, key: 'type', direction: 'asc', org: 'org', repo: 'site',
     })).to.deep.equal([
       mediaData[0], mediaData[1], mediaData[4], mediaData[5], mediaData[2], mediaData[3],
     ]);
+  });
+
+  it('keeps category fallbacks when a file format is unavailable', async () => {
+    const { getMediaCategoryLabel } = await import('../../../nx/blocks/media-library/ui/sort.js');
+    const mediaData = [
+      { url: '/image', type: 'image' },
+      { url: 'https://example.com/image', type: 'image' },
+      { url: 'https://example.com/article', type: 'link' },
+    ];
+    expect(mediaData.map((media) => getMediaCategoryLabel({ media, org: 'org', repo: 'site' })))
+      .to.deep.equal(['Image', 'External image', 'External asset']);
   });
 
   it('sorts by the compact external names shown in List without changing URLs', async () => {
@@ -327,7 +343,8 @@ describe('nx-media-grid', () => {
     expect(row.querySelector('img').src).to.include('?width=96&');
     expect(row.querySelector('source').srcset).to.include('width=48&');
     expect(row.querySelector('source').srcset).not.to.include('width=400&');
-    expect(row.querySelector('.list-type').textContent.trim()).to.equal('Image');
+    expect(row.querySelector('.list-type').textContent.trim()).to.equal('PNG');
+    expect(row.querySelector('.list-compact-meta').textContent.trim()).to.equal('PNG');
     expect(row.querySelector('.list-name-cell .source-info-button')).not.to.equal(null);
     expect(row.querySelector('.list-name-cell .share-button')).not.to.equal(null);
     expect(el.shadowRoot.querySelectorAll('[role="columnheader"]')).to.have.length(4);
@@ -590,7 +607,7 @@ describe('nx-media-grid', () => {
     expect(rows.map((row) => row.querySelector('.list-name').textContent.trim()))
       .to.deep.equal(['YouTube - example', 'Vimeo - 1084537', 'sample-local-pdf.pdf']);
     expect(rows.map((row) => row.querySelector('.list-type').textContent.trim()))
-      .to.deep.equal(['External video', 'External video', 'External PDF']);
+      .to.deep.equal(['External Video', 'External Video', 'External PDF']);
     const copied = [];
     el.addEventListener('mediaCopy', (event) => copied.push(event.detail.media.url));
     rows[0].querySelector('.share-button').click();

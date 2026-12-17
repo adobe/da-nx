@@ -2,7 +2,7 @@ import { FILTER_CONFIG, getFilterLabel } from './filters.js';
 import { getMediaCardLabel } from './templates.js';
 import { getCanonicalMediaTimestamp } from '../core/utils.js';
 import { getFileName } from '../core/files.js';
-import { isPdfUrl } from '../core/media.js';
+import { getSubtype, isPdfUrl } from '../core/media.js';
 import { isInternalToSite } from '../core/urls.js';
 import { getMessage } from '../core/messages.js';
 import { YOUTUBE_VIDEO_RE, VIMEO_VIDEO_RE } from '../core/constants.js';
@@ -12,7 +12,8 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 export function getMediaCategoryLabel({ media, org, repo }) {
   const category = ['icons', 'images', 'videos', 'documents', 'fragments']
     .find((key) => FILTER_CONFIG[key](media)) || 'links';
-  const label = getFilterLabel(category, 1);
+  const subtype = getSubtype(media);
+  const label = subtype === 'External' ? getFilterLabel(category, 1) : subtype;
   if (category !== 'links' && org && repo && !isInternalToSite(media.url, org, repo)) {
     return getMessage('UI_EXTERNAL_MEDIA_TYPE', { type: label });
   }
