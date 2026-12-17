@@ -13,7 +13,9 @@ import {
   getMediaType,
   getImageOrientation,
 } from '../../../core/media.js';
-import { formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName } from '../../../core/files.js';
+import {
+  formatFileSize, getFileName, optimizeImageUrls, decodeDisplayName, getOriginalPaths,
+} from '../../../core/files.js';
 import { getMediaName } from '../../templates.js';
 import { copyMediaToClipboard } from '../../../core/export.js';
 import {
@@ -26,6 +28,7 @@ import {
   isPreviewPreferredForMediaUrl,
   etcFetch,
   convertToAemPage,
+  folderPathFromAssetUrl,
 } from '../../../core/urls.js';
 import { getAppState } from '../../../core/state.js';
 import { getEditUrl, getViewUrl, formatDocPath } from '../../../core/paths.js';
@@ -59,6 +62,7 @@ class NxMediaInfo extends LitElement {
   static properties = {
     media: { attribute: false },
     usageData: { attribute: false },
+    referencesLoading: { type: Boolean },
     org: { attribute: false },
     repo: { attribute: false },
     isIndexing: { type: Boolean },
@@ -172,6 +176,7 @@ class NxMediaInfo extends LitElement {
 
     this.media = data.media;
     this.usageData = data.usageData;
+    this.referencesLoading = data.referencesLoading || false;
     this.org = data.org;
     this.repo = data.repo;
     this.usePreviewDaLive = data.usePreviewDaLive || false;
@@ -825,9 +830,13 @@ class NxMediaInfo extends LitElement {
               <svg class="reference-icon icon" viewBox="0 0 22 20">
                 <use href="#S2_Icon_AIGenReferenceImage_20_N"></use>
               </svg>
-                ${this.isIndexing && (this.usageData?.length ?? 0) === 0
+                ${this.referencesLoading || this.usageData === undefined
+    || (this.isIndexing && (this.usageData?.length ?? 0) === 0)
     ? 'References'
     : `${(this.usageData?.length ?? 0)} ${(this.usageData?.length ?? 0) !== 1 ? 'References' : 'Reference'}`}
+                ${this.referencesLoading ? html`
+                  <span class="spinner" role="status" aria-label="${getMessage('UI_LOADING_REFERENCES')}"></span>
+                ` : ''}
               </button>
               <button
                 type="button"
@@ -1164,6 +1173,7 @@ class NxMediaInfo extends LitElement {
     const mediaType = getMediaType(this.media);
     const isFragment = mediaType === 'fragment';
     const showMimeType = !isFragment && this._mimeType && this._mimeType !== 'Unknown';
+    const sourcePaths = getOriginalPaths(this.media.originalPath);
 
     return html`
       <div class="tab-content">
@@ -1192,6 +1202,23 @@ class NxMediaInfo extends LitElement {
               <div class="metadata-value">${this._mediaOrigin || 'Loading...'}</div>
               <div class="metadata-label">Path</div>
               <div class="metadata-value">${this._mediaPath || 'Loading...'}</div>
+              ${sourcePaths.length > 1 ? html`
+                <div class="metadata-label">Source names</div>
+                <div class="metadata-value">
+                  <ul class="source-filenames" role="list">
+                    ${sourcePaths.map((path) => {
+    const folder = folderPathFromAssetUrl(path, this.org, this.repo)
+      || (path.includes('/') ? '/' : '');
+    return html`
+                      <li>
+                        <span class="source-file-name">${getFileName(path)}</span>
+                        ${folder ? html`<span class="source-file-folder">${folder}</span>` : ''}
+                      </li>
+                    `;
+  })}
+                  </ul>
+                </div>
+              ` : ''}
             </div>
           </div>
 
@@ -1203,6 +1230,22 @@ class NxMediaInfo extends LitElement {
 
   renderUsageContent() {
     const usageData = this.usageData ?? [];
+
+    if (this.referencesLoading) {
+      return html`
+        <div class="loading-state" role="status" aria-live="polite">
+          <span>${getMessage('UI_LOADING_REFERENCES')}</span>
+        </div>
+      `;
+    }
+
+    if (this.usageData === undefined) {
+      return html`
+        <div class="no-usage" role="alert">
+          <p>${getMessage('UI_REFERENCES_UNAVAILABLE')}</p>
+        </div>
+      `;
+    }
 
     if (this.isIndexing && usageData.length === 0 && this.media?.usageCount > 0) {
       return html`

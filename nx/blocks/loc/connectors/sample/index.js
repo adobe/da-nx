@@ -1,3 +1,5 @@
+export const requiredKeys = [];
+
 /**
  * Opt in to the per-language Re-download action. Set to true only if `saveItems`
  * fetches the vendor's latest content on every call, so redelivered corrections

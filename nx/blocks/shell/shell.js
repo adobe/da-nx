@@ -7,6 +7,7 @@ import { IMS_ORIGIN, loadIms } from '../../../nx2/utils/ims.js';
 import { getConfig, loadStyle } from '../../../nx2/scripts/nx.js';
 import { DA_ORIGIN } from '../../public/utils/constants.js';
 import { getLivePreviewUrl, livePreviewLogin } from '../../utils/utils.js';
+import { getSiteOrigin, isValidSiteIdentifier } from '../../../nx2/utils/site-origin.js';
 
 const IMS_DETAILS = await loadIms();
 
@@ -60,38 +61,50 @@ function getUrl(usePreview) {
   } = getParts();
   if (ref === 'local') return `http://localhost:3000/${path}.html${search}${hash}`;
   if (usePreview) return `${getLivePreviewUrl(org, repo, ref)}/${path}.html${search}${hash}`;
-  return `https://${ref}--${repo}--${org}.aem.live/${path}.html${search}${hash}`;
+  return `${getSiteOrigin({
+    org, site: repo, ref, domain: 'aem.live',
+  })}/${path}.html${search}${hash}`;
 }
 
 /**
  * Handles iframe load event and sets up message channel communication
  * @param {Object} event - Load event object
  * @param {HTMLIFrameElement} event.target - The loaded iframe element
+ * @param {string} appOrigin - Origin the iframe was loaded from; the token is only sent there
  */
-function handleLoad({ target }, panels) {
+function handleLoad({ target }, panels, appOrigin) {
   const channel = new MessageChannel();
   const { port1, port2 } = channel;
   const connection = panels?.connect(port1);
+  let disconnected = false;
 
   port1.onmessage = (e) => {
     if (e.data.action === 'setTitle') {
       document.title = e.data.details;
     }
+    if (e.data.action === 'setHash') {
+      window.location.hash = e.data.details;
+    }
     connection?.onMessage(e.data);
   };
 
-  const message = {
-    ready: true,
-    token: IMS_DETAILS.accessToken?.token,
-    email: IMS_DETAILS.email,
-    context: getParts(),
-    ...(panels && { capabilities: panels.capabilities }),
-  };
-
-  const timer = setTimeout(() => {
-    target.contentWindow.postMessage(message, '*', [port2]);
+  const timer = setTimeout(async () => {
+    try {
+      await panels?.ready();
+      if (disconnected || !target.isConnected) return;
+      target.contentWindow.postMessage({
+        ready: true,
+        token: IMS_DETAILS.accessToken?.token,
+        email: IMS_DETAILS.email,
+        context: getParts(),
+        ...(panels && { capabilities: panels.capabilities }),
+      }, appOrigin, [port2]);
+    } catch (error) {
+      getConfig().log(error);
+    }
   }, 750);
   return () => {
+    disconnected = true;
     clearTimeout(timer);
     connection?.destroy();
     port1.close();
@@ -107,12 +120,14 @@ async function createIframe(el, panels) {
   const usePreview = ref !== 'local' && await livePreviewLogin(org, repo, ref, IMS_DETAILS);
   const iframe = document.createElement('iframe');
   iframe.setAttribute('allow', 'clipboard-write *');
+  const src = getUrl(usePreview);
+  const appOrigin = new URL(src).origin;
   let disconnect;
   iframe.addEventListener('load', (event) => {
     disconnect?.();
-    disconnect = handleLoad(event, panels);
+    disconnect = handleLoad(event, panels, appOrigin);
   });
-  iframe.src = getUrl(usePreview);
+  iframe.src = src;
   el.append(iframe);
 }
 
@@ -190,6 +205,11 @@ async function showDisclaimer(el, panels) {
  */
 export default async function init(el) {
   const { org, repo, ref } = getParts();
+  // These become host labels; anything else could send the app and the token elsewhere.
+  if (![org, repo, ref].every(isValidSiteIdentifier)) {
+    el.textContent = 'Invalid app URL.';
+    return;
+  }
   let panels;
   if (getConfig().nxBase) {
     const style = await loadStyle(import.meta.url);

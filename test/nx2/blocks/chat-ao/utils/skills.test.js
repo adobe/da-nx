@@ -2,8 +2,9 @@ import { expect } from '@esm-bundle/chai';
 import {
   loadCachedSkills, fetchSkills, toSlashMenuItems,
 } from '../../../../../nx2/blocks/chat-ao/utils/skills.js';
-import { AO_HTTP_BASE, AO_MANIFEST_ID } from '../../../../../nx2/blocks/chat-ao/ao-constants.js';
-import { resetMockIms, setMockIms } from '../../../../../nx2/test/mocks/ims.js';
+import { AO_HTTP_BASE } from '../../../../../nx2/blocks/chat-ao/coworker/constants.js';
+import { AO_MANIFEST_ID } from '../../../../../nx2/blocks/chat-ao/ao-constants.js';
+import { resetMockIms, setMockIms } from '../../../mocks/ims.js';
 
 const cacheKey = (tenantId) => `da-chat-ao-skills--${tenantId}`;
 // fetchSkills() -> resolveManifestId() also caches per tenant+user; clear it too.
@@ -110,6 +111,46 @@ describe('fetchSkills', () => {
     expect(lastCall().headers.authorization).to.equal('Bearer test-token');
   });
 
+  it('on the CMA harness, sends x-site so the bridge lists the site skills', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ org: 'acme', site: 'brand-a', harness: 'cma' });
+
+    expect(lastCall().headers['x-site']).to.equal('acme/brand-a');
+  });
+
+  it('does not send x-site to Coworker', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ org: 'acme', site: 'brand-a', harness: 'coworker' });
+
+    expect(lastCall().headers['x-site']).to.equal(undefined);
+  });
+
+  it('caches under the given scope, apart from the unscoped list', async () => {
+    const keyA = `${cacheKey('org1')}--cma--o/a`;
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'siteSkill' }] }) });
+    try {
+      await fetchSkills({ manifestId: AO_MANIFEST_ID, cacheScope: 'cma--o/a' });
+      expect(JSON.parse(localStorage.getItem(keyA))).to.deep.equal([{ name: 'siteSkill', description: '' }]);
+      expect(localStorage.getItem(cacheKey('org1'))).to.equal(null);
+      expect(await loadCachedSkills('cma--o/a')).to.deep.equal([{ name: 'siteSkill', description: '' }]);
+      expect(await loadCachedSkills('cma--o/b')).to.equal(null);
+      expect(await loadCachedSkills()).to.equal(null);
+    } finally {
+      localStorage.removeItem(keyA);
+    }
+  });
+
+  it('with a given manifest id, makes no Agent Orchestrator call', async () => {
+    installFetch({ body: JSON.stringify({ skills: [{ name: 'writeBlog' }] }) });
+
+    await fetchSkills({ harness: 'cma', manifestId: AO_MANIFEST_ID });
+
+    expect(calls.some((c) => c.url.includes('agent-orchestrator'))).to.equal(false);
+    expect(lastCall().url).to.include(`/api/v1/skills?manifest_id=${AO_MANIFEST_ID}`);
+  });
+
   it('filters out hidden and non-invocable skills, keeping valid names', async () => {
     installFetch({
       body: JSON.stringify({
@@ -124,6 +165,19 @@ describe('fetchSkills', () => {
     });
 
     expect(await fetchSkills()).to.deep.equal([{ name: 'writeBlog', description: '' }]);
+  });
+
+  it('lists a name once when the site skill is shadowed by the user\'s own skill', async () => {
+    installFetch({
+      body: JSON.stringify({
+        skills: [
+          { name: 'create-project', scope: 'owner', description: 'mine' },
+          { name: 'create-project', scope: 'site', description: 'site', shadowed_by: 'sk_mine' },
+        ],
+      }),
+    });
+
+    expect(await fetchSkills()).to.deep.equal([{ name: 'create-project', description: 'mine' }]);
   });
 
   it('returns skills sorted alphabetically (case-insensitive) with their descriptions', async () => {

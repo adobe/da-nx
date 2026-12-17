@@ -3,10 +3,11 @@ import { HLX_ADMIN, DA_ADMIN } from '../../../nx2/utils/utils.js';
 import { fetchDaConfigs } from '../../../nx2/utils/daConfig.js';
 import {
   calls, installFetch, restoreFetch,
-} from '../../../nx2/test/mocks/fetch.js';
+} from '../mocks/fetch.js';
+import { resetMockIms, setMockIms } from '../mocks/ims.js';
 import {
   getEWFlags, isEWEnabled, isEwChatDisabled, isEwChatEnabled,
-  getCoworkerConfig, isCoworkerEnabled, getManifestId,
+  getCoworkerConfig, isCoworkerEnabled, getManifestId, resolveHarness,
 } from '../../../nx2/utils/ewFlags.js';
 
 // getEWFlags -> daConfig.fetchDaConfigs -> api.js's config.get(), which
@@ -60,7 +61,7 @@ describe('getEWFlags', () => {
     expect(await getEWFlags({ org: 'flag-org4', site: 'flag-site4' })).to.deep.equal({});
   });
 
-  it('uses only site flags for hlx6, even when legacy org flags are cached', async () => {
+  it('merges DA org flags with hlx6 site flags, site winning', async () => {
     const org = 'flag-org-hlx6';
     const site = 'site';
     installFetch({
@@ -75,8 +76,25 @@ describe('getEWFlags', () => {
       pingHlx6: true,
       body: JSON.stringify({ config: [], flags: [{ key: 'ew.enabled', value: 'true' }] }),
     });
-    expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true' });
+    expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true', 'ew.disableChat': 'true' });
     expect(calls.filter((call) => call.url.startsWith(DA_ADMIN))).to.have.lengthOf(0);
+  });
+
+  it('keeps hlx6 site flags when the DA org config request fails with a network error', async () => {
+    const org = 'flag-org-hlx6-network';
+    const site = 'site';
+    installFetch();
+    window.fetch = async (url) => {
+      const u = url.toString();
+      if (u.includes('/ping/')) {
+        return new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (u.includes('/sites/')) {
+        return new Response(JSON.stringify({ config: [], flags: [{ key: 'ew.enabled', value: 'true' }] }), { status: 200 });
+      }
+      throw new TypeError('Failed to fetch');
+    };
+    expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true' });
   });
 });
 
@@ -224,6 +242,57 @@ describe('isCoworkerEnabled', () => {
   it('returns false when ew.coworker flag is not set at any level', async () => {
     installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
     expect(await isCoworkerEnabled({ org: 'cw-org2', site: 'cw-site2' })).to.be.false;
+  });
+});
+
+// Global escape hatch (temporary, see resolveHarness's own comment): explicit
+// 'false' routes to legacy da-agent instead of CMA, for an org still mid-migration.
+describe('resolveHarness', () => {
+  // Any org passes (no service-code check): the bridge only needs a tenant.
+  beforeEach(() => setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1', serviceCode: 'other' } }] }));
+  afterEach(() => {
+    restoreFetch();
+    resetMockIms();
+  });
+
+  it('returns coworker for ew.coworker=true', async () => {
+    installFlagsByPath({
+      '/rh-site1/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org1', site: 'rh-site1' })).to.equal('coworker');
+  });
+
+  it('returns legacy for ew.coworker=false (the escape hatch)', async () => {
+    installFlagsByPath({
+      '/rh-site2/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'false' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org2', site: 'rh-site2' })).to.equal('legacy');
+  });
+
+  it('returns cma when the flag is unset', async () => {
+    installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
+    expect(await resolveHarness({ org: 'rh-org3', site: 'rh-site3' })).to.equal('cma');
+  });
+
+  it('returns cma for any other flag value', async () => {
+    installFlagsByPath({
+      '/rh-site4/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'cma' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org4', site: 'rh-site4' })).to.equal('cma');
+  });
+
+  it('returns legacy instead of cma when the user has no IMS org', async () => {
+    setMockIms({ projectedProductContext: [] });
+    installFetch({ body: JSON.stringify({ flags: { data: [] } }) });
+    expect(await resolveHarness({ org: 'rh-org5', site: 'rh-site5' })).to.equal('legacy');
+  });
+
+  it('still returns coworker for ew.coworker=true when the user has no IMS org', async () => {
+    setMockIms({ projectedProductContext: [] });
+    installFlagsByPath({
+      '/rh-site6/': JSON.stringify({ flags: { data: [{ key: 'ew.coworker', value: 'true' }] } }),
+    });
+    expect(await resolveHarness({ org: 'rh-org6', site: 'rh-site6' })).to.equal('coworker');
   });
 });
 

@@ -8,6 +8,7 @@ class NxLocActions extends LitElement {
   static properties = {
     project: { attribute: false },
     message: { attribute: false },
+    nextDisabled: { attribute: false },
     _prev: { state: true },
     _next: { state: false },
   };
@@ -37,7 +38,13 @@ class NxLocActions extends LitElement {
 
   renderMessage() {
     if (!this.message) return nothing;
-    return html`<p class="message type-${this.message.type || 'info'}">${this.message.text}</p>`;
+    const { type = 'info', text, items } = this.message;
+    if (!items?.length) return html`<p class="message type-${type}">${text}</p>`;
+    return html`
+      <div class="message has-items type-${type}">
+        <p>${text}</p>
+        <ul>${items.map((item) => html`<li>${item}</li>`)}</ul>
+      </div>`;
   }
 
   render() {
@@ -48,7 +55,7 @@ class NxLocActions extends LitElement {
           <span>${this._prev.text}</span>
         </button>
         ${this.renderMessage()}
-        <button class="nx-next ${this._next.style}" @click=${() => this.handleAction(this._next)} ?disabled=${this._next.disabled}>
+        <button class="nx-next ${this._next.style}" @click=${() => this.handleAction(this._next)} ?disabled=${this._next.disabled || this.nextDisabled}>
             <span>${this._next.text}</span>
             <svg class="icon" viewBox="0 0 20 20"><use href="/img/icons/s2-icon-chevronright-20-n.svg#icon"/></svg>
         </button>

@@ -20,13 +20,40 @@ export function prepare(body, search) {
   return { ...payload };
 }
 
-async function loadUtilFunctions() {
-  const aemPromise = import(`${location.origin}/scripts/aem.js`);
-  const scriptsPromise = import(`${location.origin}/scripts/scripts.js`);
+// Reuse same-origin scripts from the real head (document.head can be clobbered) to avoid reruns.
+export function getUtilHrefs({ doc, origin }) {
+  const urls = [...doc.querySelectorAll('head > script[src]')]
+    .filter(({ src }) => URL.canParse(src))
+    .map(({ src }) => new URL(src))
+    .filter((url) => url.origin === origin);
+  const find = (filename) => urls.find(({ pathname }) => pathname.endsWith(`/${filename}`))?.href;
+  const scriptsHref = find('scripts.js') ?? `${origin}/scripts/scripts.js`;
+  // Projects from before aem.js load the same library as lib-franklin.js.
+  const headLibHref = find('aem.js') ?? find('lib-franklin.js');
+  if (headLibHref) return { aemHref: headLibHref, fallbackHref: undefined, scriptsHref };
+  return {
+    aemHref: new URL('aem.js', scriptsHref).href,
+    fallbackHref: new URL('lib-franklin.js', scriptsHref).href,
+    scriptsHref,
+  };
+}
+
+export async function importLib({ aemHref, fallbackHref }) {
+  try {
+    return await import(aemHref);
+  } catch (e) {
+    if (!fallbackHref) throw e;
+    return import(fallbackHref);
+  }
+}
+
+async function loadUtilFunctions(hrefs) {
+  const aemPromise = importLib(hrefs);
+  const scriptsPromise = import(hrefs.scriptsHref);
   return {
     ...await aemPromise.catch((e) => {
       // eslint-disable-next-line no-console
-      console.info('Failed to load aem.js', e);
+      console.info('Failed to load aem.js or lib-franklin.js', e);
       return {};
     }),
     ...await scriptsPromise.catch((e) => {
@@ -39,13 +66,19 @@ async function loadUtilFunctions() {
 
 const asFunction = (fn) => (typeof fn === 'function' ? fn : undefined);
 
-// The page hook replaces both decoration and loading.
-export function getReloadEditable({ reloadEditable, decorateMain, loadSections }) {
+// The page hook replaces both decoration and loading. Libraries from before
+// loadSections (lib-franklin.js, older aem.js) only provide loadBlocks.
+export function getReloadEditable({
+  reloadEditable, decorateMain, loadSections, loadBlocks,
+}) {
   if (asFunction(reloadEditable)) return reloadEditable;
-  if (!asFunction(decorateMain) || !asFunction(loadSections)) return undefined;
+  const load = asFunction(loadSections) ?? asFunction(loadBlocks);
+  if (!asFunction(decorateMain) || !load) return undefined;
   return async (main) => {
     await decorateMain(main);
-    await loadSections(main);
+    const loaded = await load(main);
+    // The earliest loadBlocks returned its block promises instead of awaiting them.
+    if (Array.isArray(loaded)) await Promise.all(loaded);
   };
 }
 
@@ -63,6 +96,20 @@ export function prepareDetached(el, { isSection = false } = {}) {
   section.append(el);
   main.append(section);
   return main;
+}
+
+// Exports win; da-universal sets `daQuickEditCompat` from scripts.js that keeps them private.
+export function getReloadPipeline({ utils, compat }) {
+  const exported = getReloadEditable(utils);
+  if (exported) return { reloadEditable: exported };
+  if (asFunction(utils.loadPage)) return { loadPage: utils.loadPage };
+  const reloadEditable = getReloadEditable({
+    decorateMain: compat?.decorateMain,
+    loadSections: utils.loadSections,
+    loadBlocks: asFunction(compat?.loadBlocks) ?? utils.loadBlocks,
+  });
+  if (reloadEditable) return { reloadEditable };
+  return { loadPage: asFunction(compat?.loadPage) };
 }
 
 export function createReload(reloadEditable) {
@@ -101,9 +148,13 @@ export function createReload(reloadEditable) {
   const payload = prepare(document.body, window.location.search);
   if (!payload) return;
 
-  const utils = await loadUtilFunctions();
+  const hrefs = getUtilHrefs({ doc: document, origin: location.origin });
+  const utils = await loadUtilFunctions(hrefs);
 
-  const reloadEditable = getReloadEditable(utils);
+  const { reloadEditable, loadPage } = getReloadPipeline({
+    utils, compat: globalThis.daQuickEditCompat,
+  });
+
   if (reloadEditable) {
     loadQuickEdit(payload, createReload(reloadEditable), {
       bootstrap: true, partialReload: true,
@@ -112,14 +163,13 @@ export function createReload(reloadEditable) {
   }
 
   // Without a reload pipeline, fall back to loadPage, or show edits undecorated.
-  const { loadPage } = utils;
   if (asFunction(loadPage)) {
     // eslint-disable-next-line no-console
-    console.warn('[quick-edit] reloadEditable or decorateMain/loadSections not found, falling back to loadPage with full body - including header/footer - reloading.');
+    console.warn('[quick-edit] reloadEditable or decorateMain/loadSections (or loadBlocks) not found, falling back to loadPage with full body - including header/footer - reloading.');
     loadQuickEdit(payload, () => loadPage(), { bootstrap: true });
   } else {
     // eslint-disable-next-line no-console
-    console.warn('[quick-edit] reloadEditable or decorateMain/loadSections not found, edits will not be decorated.');
+    console.warn('[quick-edit] reloadEditable or decorateMain/loadSections (or loadBlocks) not found, edits will not be decorated.');
     loadQuickEdit(payload, () => {}, { bootstrap: true, partialReload: true });
   }
 })();

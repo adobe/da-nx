@@ -22,6 +22,7 @@ import {
   toUiArtifact, fetchTurnEvents, extractToolCalls,
 } from './utils/episodes.js';
 import { fetchSkills, loadCachedSkills } from './utils/skills.js';
+import { extractTaskList } from './utils/tasks.js';
 import { buildSelectionContext, buildAttachmentsMeta } from '../chat/utils/chat-helpers.js';
 
 // Maps each server event to the chat-controller method that handles it —
@@ -36,6 +37,7 @@ const EVENT_HANDLERS = new Map([
   [AO_EVENT.TOOL_CALL_DETECTED, '_onToolCallDetected'],
   [AO_EVENT.TOOL_CALL_START, '_onToolCallStart'],
   [AO_EVENT.TOOL_CALL_END, '_onToolCallEnd'],
+  [AO_EVENT.TASK_LIST_UPDATE, '_onTaskListUpdate'],
   [AO_EVENT.TURN_COMPLETED, '_onTurnCompleted'],
   [AO_EVENT.TURN_ABORTED, '_onTurnCompleted'],
   [AO_EVENT.EPISODE_TITLE_UPDATED, '_onEpisodeTitleUpdated'],
@@ -70,6 +72,7 @@ export default class BaseChatController {
   _update() {
     this._onUpdate({
       messages: this._messages,
+      tasks: this._tasks,
       thinking: this._thinking,
       streamingText: this._streamingText,
       episodes: this._episodes,
@@ -79,6 +82,7 @@ export default class BaseChatController {
       pendingPermission: this._pendingPermission,
       loadingEpisode: this._loadingEpisode,
       staleEpisode: this._staleEpisode,
+      access: this._access,
     });
   }
 
@@ -96,6 +100,11 @@ export default class BaseChatController {
 
   getSkills() {
     return this._skills;
+  }
+
+  clearTasks() {
+    this._tasks = [];
+    this._update();
   }
 
   async loadSkills() {
@@ -183,6 +192,7 @@ export default class BaseChatController {
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
+    this._tasks = undefined;
     this._thinking = false;
     this._loadingEpisode = false;
     this._warmedEpisodeId = undefined;
@@ -372,7 +382,12 @@ export default class BaseChatController {
     } = evt.data ?? {};
     if (DEDICATED_SUMMARY_TOOLS.has(toolName)) return;
     const title = metadata?.skill_title;
-    const patch = { toolName, status: 'running', arguments: args, ...(title && { title }) };
+    const patch = {
+      toolName,
+      status: 'running',
+      arguments: args,
+      ...(title && { title }),
+    };
     if (this._messages.some((m) => m.toolCall?.toolCallId === toolCallId)) {
       this._patchToolCall(toolCallId, patch);
     } else {
@@ -381,18 +396,31 @@ export default class BaseChatController {
     }
   }
 
+  _onTaskListUpdate(evt) {
+    const tasks = extractTaskList({ type: evt.type, items: evt.data?.items });
+    if (tasks === undefined) return;
+    this._tasks = tasks;
+    this._update();
+  }
+
   _onToolCallEnd(evt) {
     const {
       tool_call_id: toolCallId, result, success, duration_s: durationS, metadata,
     } = evt.data ?? {};
     const status = success ? 'success' : 'error';
+    const tasks = extractTaskList(metadata);
+    if (tasks !== undefined) this._tasks = tasks;
     this._messages = this._messages.map((m) => {
       if (m.toolCall?.toolCallId !== toolCallId) return m;
       const title = m.toolCall.title ?? metadata?.skill_title;
       return {
         ...m,
         toolCall: {
-          ...m.toolCall, status, result, durationS, ...(title && { title }),
+          ...m.toolCall,
+          status,
+          result,
+          durationS,
+          ...(title && { title }),
         },
       };
     });

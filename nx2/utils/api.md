@@ -52,7 +52,7 @@ versions.get('/adobe/aem-boilerplate/index.html', { versionId: 'abc' });
 **Every namespace method returns a raw `Response`** — augmented by `daFetch` with `resp.permissions: string[]` (parsed from `x-da-child-actions` / `x-da-actions`, defaulted to `['read', 'write']`). Treat like any `fetch` result: `await resp.json()`, check `resp.ok`, read `resp.headers`, etc.
 
 **Two exceptions:**
-- **`source.list`** → `{ ok, items, continuationToken, permissions }`. Merges body (normalized items) + headers (continuation token) + permissions into one object — the only namespace method whose return shape isn't a `Response`. Pass `continuationToken` back into the same call to fetch the next page.
+- **`source.list`** → `{ ok, items, continuationToken, permissions }`. Merges body (normalized items) + headers (continuation token) + permissions into one object — the only namespace method whose return shape isn't a `Response`. Pass `continuationToken` back into the same call to fetch the next page. A failed site-level listing also carries the HTTP `status` (e.g. `404` when the folder doesn't exist).
 - **`config.getAggregated`** on a non-hlx6 site → `{ error: 'Requires Helix 6 upgrade', status: 501 }` sentinel. On hlx6 sites it returns a normal `Response` like everything else.
 
 ### Opt-in response helpers
@@ -91,6 +91,15 @@ Auth is handled inside `daFetch`:
 
 Callers don't usually need to think about this — using a namespace method handles it transparently.
 
+### A caller's own fetch
+
+Code without an IMS session of its own, such as a DA SDK plugin in the editor's iframe, passes the SDK's authenticated fetch as `fetch`. `daFetch` then sends the request through it, skips `loadIms()` and attaches no token; `referrerPolicy`, `redirect` and `resp.permissions` work as above. `isHlx6` and every `source`, `versions` and `org.listSites` method take the same `fetch` and use it for all of their requests, the hlx6 ping included.
+
+```js
+const { actions } = await DA_SDK;
+const resp = await source.get('/org/site/page.html', { fetch: actions.daFetch });
+```
+
 ---
 
 ## hlx6 (upgrade) detection
@@ -101,7 +110,9 @@ const upgraded = await isHlx6('adobe', 'aem-boilerplate');
 
 `isHlx6(org, site)` returns a `Promise<boolean>`. It memoizes per `(org, site)` in module memory and persists positive results in `localStorage` under the key `hlx6-upgrade`. Detection works by pinging `${HLX_ADMIN}/ping/{org}/{site}` and looking for the `x-api-upgrade-available` header.
 
-Returns `false` immediately when `site` is missing.
+`isHlx6(org, site, { fetch })` sends the ping through `fetch` (see [A caller's own fetch](#a-callers-own-fetch)). The first call for a site is the one that pings; later calls get its result, or its error, whichever `fetch` they pass.
+
+Returns `false` without a ping when `site` is missing or `.da` (org-level paths such as `/{org}/.da/...`).
 
 Most callers don't call `isHlx6` directly — they let the namespace methods do the routing.
 
@@ -122,7 +133,7 @@ Document CRUD on `source` paths. Bridges DA's `/source` and AEM's `/sites/{site}
 | `copy`         | `({ org, site, path, destination, collision?, continuationToken? })` or `(fullPath, { destination, collision?, continuationToken? })` | Raw `Response`. `path` = source, `destination` = target. **hlx6**: PUT to dest URL with `?source=…&collision=…` query. **DA**: POST `/copy/{org}/{site}{path}` with `multipart/form-data` field `destination`. |
 | `move`         | `({ org, site, path, destination, collision?, continuationToken? })` or `(fullPath, { destination, collision?, continuationToken? })` | Same shape as `copy`. Raw `Response`. Adds `?move=true` (hlx6) or POSTs to `/move/{org}/{site}{path}` (DA).                                                                                  |
 | `createFolder` | `({ org, site, path })` or `(fullPath)`                                                       | POST on `${path}/` (trailing slash).                                                                                                                                                           |
-| `deleteFolder` | `({ org, site, path, continuationToken? })` or `(fullPath, { continuationToken? })`           | DELETE on `${path}/`.                                                                                                                                                                          |
+| `deleteFolder` | `({ org, site, path, continuationToken? })` or `(fullPath, { continuationToken? })`           | DELETE on `path`, normalized to a trailing slash.                                                                                                                                              |
 | `copyFolder`   | `({ org, site, path, destination, collision?, continuationToken? })` or `(fullPath, { destination, collision?, continuationToken? })` | Recursive folder copy. Same shape as `copy`. **hlx6**: `path`/`destination` are normalized to a trailing slash first, then PUT to dest URL with `?source=…/&collision=…` query. **DA**: POST `/copy/{org}/{site}{path}` with `multipart/form-data` field `destination` — no trailing-slash normalization (legacy DA doesn't need it). |
 
 ### Mutation pagination
@@ -199,9 +210,17 @@ Document version history. Versions are document-scoped, so all methods take a `p
 
 | Method   | Signature                                                                               | Notes                                                                                                                                                                                         |
 | -------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`   | `({ org, site, path })` or `(fullPath)`                                                 | List versions. **hlx6**: `…/source{path}/.versions`. **DA**: `${DA_ADMIN}/versionlist/{org}/{site}{path}`.                                                                                    |
-| `get`    | `({ org, site, path, versionId })` or `(fullPath, { versionId })`                       | Retrieve specific version content. **hlx6**: `versionId` is the ULID returned by `list`. **DA**: `versionId` is the trailing `{versionGuid}/{fileGuid}.{ext}` segment from the list response. |
+| `list`   | `({ org, site, path })` or `(fullPath)`                                                 | List version history. **hlx6**: merges `…/source{path}/.versions` snapshots with `…/source{path}/.history` activity. **DA**: `${DA_ADMIN}/versionlist/{org}/{site}{path}`. |
+| `get`    | `({ org, site, path, versionId })` or `(fullPath, { versionId })`                       | Retrieve specific version content. **hlx6**: `versionId` is a listing entry's `version` ULID. **DA**: `versionId` is the trailing `{versionGuid}/{fileGuid}.{ext}` segment from the list response. |
 | `create` | `({ org, site, path, operation?, comment? })` or `(fullPath, { operation?, comment? })` | Create a version snapshot. **hlx6**: POSTs `{ operation, comment }` JSON body. **DA**: POSTs `{ label }` JSON body, with `comment` mapped to `label`.                                         |
+
+On hlx6, `list` still returns a `Response` whose JSON body is an array, ordered newest first:
+
+- Audit entries retain the API's long field names (`id`, `timestamp`, `firstTimestamp`, `operation`, `path`, `sourcePath`, `label`, `snapshot`) unchanged. The API's `users` email strings are normalized to `{ email }` objects for existing history consumers. Older entries without `users` receive an empty array, representing unknown actors.
+- The optional `snapshot` string identifies the version created by the activity. It is merged with its matching snapshot record, retaining the existing `version`, `version-date`, `version-by`, and other metadata without duplicating the row.
+- Snapshots without audit entries remain in the list, including snapshots created before audit logging. Only entries with a `version` field identify local, restorable snapshots; an audit reference absent from the snapshot listing remains an activity entry.
+- The audit endpoint provides at most 500 recent activities. `resp.truncated` preserves its truncation flag; snapshot listings are not restricted by this activity limit. There is no audit pagination.
+- Failure of either request is returned as a non-ok response, not a partial history. Legacy DA responses are unchanged.
 
 
 ### Example
@@ -212,9 +231,12 @@ await versions.create({
   org, site, path: '/index.html', comment: 'Pre-launch checkpoint',
 });
 
-// List all versions
+// List snapshots and recent activity
 const list = await versions.list({ org, site, path: '/index.html' });
-const versions = await list.json();
+if (list.ok) {
+  const history = await list.json();
+  if (list.truncated) console.warn('Older audit activity was omitted');
+}
 ```
 
 ---
@@ -303,6 +325,10 @@ const { preview, live, edit } = info;
 
 Combined preview + live (publish) operations. The `path` argument can be a **string** (single op) or an **array of length ≥ 2** (bulk op). Single string or one-item array hits the single-path endpoint.
 
+For bulk operations, Helix 6 uses `/preview/` or `/live/`. The legacy API uses `/*` after the ref.
+
+Helix 6 runs these batches synchronously and returns the completed job. The source bus allows up to 150 paths per preview; other content sources may have lower limits. Publish, unpublish, and unpreview allow up to 200 paths per batch. These methods do not set `forceAsync`.
+
 `forceUpdate` is **bulk-only** — server ignores it on single-path calls.
 
 **Returns:** all methods return a raw `Response`. Parse with `await resp.json()` or the `asJson` helper.
@@ -312,10 +338,10 @@ Combined preview + live (publish) operations. The `path` argument can be a **str
 | ------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `getPreview` | `({ org, site, path })` or `(fullPath)`                  | GET preview status (single only).                                                                                |
 | `getPublish` | `({ org, site, path })` or `(fullPath)`                  | GET publish status (single only).                                                                                |
-| `preview`    | `({ org, site, path, forceUpdate? })`                    | string → POST `/preview/{path}`. Array of 2+ → POST `/preview/.../*` with `{ paths, forceUpdate? }`.             |
-| `unPreview`  | `({ org, site, path })`                                  | string → DELETE `/preview/{path}`. Array of 2+ → POST `/preview/.../*` with `{ paths, delete: true }`.           |
-| `publish`    | `({ org, site, path, forceUpdate? })`                    | string → POST `/live/{path}`. Array of 2+ → POST `/live/.../*` with `{ paths, forceUpdate? }`.                   |
-| `unPublish`  | `({ org, site, path })`                                  | string → DELETE `/live/{path}`. Array of 2+ → POST `/live/.../*` with `{ paths, delete: true }`.                 |
+| `preview`    | `({ org, site, path, forceUpdate? })`                    | POST. Bulk body: `{ paths, forceUpdate? }`. |
+| `unPreview`  | `({ org, site, path })`                                  | DELETE for a single path, POST with `{ paths, delete: true }` for bulk. |
+| `publish`    | `({ org, site, path, forceUpdate? })`                    | POST. Bulk body: `{ paths, forceUpdate? }`. |
+| `unPublish`  | `({ org, site, path })`                                  | DELETE for a single path, POST with `{ paths, delete: true }` for bulk. |
 
 
 ### URL shapes
@@ -323,8 +349,8 @@ Combined preview + live (publish) operations. The `path` argument can be a **str
 
 |                     | hlx6                                                    | legacy                                                   |
 | ------------------- | ------------------------------------------------------- | -------------------------------------------------------- |
-| preview / unPreview | `${AEM_API}/{org}/sites/{site}/preview{path}` (or `/*`) | `${HLX_ADMIN}/preview/{org}/{site}/main{path}` (or `/*`) |
-| publish / unPublish | `${AEM_API}/{org}/sites/{site}/live{path}` (or `/*`)    | `${HLX_ADMIN}/live/{org}/{site}/main{path}` (or `/*`)    |
+| preview / unPreview | `${AEM_API}/{org}/sites/{site}/preview{path}` (bulk: `/`) | `${HLX_ADMIN}/preview/{org}/{site}/main{path}` (bulk: `/*`) |
+| publish / unPublish | `${AEM_API}/{org}/sites/{site}/live{path}` (bulk: `/`)    | `${HLX_ADMIN}/live/{org}/{site}/main{path}` (bulk: `/*`)    |
 
 
 ### Examples
@@ -461,7 +487,7 @@ For a boolean ok-check on a `Response`-returning method, destructure directly wi
 
 Fire-and-forget GET to `${DA_ADMIN}/logout`. Returns nothing.
 
-### `daFetch({ url, opts?, redirect? })`
+### `daFetch({ url, opts?, redirect?, fetch? })`
 
 The low-level fetch primitive. Most callers shouldn't use it directly — namespace methods handle URL construction, body shaping, and routing. Reach for `daFetch` only when you need to hit an endpoint not covered by a namespace.
 
@@ -505,7 +531,7 @@ if (!ok) return;
 
 **Special return shapes:**
 
-- `daFetch` returns `{}` (empty object) when no IMS access token is available.
+- `daFetch` returns `{}` (empty object) when no IMS access token is available and no `fetch` is passed.
 - `config.getAggregated` returns `{ error: 'Requires Helix 6 upgrade', status: 501 }` when the site isn't hlx6.
 
 **`console.error` on bad args:** when an invalid first argument is passed (missing `org`), the module logs a console error but doesn't throw — the bad call still flows through and produces a malformed URL that the server will reject. The console message is the only signal from the client side; rely on the server's response status for handling.
@@ -545,18 +571,31 @@ Imported from `./utils.js`:
 | `AEM_API`       | `https://api.aem.live`              | New AEM admin (hlx6)  |
 | `ALLOWED_TOKEN` | array of origins                    | Auth header allowlist |
 
-
 Defined locally:
 
+| Constant      | Value                             | Used for                                                               |
+| ------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `REF`         | `'main'`                          | Hardcoded ref for legacy AEM URLs                                      |
+| `STORAGE_KEY` | `'hlx6-upgrade'`                  | localStorage key for hlx6 cache                                        |
+| `TYPE_MAP`    | extension-to-MIME map (see below) | Content-Type lookup for `source.save` and `source.uploadMedia` on hlx6 |
 
-| Constant      | Value                                              | Used for                                        |
-| ------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `REF`         | `'main'`                                           | Hardcoded ref for legacy AEM URLs               |
-| `STORAGE_KEY` | `'hlx6-upgrade'`                                   | localStorage key for hlx6 cache                 |
-| `TYPE_MAP`    | extension → MIME map (see below)                   | Content-Type sniffing for `source.save` on hlx6 |
+`TYPE_MAP` entries:
 
-`TYPE_MAP` entries: `.html` → `text/html`, `.json` → `application/json`, `.link` → `application/json`, `.svg` → `image/svg+xml`, `.ico` → `image/x-icon`, `.jpg`/`.jpeg` → `image/jpeg`, `.png` → `image/png`, `.gif` → `image/gif`, `.mp4` → `video/mp4`, `.pdf` → `application/pdf`.
-
+| Extension | Content-Type       |
+| --------- | ------------------ |
+| `.html`   | `text/html`        |
+| `.json`   | `application/json` |
+| `.link`   | `application/json` |
+| `.svg`    | `image/svg+xml`    |
+| `.ico`    | `image/x-icon`     |
+| `.jpg`    | `image/jpeg`       |
+| `.jpeg`   | `image/jpeg`       |
+| `.png`    | `image/png`        |
+| `.gif`    | `image/gif`        |
+| `.webp`   | `image/webp`       |
+| `.avif`   | `image/avif`       |
+| `.mp4`    | `video/mp4`        |
+| `.pdf`    | `application/pdf`  |
 
 ---
 
@@ -582,4 +621,4 @@ await source.get({ org: 'foo', site: 'bar', path: '/x.html' });
 expect(lastCall().url).to.equal('https://admin.da.live/source/foo/bar/x.html');
 ```
 
-The IMS dependency is mocked via the importmap in `web-test-runner.config.mjs` (`/nx2/utils/ims.js` → `/nx2/test/mocks/ims.js`).
+The IMS dependency is mocked via the importmap in `web-test-runner.config.mjs` (`/nx2/utils/ims.js` → `/test/nx2/mocks/ims.js`).

@@ -7,6 +7,7 @@ import { hashChange } from '../../../../nx2/utils/utils.js';
 import { setupPanels } from '../../../../nx/blocks/shell/panels.js';
 import decorate from '../../../../nx/blocks/shell/shell.js';
 import { createHostActions } from '../../../../nx/utils/sdk.js';
+import { resetMockIms, setMockIms } from '../../../nx2/mocks/ims.js';
 
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 10); });
 
@@ -31,10 +32,13 @@ describe('nx2 fullscreen shell', () => {
 
   before(async () => {
     await setConfig();
+    await import('../../../../nx2/blocks/chat-ao/chat-ao.js');
     await import('../../../../nx2/blocks/chat/chat.js');
   });
 
   beforeEach(async () => {
+    // A signed-in user with an IMS org: CMA needs one (resolveHarness).
+    setMockIms({ projectedProductContext: [{ prodCtx: { owningEntity: 'org-1' } }] });
     sinon.spy(hashChange, 'subscribe');
     originalUrl = window.location.href;
     originalTitle = document.title;
@@ -43,9 +47,10 @@ describe('nx2 fullscreen shell', () => {
     history.replaceState(null, '', '/app/adobe/demo/tools/open-chat/open-chat?nxver=2&ref=local');
     log = sinon.spy();
     await setConfig({ log });
-    const Chat = customElements.get('nx-chat');
-    sinon.stub(Chat.prototype, '_ensureController');
+    const Chat = customElements.get('nx-chat-ao');
+    sinon.stub(Chat.prototype, '_initController');
     sinon.stub(Chat.prototype, '_loadConfig');
+    sinon.stub(Chat.prototype, '_loadCoworkerNav');
     prompt = sinon.stub(Chat.prototype, 'setPrompt');
     configs = new Map();
     configs.set('/config/adobe/', {
@@ -82,6 +87,7 @@ describe('nx2 fullscreen shell', () => {
   });
 
   afterEach(() => {
+    resetMockIms();
     hashChange.subscribe.returnValues.forEach((unsubscribe) => unsubscribe());
     connections.forEach((connection) => connection.destroy());
     connections.length = 0;
@@ -105,22 +111,97 @@ describe('nx2 fullscreen shell', () => {
     return connection.onMessage;
   }
 
-  async function connectApp() {
+  async function connectApp({ beforeHandshake } = {}) {
     const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await decorate(block);
     expect(log.called).to.equal(false);
     const iframe = block.querySelector('iframe');
     expect(iframe).to.exist;
     const send = sinon.stub(iframe.contentWindow, 'postMessage');
+    await beforeHandshake?.({ clock, iframe, send });
     await clock.tickAsync(750);
     clock.restore();
     expect(send.called).to.equal(true);
     send.getCalls().forEach((call) => ports.push(call.args[2][0]));
-    return { iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0] };
+    return {
+      iframe, port: send.firstCall.args[2][0], message: send.firstCall.args[0], send,
+    };
   }
 
+  [true, false].forEach((enabled) => {
+    it(`waits for selected-site flags before advertising chat support: ${enabled}`, async () => {
+      const org = `handshake-${enabled}`;
+      let release;
+      const pending = new Promise((resolve) => { release = resolve; });
+      window.fetch.withArgs(sinon.match((resource) => String(resource).includes(`/config/${org}/`)))
+        .callsFake(async () => {
+          await pending;
+          return Response.json({ flags: { data: [{ key: 'ew.enabled', value: String(enabled) }] } });
+        });
+      const { message } = await connectApp({
+        beforeHandshake: async ({ clock, send }) => {
+          history.replaceState(null, '', `${window.location.href}#/${org}/site`);
+          window.dispatchEvent(new HashChangeEvent('hashchange'));
+          await clock.tickAsync(750);
+          expect(send.called).to.equal(false);
+          release();
+          await clock.tickAsync(0);
+        },
+      });
+      expect(message.context.hash).to.equal(`#/${org}/site`);
+      expect(message.capabilities).to.deep.equal(enabled ? { chatTurnCompleted: 1 } : {});
+    });
+  });
+
+  it('initializes the latest target without waiting for a superseded availability check', async () => {
+    window.fetch.withArgs(sinon.match((resource) => String(resource).includes('/config/handshake-superseded/')))
+      .returns(new Promise(() => {}));
+    const { message } = await connectApp({
+      beforeHandshake: async ({ clock, send }) => {
+        const base = window.location.href.split('#')[0];
+        history.replaceState(null, '', `${base}#/handshake-superseded/site`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        await clock.tickAsync(750);
+        expect(send.called).to.equal(false);
+        history.replaceState(null, '', `${base}#/adobe/latest-site`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        await clock.tickAsync(0);
+      },
+    });
+    expect(message.context.hash).to.equal('#/adobe/latest-site');
+    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+  });
+
+  it('does not send an old handshake when the iframe reloads while flags are pending', async () => {
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    window.fetch.withArgs(sinon.match((resource) => String(resource).includes('/config/handshake-reload/')))
+      .callsFake(async () => {
+        await pending;
+        return Response.json({ flags: { data: [{ key: 'ew.enabled', value: 'true' }] } });
+      });
+    const { iframe: loadedIframe, message } = await connectApp({
+      beforeHandshake: async ({ clock, iframe, send }) => {
+        history.replaceState(null, '', `${window.location.href}#/handshake-reload/site`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        await clock.tickAsync(750);
+        expect(send.called).to.equal(false);
+        iframe.dispatchEvent(new Event('load'));
+        release();
+        await clock.tickAsync(0);
+        expect(send.called).to.equal(false);
+      },
+    });
+    expect(message.context.hash).to.equal('#/handshake-reload/site');
+    expect(loadedIframe.contentWindow.postMessage.calledOnce).to.equal(true);
+    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+  });
+
   it('preserves the app URL and SDK handshake when hosted by nx2', async () => {
-    const { iframe, message, port } = await connectApp();
+    const {
+      iframe, message, port, send,
+    } = await connectApp();
+    expect(send.firstCall.args[1]).to.equal('http://localhost:3000');
     expect(iframe.dataset.appSrc).to.equal('http://localhost:3000/tools/open-chat/open-chat.html?nxver=2&ref=local');
     expect(message.ready).to.equal(true);
     expect(message.token).to.equal('test-token');
@@ -134,6 +215,22 @@ describe('nx2 fullscreen shell', () => {
     expect(document.adoptedStyleSheets.some((sheet) => sheet.path?.includes('/shell/shell.css'))).to.equal(true);
   });
 
+  [
+    { hash: '/adobe/demo/selected', expected: '#/adobe/demo/selected' },
+    { hash: '', expected: '' },
+  ].forEach(({ hash, expected }) => {
+    it(`sets the host hash through the fullscreen SDK: ${hash || '(empty)'}`, async () => {
+      history.replaceState(null, '', `${window.location.href}#/adobe/demo/original`);
+      const { port } = await connectApp();
+      const { origin, pathname, search } = window.location;
+      port.postMessage({ action: 'setHash', details: hash });
+      await waitFor(() => window.location.hash === expected);
+      expect(window.location.origin).to.equal(origin);
+      expect(window.location.pathname).to.equal(pathname);
+      expect(window.location.search).to.equal(search);
+    });
+  });
+
   it('opens chat and sends the first prompt after the chat is mounted', async () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'setPrompt', details: { text: 'Hello', autoSend: true } });
@@ -141,10 +238,37 @@ describe('nx2 fullscreen shell', () => {
     const aside = document.querySelector('aside.panel[data-section="chat"]');
     expect(aside.hidden).to.equal(false);
     expect(prompt.firstCall.args).to.deep.equal(['Hello', { autoSend: true }]);
-    expect(aside.querySelector('nx-chat')._context).to.deep.equal({
+    expect(aside.querySelector('nx-chat-ao')._context).to.deep.equal({
       org: 'adobe', site: 'demo', path: null, view: 'browse',
     });
     expect(document.body.style.getPropertyValue('--app-frame-columns')).to.contain('400px');
+  });
+
+  it('gives the legacy chat its context and prompt when ew.coworker is false', async () => {
+    const Legacy = customElements.get('nx-chat');
+    sinon.stub(Legacy.prototype, '_ensureController');
+    const legacyPrompt = sinon.stub(Legacy.prototype, 'setPrompt');
+    history.replaceState(null, '', `${window.location.href}#/legacy-org/legacy-site/page`);
+    configs.set('/config/legacy-org/', {
+      body: {
+        flags: {
+          data: [
+            { key: 'ew.enabled', value: 'true' },
+            { key: 'ew.coworker', value: 'false' },
+          ],
+        },
+      },
+    });
+    const { port } = await connectApp();
+    port.postMessage({ action: 'setPrompt', details: { text: 'Legacy', autoSend: true } });
+    await waitFor(() => legacyPrompt.called);
+    const aside = document.querySelector('aside.panel[data-section="chat"]');
+    expect(aside.querySelector('nx-chat-ao')).to.equal(null);
+    expect(aside.querySelector('nx-chat')._context).to.include({
+      org: 'legacy-org', site: 'legacy-site', path: 'page', view: 'browse',
+    });
+    expect(legacyPrompt.firstCall.args).to.deep.equal(['Legacy', { autoSend: true }]);
+    expect(prompt.called).to.equal(false);
   });
 
   it('delivers turn completion through the fullscreen SDK subscription', async () => {
@@ -200,7 +324,7 @@ describe('nx2 fullscreen shell', () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'setPrompt', details: { text: 'Target site' } });
     await waitFor(() => prompt.called);
-    const chat = document.querySelector('aside.panel nx-chat');
+    const chat = document.querySelector('aside.panel nx-chat-ao');
     expect(chat._context).to.include({
       org: 'target-org', site: 'target-site', path: 'page', view: 'browse',
     });
@@ -219,6 +343,29 @@ describe('nx2 fullscreen shell', () => {
     expect(aside.hidden).to.equal(false);
     expect(document.querySelectorAll('aside.panel').length).to.equal(1);
     expect(prompt.secondCall.args[0]).to.equal('Second');
+  });
+
+  it('reopening a chat panel without a chat element does not throw', async () => {
+    const errors = [];
+    const onRejection = (event) => {
+      errors.push(event.reason);
+      event.preventDefault();
+    };
+    window.addEventListener('unhandledrejection', onRejection);
+    try {
+      const { port } = await connectApp();
+      port.postMessage({ action: 'showPanel', details: 'chat' });
+      await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
+      const aside = document.querySelector('aside.panel[data-section="chat"]');
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { detail: { section: 'chat' } }));
+      aside.querySelector('nx-chat-ao').remove();
+      document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
+      await waitFor(() => !aside.hidden);
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(errors).to.deep.equal([]);
+    } finally {
+      window.removeEventListener('unhandledrejection', onRejection);
+    }
   });
 
   it('removes open chat and blocks SDK commands after navigating to a disabled site', async () => {
@@ -263,7 +410,7 @@ describe('nx2 fullscreen shell', () => {
     await waitFor(() => panels.capabilities.chatTurnCompleted === 1);
     connection.onMessage({ action: 'setPrompt', details: { text: 'Enabled again' } });
     await waitFor(() => prompt.calledOnce);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'adobe', site: 'demo',
     });
   });
@@ -274,8 +421,8 @@ describe('nx2 fullscreen shell', () => {
     await waitFor(() => prompt.calledOnce);
     history.replaceState(null, '', `${window.location.href}#/adobe/navigation-enabled/page`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => document.querySelector('aside.panel:not([hidden]) nx-chat'));
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    await waitFor(() => document.querySelector('aside.panel:not([hidden]) nx-chat-ao'));
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'adobe', site: 'navigation-enabled', path: 'page',
     });
     expect(prompt.calledOnce).to.equal(true);
@@ -324,7 +471,7 @@ describe('nx2 fullscreen shell', () => {
   it('opens chat without a prompt through showPanel', async () => {
     const { port } = await connectApp();
     port.postMessage({ action: 'showPanel', details: 'chat' });
-    await waitFor(() => document.querySelector('aside.panel nx-chat'));
+    await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
     expect(prompt.called).to.equal(false);
   });
 
@@ -417,7 +564,7 @@ describe('nx2 fullscreen shell', () => {
     expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
     port.postMessage({ action: 'setPrompt', details: { text: 'Target site' } });
     await waitFor(() => prompt.called);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'exp-workspace', site: 'frescopa', path: null, view: 'browse',
     });
   });
@@ -482,7 +629,7 @@ describe('nx2 fullscreen shell', () => {
     expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
     port.postMessage({ action: 'setPrompt', details: { text: 'Opted-in site' } });
     await waitFor(() => prompt.called);
-    expect(document.querySelector('aside.panel nx-chat')._context).to.include({
+    expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
       org: 'opted-in-org', site: 'site', path: null, view: 'browse',
     });
   });

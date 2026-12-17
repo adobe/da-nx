@@ -70,6 +70,15 @@ describe('Shared loc copy', () => {
     expect(saved).to.include('Prepared');
   });
 
+  it('overwrites with prepared source html without reading the source', async () => {
+    const url = { source: SOURCE, destination: DESTINATION, sourceHtml: html('Prepared') };
+    const result = await copy.overwriteCopy(url, 'Copy');
+    expect(result.ok).to.equal(true);
+    expect(fetch.args.some(([href]) => href === `${ORIGIN}/source${SOURCE}`)).to.equal(false);
+    const saved = await fetch.args[0][1].body.get('data').text();
+    expect(saved).to.include('Prepared');
+  });
+
   it('does not write when documents are identical', async () => {
     fetch.callsFake(async () => new Response(html('Same')));
     const result = await copy.mergeCopy({ source: SOURCE, destination: DESTINATION }, 'Merge');
@@ -155,7 +164,7 @@ describe('Shared loc copy', () => {
     expect(url.status).to.equal('success');
     expect(loadConfig.called).to.equal(true);
     const saved = await fetch.args[2][1].body.get('data').text();
-    expect(saved).to.include('<da-diff-deleted><p>Upstream</p></da-diff-deleted>');
+    expect(saved).to.include('<da-diff-deleted data-mdast="ignore"><p>Upstream</p></da-diff-deleted>');
     expect(saved).to.include('<div>keep</div>');
   });
 
