@@ -69,8 +69,12 @@ class NxLocTranslate extends LitElement {
     return this._service?.connector?.supportsManagedStatus === true;
   }
 
+  get tracksProgress() {
+    return this.supportsManagedStatus || !!this._service?.connector?.getPageErrors;
+  }
+
   get isBusy() {
-    return this.supportsManagedStatus && Boolean(this._getStatusBusy || this._sendAllBusy);
+    return this.tracksProgress && Boolean(this._getStatusBusy || this._sendAllBusy);
   }
 
   update(props) {
@@ -128,7 +132,7 @@ class NxLocTranslate extends LitElement {
 
   async handleSaveLangs(props, {
     waitForSave = false,
-    path = this.supportsManagedStatus ? this.path : undefined,
+    path = this.tracksProgress ? this.path : undefined,
   } = {}) {
     const data = props ? { langs: this._langs, ...props } : { langs: this._langs };
     // Connector urls carry per-language metadata; tell the host to merge.
@@ -223,7 +227,7 @@ class NxLocTranslate extends LitElement {
     const sourceLocations = getProjectSourceLocations(this.project);
     const { _service: service, _translateLangs: langs } = this;
     const actions = {
-      saveState: managed
+      saveState: this.tracksProgress
         ? (props, saveOptions) => this.handleSaveLangs(props, { ...saveOptions, path })
         : this.handleSaveLangs.bind(this),
       sendMessage: this.handleMessage.bind(this),
@@ -232,6 +236,7 @@ class NxLocTranslate extends LitElement {
     return {
       org,
       site,
+      path,
       snapshot,
       title,
       service,
@@ -253,15 +258,16 @@ class NxLocTranslate extends LitElement {
         : { text: 'Translation service is not configured.', type: 'error' });
       return;
     }
-    const managed = this.supportsManagedStatus;
+    const { tracksProgress } = this;
     this._sendAllBusy = true;
     this.handleMessage(undefined);
-    if (managed) this.requestUpdate();
+    if (tracksProgress) this.requestUpdate();
     try {
       const conf = await this.getBaseTranslationConf(true);
       const sendAll = await sendAllForTranslation(conf, this._service.connector);
       if (sendAll?.errors?.length) {
         this._urlErrors = sendAll.errors;
+        return;
       }
       // Connectors report failures by calling `sendMessage({ type: 'error' })`
       // and returning early - nothing was actually sent in that case, so
@@ -273,7 +279,7 @@ class NxLocTranslate extends LitElement {
       this.handleMessage(errorMessage(error));
     } finally {
       this._sendAllBusy = false;
-      if (managed) this.requestUpdate();
+      if (tracksProgress) this.requestUpdate();
     }
   }
 
@@ -308,6 +314,8 @@ class NxLocTranslate extends LitElement {
     ) : undefined;
     await checkWaitingLanguages(conf, this._service.connector, this._urls, this._options['source.language']?.location);
 
+    const pageErrors = this._service.connector.getPageErrors?.(conf);
+    if (pageErrors) this._urlErrors = pageErrors.length ? pageErrors : undefined;
     if (saved?.errors.length) throw saveErrorsToError(saved.errors);
 
     // Keep a dependent-language submission error visible.
@@ -321,20 +329,25 @@ class NxLocTranslate extends LitElement {
    */
   async handleGetStatus() {
     if (this.supportsManagedStatus) return this.handleManagedStatus();
-    if (this._getStatusBusy) return undefined;
+    if (this._getStatusBusy || this.isBusy) return undefined;
+    const { path } = this;
     this._getStatusBusy = true;
     try {
       const conf = await this.getBaseTranslationConf(false);
-      await this._service.connector.getStatusAll(removeWaitingLanguagesFromConf(conf));
+      const result = await this._service.connector.getStatusAll(
+        removeWaitingLanguagesFromConf(conf),
+      );
       const statusError = this._message?.type === 'error' ? this._message : undefined;
       await this.checkAndSaveLangs(conf);
       if (statusError && this._message?.type !== 'error') this.handleMessage(statusError);
+      if (result?.message) this.handleMessage(result.message);
     } catch (error) {
       this.handleMessage(errorMessage(error));
     }
     // Persist status changes even when saving a language failed.
     try {
-      await this.handleSaveLangs(undefined, { waitForSave: true });
+      const opts = this.tracksProgress ? { path } : {};
+      await this.handleSaveLangs(undefined, { waitForSave: true, ...opts });
     } catch (error) {
       if (this._message?.type !== 'error') this.handleMessage(errorMessage(error));
     } finally {
