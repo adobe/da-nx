@@ -504,7 +504,11 @@ describe('SDK subscribeLiveData', () => {
   afterEach(() => sinon.restore());
 
   const emit = (data) => port.dispatchEvent(new MessageEvent('message', { data }));
-  const snapshot = (data) => ({ action: 'liveData', path: '/forms/roast', schemaName: 'roast', data });
+  const snapshot = (data) => ({
+    action: 'liveData',
+    path: '/forms/roast',
+    json: { metadata: { schemaName: 'roast' }, data },
+  });
 
   it('requires the host capability', () => {
     actions = SDK.createHostActions({ port });
@@ -523,10 +527,11 @@ describe('SDK subscribeLiveData', () => {
     emit({ ...snapshot({ name: 'Kona' }), path: undefined });
     emit(snapshot(['not', 'an', 'object']));
     emit(snapshot({ name: 'Kona' }));
-    emit({ action: 'liveData', path: '/forms/roast', schemaName: null, data: null });
+    emit({ action: 'liveData', path: '/forms/roast', json: ['not', 'a', 'document'] });
+    emit({ action: 'liveData', path: '/forms/roast', json: null });
     expect(received.args).to.deep.equal([
-      [{ path: '/forms/roast', schemaName: 'roast', data: { name: 'Kona' } }],
-      [{ path: '/forms/roast', schemaName: null, data: null }],
+      [{ path: '/forms/roast', json: { metadata: { schemaName: 'roast' }, data: { name: 'Kona' } } }],
+      [{ path: '/forms/roast', json: null }],
     ]);
     unsubscribe();
   });
@@ -537,7 +542,7 @@ describe('SDK subscribeLiveData', () => {
     const unsubscribeFirst = actions.subscribeLiveData(first);
     emit(snapshot({ name: 'A' }));
     const unsubscribeSecond = actions.subscribeLiveData(second);
-    expect(second.firstCall.args[0].data).to.deep.equal({ name: 'A' });
+    expect(second.firstCall.args[0].json.data).to.deep.equal({ name: 'A' });
     unsubscribeFirst();
     unsubscribeSecond();
     unsubscribeSecond();

@@ -70,10 +70,11 @@ export function createHostActions({ port, capabilities = {} }) {
     });
   };
 
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  // `json` is the whole structured content document, `{ metadata, data }`, or null.
   const isLiveData = (data) => data?.action === 'liveData'
     && typeof data.path === 'string'
-    && (data.schemaName === null || typeof data.schemaName === 'string')
-    && (data.data === null || (typeof data.data === 'object' && !Array.isArray(data.data)));
+    && (data.json === null || (isObject(data.json) && isObject(data.json.data)));
 
   const notifyData = ({ callback }) => {
     try {
@@ -86,7 +87,7 @@ export function createHostActions({ port, capabilities = {} }) {
 
   const onDataMessage = ({ data }) => {
     if (!isLiveData(data)) return;
-    lastData = { path: data.path, schemaName: data.schemaName, data: data.data };
+    lastData = { path: data.path, json: data.json };
     dataSubscribers.forEach(notifyData);
   };
 
