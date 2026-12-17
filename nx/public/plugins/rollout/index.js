@@ -1,14 +1,27 @@
-import { DA_ORIGIN } from '../../utils/constants.js';
-import { isSmartOverwriteEnabled } from '../../loc/copy.js';
+import { createCopy, isSmartOverwriteEnabled } from '../../loc/copy.js';
+import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
+import { createCopyConfigLoader, getSource, sourceFetch } from '../../../blocks/loc/utils/source.js';
 
 const DA_TRANSLATE = '/.da/translate.json';
-const DA_SOURCE = `${DA_ORIGIN}/source/`;
 
-async function fetchConf(org, repo, token) {
-  const opts = { headers: { Authorization: `Bearer ${token}` } };
+// Helix 6 sites read from the source bus, legacy DA sites from admin.da.live.
+export function loadSource(path, { fetch } = {}) {
+  return getSource(path, { fetch });
+}
+
+// Same copy engine setup as the translation app: Helix 6 pages and versions go to the source bus.
+export function createRolloutCopy(fetch) {
+  return createCopy({
+    fetch: (url, opts) => sourceFetch(url, opts, { fetch }),
+    daOrigin: DA_ADMIN,
+    loadConfig: createCopyConfigLoader({ fetch }),
+  });
+}
+
+async function fetchConf(org, repo, fetch) {
   try {
-    const resp = await fetch(`${DA_SOURCE}${org}/${repo}${DA_TRANSLATE}`, opts);
-    return resp.json();
+    const resp = await loadSource(`/${org}/${repo}${DA_TRANSLATE}`, { fetch });
+    return await resp.json();
   } catch {
     // eslint-disable-next-line no-console
     console.log('Error fetching translation info.');
@@ -96,14 +109,17 @@ function getPrefixes(org, repo, path, json) {
  * Resolves the current page's language and its rollout targets from the translate config.
  * @param {string} org - Org name.
  * @param {string} repo - Repo name.
- * @param {string} token - IMS access token.
+ * @param {Function|string} fetch - The DA SDK's actions.daFetch, or an IMS access token.
  * @param {string} path - Current page path.
  * @returns {Promise<object|null>} Prefix details (isSourceStore: root targets the source
  *   language store; smartOverwrite: the site offers smart overwrite), or null if no translate
  *   config exists.
  */
-export default async function getPrefixDetails(org, repo, token, path) {
-  const json = await fetchConf(org, repo, token);
+export default async function getPrefixDetails(org, repo, fetch, path) {
+  const authFetch = typeof fetch === 'string'
+    ? (url, opts = {}) => window.fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${fetch}` } })
+    : fetch;
+  const json = await fetchConf(org, repo, authFetch);
   if (!json) return null;
   return { ...getPrefixes(org, repo, path, json), smartOverwrite: !!isSmartOverwriteEnabled(json) };
 }
