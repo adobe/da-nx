@@ -374,6 +374,13 @@ svg.icon {
   }
 }
 
+.nx-snapshot-unread {
+  margin: 0 0 var(--s2-spacing-200);
+  font-weight: 400;
+  font-size: var(--s2-body-size-s);
+  color: light-dark(var(--s2-red-900), var(--s2-red-600));
+}
+
 .nx-snapshot-meta {
   display: flex;
   flex-direction: column;
