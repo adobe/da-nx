@@ -33,6 +33,28 @@ svg.icon {
   border-radius: 4px;
 }
 
+.source-info {
+  max-width: min(440px, calc(100vw - 32px));
+  max-height: min(320px, 60vh);
+  padding: 16px;
+  color: var(--s2-gray-900);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.source-info p {
+  margin: 8px 0;
+}
+
+.source-info ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.source-info li + li {
+  margin-top: 6px;
+}
+
 /* Copy URL button (uses .share-button class name) */
 .share-button {
   background: none;
@@ -398,6 +420,8 @@ svg.icon {
   display: flex;
   padding: var(--s2-spacing-300, var(--spacing-300, 16px));
   align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
   pointer-events: none;
   z-index: 10;
 
@@ -405,8 +429,19 @@ svg.icon {
     pointer-events: auto;
   }
 
+  .source-info-button {
+    width: 28px;
+    height: 28px;
+    justify-content: center;
+    background: var(--s2-gray-50);
+    border-radius: var(--s2-radius-100);
+
+    svg.icon {
+      color: var(--s2-gray-600);
+    }
+  }
+
   .share-button {
-    margin-inline-start: auto;
     transform: translateX(1px);
     padding: 4px;
     border-radius: var(--s2-radius-100);

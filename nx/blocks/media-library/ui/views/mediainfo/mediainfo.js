@@ -1202,7 +1202,7 @@ class NxMediaInfo extends LitElement {
               <div class="metadata-label">Path</div>
               <div class="metadata-value">${this._mediaPath || 'Loading...'}</div>
               ${sourceNames.length > 1 ? html`
-                <div class="metadata-label">${getMessage('UI_SOURCE_NAMES')}</div>
+                <div class="metadata-label">${getMessage('UI_FILE_NAMES')}</div>
                 <div class="metadata-value">
                   <ul class="source-filenames" role="list">
                     ${sourceNames.map((name) => html`

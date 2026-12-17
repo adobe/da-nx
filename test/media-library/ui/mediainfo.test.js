@@ -38,7 +38,7 @@ describe('media info source filenames', () => {
     expect(items.map((item) => item.querySelector('.source-file-name').textContent))
       .to.deep.equal(['mountain.png', 'mountain copy.png', 'mountain,third.png']);
     expect(container.querySelector('.source-file-folder')).to.equal(null);
-    expect(container.textContent).to.include('Source names');
+    expect(container.textContent).to.include('File names');
   });
 
   it('hides the list when navigating to an asset with one or no source filename', () => {
@@ -56,7 +56,7 @@ describe('media info source filenames', () => {
       info.media.originalPath = path;
       render(info.renderInfoTab(), container);
       expect(container.querySelector('.source-filenames')).to.equal(null);
-      expect(container.textContent).not.to.include('Source names');
+      expect(container.textContent).not.to.include('File names');
     });
   });
 

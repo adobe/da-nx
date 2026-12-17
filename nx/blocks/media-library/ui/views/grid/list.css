@@ -227,25 +227,3 @@
 .list-sort .sort-icon.inactive {
   opacity: 0.55;
 }
-
-.source-info {
-  max-width: min(440px, calc(100vw - 32px));
-  max-height: min(320px, 60vh);
-  padding: 16px;
-  color: var(--s2-gray-900);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.source-info p {
-  margin: 8px 0;
-}
-
-.source-info ul {
-  margin: 0;
-  padding-inline-start: 20px;
-}
-
-.source-info li + li {
-  margin-top: 6px;
-}

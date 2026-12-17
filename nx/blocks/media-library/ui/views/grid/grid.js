@@ -19,9 +19,10 @@ import {
   isPreviewPreferredForMediaUrl,
   isDeliveryStandaloneUrl,
   convertToAemPage,
+  isInternalToSite,
 } from '../../../core/urls.js';
 import {
-  optimizeImageUrls, CARD_IMAGE_SIZES, LIST_IMAGE_WIDTHS, LIST_IMAGE_SIZES,
+  optimizeImageUrls, CARD_IMAGE_SIZES, LIST_IMAGE_WIDTHS, LIST_IMAGE_SIZES, getSourceNames,
 } from '../../../core/files.js';
 import '../../../../../public/sl/components.js';
 import {
@@ -31,6 +32,7 @@ import {
 } from '../../templates.js';
 import { MediaType } from '../../../core/constants.js';
 import { getMessage } from '../../../core/messages.js';
+import { getMediaResultLabel } from '../../sort.js';
 import {
   debugLog, isMediaLibraryPluginMode, getSitePreviewImageUrl,
   checkPreviewImage, checkSiteImageAccess,
@@ -48,11 +50,11 @@ const ICONS = [
   `${nx}/img/icons/C_Icon_Fragment.svg`,
   `${nx}/img/icons/S2_Icon_AlertCircle_18_N.svg`,
   `${nx}/img/icons/C_Icon_Image_Info.svg`,
+  `${nx}/blocks/media-library/assets/Smock_Duplicate_18_N.svg`,
 ];
 const LIST_ICONS = [
   `${nx2}/public/icons/S2_Icon_ArrowDown_20_N.svg`,
   `${nx2}/public/icons/S2_Icon_InfoCircle_20_N.svg`,
-  `${nx}/blocks/media-library/assets/Smock_Duplicate_18_N.svg`,
 ];
 
 class NxMediaGrid extends LitElement {
@@ -159,6 +161,7 @@ class NxMediaGrid extends LitElement {
     const anchor = event.currentTarget;
     this._sourcePinned = pinned || (this._sourceMedia === media && this._sourcePinned);
     this._sourceMedia = media;
+    await import('../../../../../../nx2/blocks/shared/popover/popover.js');
     await this.updateComplete;
     if (!anchor.isConnected || this._sourceMedia !== media) return;
     this.shadowRoot.querySelector('#media-source-info')?.show({ anchor, placement: 'auto' });
@@ -184,7 +187,7 @@ class NxMediaGrid extends LitElement {
     clearTimeout(this._sourceCloseTimeout);
     this._sourcePinned = false;
     this._sourceMedia = undefined;
-    this.shadowRoot?.querySelector('#media-source-info')?.close();
+    this.shadowRoot?.querySelector('#media-source-info')?.close?.();
   }
 
   handleKeyDown(e) {
@@ -291,16 +294,56 @@ class NxMediaGrid extends LitElement {
     onSort: (key) => this.handleSortChange(key),
   }) : nothing}
       ${repeat([isList ? 'list' : 'grid'], (mode) => mode, () => this.renderScroller({ visible, isList }))}
-      ${isList ? this.listView.renderSourceInfo({
-    media: this._sourceMedia,
-    onEnter: () => clearTimeout(this._sourceCloseTimeout),
-    onLeave: () => this.scheduleSourceClose(),
-    onClose: () => {
-      this._sourcePinned = false;
-      this._sourceMedia = undefined;
-    },
-  }) : nothing}
+      ${this.renderSourceInfo()}
       </div>
+    `;
+  }
+
+  renderSourceButton({ media, aliasesOnly = false }) {
+    const hasAliases = getSourceNames(media.originalPath).length > 1;
+    const hasSourceInfo = hasAliases || (!aliasesOnly && media.url && this.org && this.repo
+      && !isInternalToSite(media.url, this.org, this.repo));
+    if (!hasSourceInfo) return nothing;
+    const name = getMediaResultLabel({ media, org: this.org, repo: this.repo });
+    return html`
+      <button type="button" class="icon-button source-info-button"
+        aria-label="${getMessage(hasAliases ? 'UI_FILE_NAMES_ARIA' : 'UI_SOURCE_INFO', { name })}"
+        aria-controls="media-source-info" aria-expanded="${this._sourceMedia === media}"
+        aria-describedby="${this._sourceMedia === media ? 'media-source-info' : nothing}"
+        @pointerenter=${(event) => {
+    if (event.pointerType !== 'touch') this.showSourceInfo({ event, media });
+  }}
+        @pointerleave=${() => this.scheduleSourceClose()}
+        @focus=${(event) => this.showSourceInfo({ event, media })}
+        @blur=${() => this.scheduleSourceClose()}
+        @click=${(event) => {
+    event.stopPropagation();
+    this.handleSourceClick({ event, media });
+  }}>
+        <svg class="icon ${hasAliases ? 'source-alias-icon' : ''}" viewBox="0 0 20 20" aria-hidden="true">
+          <use href="${hasAliases ? '#Smock_Duplicate_18_N' : '#S2_Icon_InfoCircle_20_N'}"></use>
+        </svg>
+      </button>
+    `;
+  }
+
+  renderSourceInfo() {
+    const media = this._sourceMedia;
+    const names = media ? getSourceNames(media.originalPath) : [];
+    const hasAliases = names.length > 1;
+    return html`
+      <nx-popover id="media-source-info" class="source-info" role="tooltip"
+        @pointerenter=${() => clearTimeout(this._sourceCloseTimeout)}
+        @pointerleave=${() => this.scheduleSourceClose()}
+        @close=${() => {
+    this._sourcePinned = false;
+    this._sourceMedia = undefined;
+  }}>
+        ${media ? html`
+          <p><strong>${getMessage(hasAliases ? 'UI_FILE_NAMES' : 'UI_SOURCE_PATHS')}</strong></p>
+          <ul>${(hasAliases ? names : [media.url]).map((name) => html`<li>${name}</li>`)}</ul>
+        ` : nothing}
+      </nx-popover>
     `;
   }
 
@@ -331,10 +374,7 @@ class NxMediaGrid extends LitElement {
       preview: this.renderMediaPreview(media),
       eventHandlers: this.eventHandlers,
       pluginMode: this.pluginMode || isMediaLibraryPluginMode(),
-      sourceMedia: this._sourceMedia,
-      onSourceShow: (options) => this.showSourceInfo(options),
-      onSourceLeave: () => this.scheduleSourceClose(),
-      onSourceClick: (options) => this.handleSourceClick(options),
+      sourceButton: this.renderSourceButton({ media }),
     }) : this.renderMediaCard(media)),
     keyFunction: (media) => this.getMediaKey(media),
     scroller: true,
@@ -379,6 +419,7 @@ class NxMediaGrid extends LitElement {
             <span class="media-label media-type" title="${getSubtype(media)}">${this.getDisplayTypeText(media)}</span>
           </div>
           <div class="media-actions">
+            ${this.renderSourceButton({ media, aliasesOnly: true })}
             <button
               class="icon-button share-button"
               @click=${(e) => { e.stopPropagation(); handlers.copyClick(); }}

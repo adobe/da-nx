@@ -209,6 +209,110 @@ describe('nx-media-grid', () => {
     expect(opened).to.deep.equal([MEDIA[0]]);
   });
 
+  it('shows Grid source names beside Copy and supports keyboard pinning without opening details', async () => {
+    const card = el.shadowRoot.querySelector('.media-card');
+    const source = card.querySelector('.source-info-button');
+    expect(source).not.to.equal(null);
+    expect(source.getAttribute('aria-label')).to.equal('File names for one.png');
+    expect(source.nextElementSibling).to.equal(card.querySelector('.share-button'));
+    expect(el.listView).to.equal(undefined);
+    const opened = sinon.spy();
+    el.addEventListener('mediaClick', opened);
+    card.querySelector('.media-open').focus();
+    await waitForLayout(() => getComputedStyle(source).visibility === 'visible');
+    await sendKeys({ press: 'Tab' });
+    expect(el.shadowRoot.activeElement).to.equal(source);
+    await waitForLayout(() => el.shadowRoot.querySelector('nx-popover')?.open);
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    expect(popover.querySelector('strong').textContent).to.equal('File names');
+    expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
+      .to.deep.equal(['one.png', 'banner.png']);
+    await sendKeys({ press: 'Enter' });
+    source.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    expect(el._sourcePinned).to.equal(true);
+    expect(popover.open).to.equal(true);
+    expect(source.getAttribute('aria-expanded')).to.equal('true');
+    expect(opened.called).to.equal(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(popover.open).to.equal(false);
+    source.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    await waitForLayout(() => popover.open);
+    el.shadowRoot.querySelector('.media-main').dispatchEvent(new Event('scroll'));
+    expect(popover.open).to.equal(false);
+  });
+
+  it('keeps Grid source actions limited to genuine aliases without changing references or Copy', async () => {
+    el.mediaData = [{
+      ...MEDIA[0],
+      usageCount: 4,
+      originalPath: '["/.page-one/one.png","/.page-two/one.png","/media_abc123.png"]',
+    }, { url: 'https://youtu.be/example', type: 'video' }];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-card').length === 2);
+    const cards = [...el.shadowRoot.querySelectorAll('.media-card')];
+    expect(el.shadowRoot.querySelector('.media-card .source-info-button')).to.equal(null);
+    expect(cards[0].querySelector('.media-used').textContent).to.equal('4');
+    const copied = [];
+    el.addEventListener('mediaCopy', (event) => copied.push(event.detail.media.url));
+    cards[0].querySelector('.share-button').click();
+    expect(copied).to.deep.equal([MEDIA[0].url]);
+    el.mediaData = [...el.mediaData, MEDIA[1]];
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-card').length === 3);
+    expect(el.shadowRoot.querySelectorAll('.media-card .source-info-button')).to.have.length(1);
+  });
+
+  it('closes a pinned Grid source popup when switching views and reopens it from List', async () => {
+    const source = el.shadowRoot.querySelector('.media-card .source-info-button');
+    expect(source).not.to.equal(null);
+    source.click();
+    await waitForLayout(() => el.shadowRoot.querySelector('nx-popover')?.open);
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === MEDIA.length);
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    expect(popover.open).to.equal(false);
+    el.shadowRoot.querySelector('.media-row .source-info-button').focus();
+    await waitForLayout(() => popover.open);
+    expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
+      .to.deep.equal(['one.png', 'banner.png']);
+    el.viewMode = 'grid';
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-card').length === MEDIA.length);
+    expect(popover.open).to.equal(false);
+  });
+
+  ['light', 'dark'].forEach((scheme) => {
+    it(`keeps Grid source icons readable and aligned beside Copy in ${scheme} mode`, async () => {
+      el.style.colorScheme = scheme;
+      const card = el.shadowRoot.querySelector('.media-card');
+      const source = card.querySelector('.source-info-button');
+      expect(source).not.to.equal(null);
+      card.querySelector('.media-open').focus();
+      await waitForLayout(() => getComputedStyle(source).visibility === 'visible');
+      await el.loadIcons();
+      const originalStyles = document.adoptedStyleSheets;
+      const tokens = el.shadowRoot.adoptedStyleSheets
+        .find((sheet) => sheet.path?.endsWith('/nx2/styles/styles.css'));
+      document.adoptedStyleSheets = [...originalStyles, tokens];
+      try {
+        const copyBounds = card.querySelector('.share-button').getBoundingClientRect();
+        const sourceBounds = source.getBoundingClientRect();
+        expect(sourceBounds.right).to.be.at.most(copyBounds.left);
+        expect(sourceBounds.left).to.be.at.least(card.getBoundingClientRect().left);
+        expect(copyBounds.right).to.be.at.most(card.getBoundingClientRect().right);
+        expect(sourceBounds.bottom).to.be.closeTo(copyBounds.bottom, 0.5);
+        const icon = source.querySelector('svg');
+        expect(icon.getBBox().width).to.be.greaterThan(0);
+        expect(getContrast(getComputedStyle(icon).color, getComputedStyle(source).backgroundColor))
+          .to.be.at.least(3);
+      } finally {
+        document.adoptedStyleSheets = originalStyles;
+      }
+    });
+  });
+
   it('renders List rows with small renditions and reuses open/copy events', async () => {
     el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
     el.viewMode = 'list';
@@ -327,7 +431,7 @@ describe('nx-media-grid', () => {
               sourceColor,
               sourceBackground === 'rgba(0, 0, 0, 0)' ? background : sourceBackground,
             ),
-            `${scheme} Source names icon contrast`,
+            `${scheme} File names icon contrast`,
           ).to.be.at.least(3);
           expect(getContrast(sourceColor, background))
             .to.be.lessThan(getContrast(getComputedStyle(copy.querySelector('svg')).color, background));
@@ -404,6 +508,7 @@ describe('nx-media-grid', () => {
     const opened = sinon.spy();
     el.addEventListener('mediaClick', opened);
     const info = el.shadowRoot.querySelector('.source-info-button');
+    expect(info.getAttribute('aria-label')).to.equal('File names for one.png');
     await el.loadIcons();
     expect(info.querySelector('use').getAttribute('href')).to.equal('#Smock_Duplicate_18_N');
     expect(info.querySelector('svg').getBBox().width).to.be.greaterThan(0);
@@ -413,7 +518,7 @@ describe('nx-media-grid', () => {
     await waitForLayout(() => popover.open);
     expect([...popover.querySelectorAll('li')].map((item) => item.textContent))
       .to.deep.equal(['one.png', 'banner.png']);
-    expect(popover.querySelector('strong').textContent).to.equal('Source names');
+    expect(popover.querySelector('strong').textContent).to.equal('File names');
     info.click();
     info.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
     expect(popover.open).to.equal(true);

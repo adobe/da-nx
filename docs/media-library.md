@@ -37,15 +37,22 @@ the controls. Desktop rows leave 48px between the actions and Type, keeping
 Type labels left-aligned nearer the reference counts, while
 References uses a compact 80px column that still fits its heading and sort arrow,
 shifted 12px toward Type when that column is visible.
-There is no separate Actions column. Hover or focus the Duplicate icon to see
+There is no separate Actions column. Hover or focus the Duplicate icon to open
+the File names popup and see
 distinct cached source names when the same media hash has multiple original
 filenames. External resources without alternate names retain the information
 icon for their full external URL. The Duplicate artwork reuses the existing
 Spectrum SVG paths in a Media Library-local asset with a softer, theme-adaptive
 gray600 color that maintains at least 3:1 contrast, including on hover.
+Grid cards show the same Duplicate action immediately left of Copy/Insert in the
+bottom-right action area, only when genuine alternate names exist. Its solid,
+theme-aware background keeps the muted icon readable over any thumbnail.
+Both layouts reuse one button and popup implementation; opening it never opens
+media details. The popover component loads on first interaction, and Grid does
+not load the List renderer or its styles to show source names.
 Page-local copies with the same filename do not create additional names.
-Generated `media_<hash>` filenames are excluded from the Source names section.
-Metadata uses the same distinct names and hides the section when fewer than two
+Generated `media_<hash>` filenames are excluded from the File names section.
+Metadata uses the same File names label and distinct names, hiding the section when fewer than two
 remain. All original paths are retained for source verification and folder
 filtering; searches still match every original filename, and reference counts
 continue to count distinct documents. No index rebuild is needed.
