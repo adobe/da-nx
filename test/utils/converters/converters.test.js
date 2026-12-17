@@ -125,6 +125,12 @@ describe('mdToDocDom', () => {
     expect(dom.querySelector('img').getAttribute('src')).to.equal('https://example.aem.live/image.png');
   });
 
+  it('Keeps a relative image src relative when it removes the #width hash', () => {
+    const md = '![alt][image0]\n\n[image0]: ./media_123.jpg#width=1600\\&height=909\n';
+    const dom = mdToDocDom(md);
+    expect(dom.querySelector('img').getAttribute('src')).to.equal('./media_123.jpg');
+  });
+
   describe('main.md fixture', () => {
     let dom;
 
