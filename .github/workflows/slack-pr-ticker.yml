@@ -4,17 +4,16 @@ name: Slack PR Ticker
 # Core PRs go to one channel, external PRs to another. Core vs external is decided
 # from an explicit allowlist of core author usernames (CORE_AUTHORS below).
 #
-# Uses pull_request_target so the org secrets (webhook URLs) are available even
-# for PRs from forks. This job only reads event metadata and never checks out or
-# runs code from the PR, so it is not exposed to the pull_request_target risk of
-# executing untrusted code.
+# Uses pull_request: every pull_request_target run failed to start (startup_failure).
+# Fork pull requests get no secrets on pull_request, so they find no webhook and skip
+# (handled below); only pull requests from this repository are posted.
 #
 # Required secrets:
 #   SLACK_WEBHOOK_CORE_PRS       Incoming Webhook URL for the core-team channel
 #   SLACK_WEBHOOK_COMMUNITY_PRS  Incoming Webhook URL for the contributor channel
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, ready_for_review, reopened]
 
 permissions:
