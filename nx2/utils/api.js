@@ -156,7 +156,7 @@ export const jobs = {
 // org: organization-level operations. New-API only; no hlx6 detection
 // (no site to probe). The endpoint will 404 on non-migrated orgs.
 const orgNs = {
-  listSites: async ({ org }) => daFetch({ url: `${AEM_API}/${org}/source/` }),
+  listSites: async ({ org, fetch }) => daFetch({ url: `${AEM_API}/${org}/source/`, fetch }),
 };
 export { orgNs as org };
 
@@ -227,13 +227,13 @@ export const snapshot = {
 // `extras` (second arg) merges with parsed args when arg is a string.
 export const source = {
   get: withArgs(async ({
-    org, site, path, cachebust,
+    org, site, path, cachebust, fetch,
   }) => {
-    const url = await getDaApiPath(SOURCE, org, site, path);
+    const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const finalUrl = cachebust
       ? `${url}${url.includes('?') ? '&' : '?'}nocache=${Date.now()}`
       : url;
-    return daFetch({ url: finalUrl });
+    return daFetch({ url: finalUrl, fetch });
   }),
 
   // Returns `{ ok, items, continuationToken, permissions }`. Pagination
@@ -244,7 +244,9 @@ export const source = {
   // source-bus sites — each API is blind to the other's sites, so both are
   // queried (on the first page only; hlx6 has no pagination) and the
   // normalized results are deduped by name.
-  list: withArgs(async ({ org, site, path, continuationToken, opts }) => {
+  list: withArgs(async ({
+    org, site, path, continuationToken, opts, fetch,
+  }) => {
     const cleanPath = (path || '').replace(/\/$/, '');
     const parentPath = `/${org}${site ? `/${site}` : ''}${cleanPath}`;
     const fetchOpts = continuationToken
@@ -255,8 +257,8 @@ export const source = {
       // Only DA returns a continuation token; hlx6 has no pagination, so its
       // (unpaginated) site list is only fetched on the first page.
       const [legacyResult, sitesResult] = await Promise.allSettled([
-        daFetch({ url: await getDaApiPath(LIST, org, site, path), opts: fetchOpts }),
-        continuationToken ? null : orgNs.listSites({ org }),
+        daFetch({ url: await getDaApiPath(LIST, org, site, path), opts: fetchOpts, fetch }),
+        continuationToken ? null : orgNs.listSites({ org, fetch }),
       ]);
       const legacyResp = legacyResult.status === 'fulfilled' ? legacyResult.value : undefined;
       const sitesResp = sitesResult.status === 'fulfilled' ? sitesResult.value : undefined;
@@ -273,15 +275,15 @@ export const source = {
     }
 
     let resp;
-    const hlx6 = await isHlx6(org, site);
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (hlx6) {
       const slashed = path?.endsWith('/') ? path : `${path ?? ''}/`;
-      const url = await getDaApiPath(SOURCE, org, site, slashed);
-      resp = await daFetch({ url, opts: fetchOpts });
+      const url = await getDaApiPath(SOURCE, org, site, slashed, { fetch });
+      resp = await daFetch({ url, opts: fetchOpts, fetch });
     }
     if (!resp) {
-      const url = await getDaApiPath(LIST, org, site, path);
-      resp = await daFetch({ url, opts: fetchOpts });
+      const url = await getDaApiPath(LIST, org, site, path, { fetch });
+      resp = await daFetch({ url, opts: fetchOpts, fetch });
     }
     const nextToken = resp?.headers?.get?.('da-continuation-token') || null;
     const { permissions } = resp || {};
@@ -301,8 +303,8 @@ export const source = {
   }),
 
   save: withArgs(async (opts) => {
-    const { org, site } = opts;
-    if (await isHlx6(org, site)) {
+    const { org, site, fetch } = opts;
+    if (await isHlx6(org, site, { fetch })) {
       // eslint-disable-next-line no-underscore-dangle
       return source._saveHlx6(opts);
     }
@@ -310,8 +312,8 @@ export const source = {
     return source._saveDA(opts);
   }),
 
-  _saveHlx6: withArgs(async ({ org, site, path, body }) => {
-    const url = await getDaApiPath(SOURCE, org, site, path);
+  _saveHlx6: withArgs(async ({ org, site, path, body, fetch }) => {
+    const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const opts = {
       method: 'POST',
       body,
@@ -320,7 +322,7 @@ export const source = {
     if (contentType) {
       opts.headers = { 'Content-Type': contentType };
     }
-    const resp = await daFetch({ url, opts });
+    const resp = await daFetch({ url, opts, fetch });
     // hlx6 source save returns an empty body, whereas DA returns
     // { source: { contentUrl } }. Normalize the success case to that shape
     // so callers can read source.contentUrl uniformly across hlx5/hlx6.
@@ -334,8 +336,8 @@ export const source = {
       : resp;
   }),
 
-  _saveDA: withArgs(async ({ org, site, path, body }) => {
-    const url = await getDaApiPath(SOURCE, org, site, path);
+  _saveDA: withArgs(async ({ org, site, path, body, fetch }) => {
+    const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const formData = new FormData();
     formData.append('data', new Blob([body], { type: findContentType(path) }));
     const opts = {
@@ -343,17 +345,17 @@ export const source = {
       body: formData,
     };
     opts.body = formData;
-    return daFetch({ url, opts });
+    return daFetch({ url, opts, fetch });
   }),
 
   // special method to upload media. for hlx6, this will use the api service's '/media' route,
   // for non hlx6 it will just use the normal source save for now.
-  uploadMedia: withArgs(async ({ org, site, path, body }) => {
-    const hlx6 = await isHlx6(org, site);
+  uploadMedia: withArgs(async ({ org, site, path, body, fetch }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (!hlx6) {
       // fall back to original source store
       // eslint-disable-next-line no-underscore-dangle
-      return source._saveDA({ org, site, path, body });
+      return source._saveDA({ org, site, path, body, fetch });
     }
     const url = `${AEM_API}/${org}/sites/${site}/media${path}`;
     const opts = {
@@ -363,7 +365,7 @@ export const source = {
         'content-type': findContentType(path) || 'application/octet-stream',
       },
     };
-    const resp = await daFetch({ url, opts });
+    const resp = await daFetch({ url, opts, fetch });
     if (resp.ok) {
       const json = await resp.json();
       // {
@@ -390,38 +392,38 @@ export const source = {
   }),
 
   // HEAD request — the value is in the response headers (doc-id, last-modified, etc.).
-  getMetadata: withArgs(async ({ org, site, path }) => {
-    const url = await getDaApiPath(SOURCE, org, site, path);
-    return daFetch({ url, opts: { method: 'HEAD' } });
+  getMetadata: withArgs(async ({ org, site, path, fetch }) => {
+    const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
+    return daFetch({ url, opts: { method: 'HEAD' }, fetch });
   }),
 
   delete: withArgs(async ({
-    org, site, path, continuationToken,
+    org, site, path, continuationToken, fetch,
   }) => {
-    const url = await getDaApiPath(SOURCE, org, site, path);
+    const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const opts = { method: 'DELETE' };
     if (continuationToken) {
       const formData = new FormData();
       formData.append('continuation-token', continuationToken);
       opts.body = formData;
     }
-    return daFetch({ url, opts });
+    return daFetch({ url, opts, fetch });
   }),
 
   copy: withArgs(async ({
-    org, site, path, destination, collision, continuationToken,
+    org, site, path, destination, collision, continuationToken, fetch,
   }) => {
     const dest = fromPath(destination);
     const sameSite = org === dest.org && site === dest.site;
     const [srcHlx6, destHlx6] = await Promise.all([
-      isHlx6(org, site),
-      isHlx6(dest.org, dest.site),
+      isHlx6(org, site, { fetch }),
+      isHlx6(dest.org, dest.site, { fetch }),
     ]);
 
     // Cross-site copy touching hlx6 can't use a within-site server-side copy;
     // stream the bytes to the destination's source bus instead.
     if (!sameSite && (srcHlx6 || destHlx6)) {
-      const getResp = await source.get({ org, site, path });
+      const getResp = await source.get({ org, site, path, fetch });
       if (!getResp.ok) return getResp;
       let body;
       if (findContentType(path) === 'text/html') {
@@ -434,7 +436,7 @@ export const source = {
         body = await getResp.blob();
       }
       return source.save({
-        org: dest.org, site: dest.site, path: dest.path, body,
+        org: dest.org, site: dest.site, path: dest.path, body, fetch,
       });
     }
 
@@ -445,10 +447,10 @@ export const source = {
       const dst = destination.startsWith(pfx)
         ? destination.substring(pfx.length - 1)
         : destination;
-      const url = new URL(await getDaApiPath(SOURCE, org, site, dst));
+      const url = new URL(await getDaApiPath(SOURCE, org, site, dst, { fetch }));
       url.searchParams.set('source', path);
       if (collision) url.searchParams.set('collision', collision);
-      return daFetch({ url: url.toString(), opts: { method: 'PUT' } });
+      return daFetch({ url: url.toString(), opts: { method: 'PUT' }, fetch });
     }
     const formData = new FormData();
     formData.append('destination', destination);
@@ -456,27 +458,28 @@ export const source = {
     return daFetch({
       url: `${DA_ADMIN}/copy/${org}/${site}${path}`,
       opts: { method: 'POST', body: formData },
+      fetch,
     });
   }),
 
   move: withArgs(async ({
-    org, site, path, destination, collision, continuationToken,
+    org, site, path, destination, collision, continuationToken, fetch,
   }) => {
     const dest = fromPath(destination);
     const [srcHlx6, destHlx6] = await Promise.all([
-      isHlx6(org, site),
-      isHlx6(dest.org, dest.site),
+      isHlx6(org, site, { fetch }),
+      isHlx6(dest.org, dest.site, { fetch }),
     ]);
     // No server-side move for the source bus or across backends; when hlx6 is
     // involved, emulate as copy + delete. Fails safe: no delete if copy fails.
     if (srcHlx6 || destHlx6) {
       const copyResp = await source.copy({
-        org, site, path, destination, collision,
+        org, site, path, destination, collision, fetch,
       });
       if (!copyResp.ok) {
         return copyResp;
       }
-      return source.delete({ org, site, path });
+      return source.delete({ org, site, path, fetch });
     }
     const formData = new FormData();
     formData.append('destination', destination);
@@ -484,31 +487,32 @@ export const source = {
     return daFetch({
       url: `${DA_ADMIN}/move/${org}/${site}${path}`,
       opts: { method: 'POST', body: formData },
+      fetch,
     });
   }),
 
-  createFolder: withArgs(async ({ org, site, path }) => {
-    const url = await getDaApiPath(SOURCE, org, site, `${path}/`);
-    return daFetch({ url, opts: { method: 'POST' } });
+  createFolder: withArgs(async ({ org, site, path, fetch }) => {
+    const url = await getDaApiPath(SOURCE, org, site, `${path}/`, { fetch });
+    return daFetch({ url, opts: { method: 'POST' }, fetch });
   }),
 
   deleteFolder: withArgs(({
-    org, site, path, continuationToken,
+    org, site, path, continuationToken, fetch,
   }) => source.delete({
-    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken,
+    org, site, path: path.endsWith('/') ? path : `${path}/`, continuationToken, fetch,
   })),
 
   copyFolder: withArgs(async ({
-    org, site, path, destination, collision, continuationToken,
+    org, site, path, destination, collision, continuationToken, fetch,
   }) => {
-    const hlx6 = await isHlx6(org, site);
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (hlx6) {
       const folderPath = path.endsWith('/') ? path : `${path}/`;
       const folderDestination = destination.endsWith('/') ? destination : `${destination}/`;
-      const url = new URL(await getDaApiPath(SOURCE, org, site, folderDestination));
+      const url = new URL(await getDaApiPath(SOURCE, org, site, folderDestination, { fetch }));
       url.searchParams.set('source', folderPath);
       if (collision) url.searchParams.set('collision', collision);
-      return daFetch({ url: url.toString(), opts: { method: 'PUT' } });
+      return daFetch({ url: url.toString(), opts: { method: 'PUT' }, fetch });
     }
     const formData = new FormData();
     formData.append('destination', destination);
@@ -516,6 +520,7 @@ export const source = {
     return daFetch({
       url: `${DA_ADMIN}/copy/${org}/${site}${path}`,
       opts: { method: 'POST', body: formData },
+      fetch,
     });
   }),
 };
@@ -530,13 +535,13 @@ export const status = {
 
 // versions: list/get/create document versions.
 export const versions = {
-  list: withArgs(async ({ org, site, path }) => {
-    const hlx6 = await isHlx6(org, site);
+  list: withArgs(async ({ org, site, path, fetch }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (hlx6) {
       const url = `${AEM_API}/${org}/sites/${site}/source${path}`;
       const [versionResp, auditResp] = await Promise.all([
-        daFetch({ url: `${url}/.versions` }),
-        daFetch({ url: `${url}/.history` }),
+        daFetch({ url: `${url}/.versions`, fetch }),
+        daFetch({ url: `${url}/.history`, fetch }),
       ]);
       if (!versionResp.ok) return versionResp;
       if (!auditResp.ok) return auditResp;
@@ -549,34 +554,36 @@ export const versions = {
       return resp;
     }
     // Legacy DA uses a separate /versionlist endpoint for listing.
-    return daFetch({ url: `${DA_ADMIN}/versionlist/${org}/${site}${path}` });
+    return daFetch({ url: `${DA_ADMIN}/versionlist/${org}/${site}${path}`, fetch });
   }),
 
   // versionId on hlx6 is the ULID returned by versions.list; on legacy it is
   // the trailing `{versionGuid}/{fileGuid}.{ext}` segment from the list response.
-  get: withArgs(async ({ org, site, path, versionId }) => {
-    const hlx6 = await isHlx6(org, site);
+  get: withArgs(async ({ org, site, path, versionId, fetch }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (hlx6) {
       const url = `${AEM_API}/${org}/sites/${site}/source${path}/.versions/${versionId}`;
-      return daFetch({ url });
+      return daFetch({ url, fetch });
     }
-    return daFetch({ url: `${DA_ADMIN}/versionsource/${org}/${site}/${versionId}` });
+    return daFetch({ url: `${DA_ADMIN}/versionsource/${org}/${site}/${versionId}`, fetch });
   }),
 
-  create: withArgs(async ({ org, site, path, operation, comment }) => {
-    const hlx6 = await isHlx6(org, site);
-    const url = await getDaApiPath(VERSIONS, org, site, path);
+  create: withArgs(async ({
+    org, site, path, operation, comment, fetch,
+  }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
+    const url = await getDaApiPath(VERSIONS, org, site, path, { fetch });
     const opts = { method: 'POST' };
     if (hlx6) {
       // hlx6 takes operation/comment as query params with no request body.
       const u = new URL(url);
       if (operation) u.searchParams.set('operation', operation);
       if (comment) u.searchParams.set('comment', comment);
-      return daFetch({ url: u.toString(), opts });
+      return daFetch({ url: u.toString(), opts, fetch });
     }
     // Legacy DA accepts a { label } JSON body. Map comment -> label.
     if (comment) opts.body = JSON.stringify({ label: comment });
-    return daFetch({ url, opts });
+    return daFetch({ url, opts, fetch });
   }),
 };
 
@@ -627,9 +634,11 @@ export const asText = (promise) => unwrap(promise, 'text');
 // Low-level fetch + upgrade probe
 // ============================================================================
 
-export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false }) => {
-  const { accessToken } = await loadIms();
-  if (!accessToken) {
+export const daFetch = async ({
+  url, opts = { method: 'GET' }, redirect = false, fetch: authFetch,
+}) => {
+  const { accessToken } = authFetch ? {} : await loadIms();
+  if (!authFetch && !accessToken) {
     handleSignIn();
     return {};
   }
@@ -638,7 +647,7 @@ export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false 
   const isPrivilegedOrigin = [HLX_ADMIN, AEM_API].some((origin) => new URL(url).origin === origin);
   if (isPrivilegedOrigin) opts.referrerPolicy = 'unsafe-url';
 
-  const canToken = ALLOWED_TOKEN.some((origin) => new URL(url).origin === origin);
+  const canToken = accessToken && ALLOWED_TOKEN.some((origin) => new URL(url).origin === origin);
   if (canToken) {
     opts.headers.Authorization = `Bearer ${accessToken.token}`;
     if (isPrivilegedOrigin) {
@@ -647,7 +656,7 @@ export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false 
     }
   }
 
-  const resp = await fetch(url, opts);
+  const resp = await (authFetch ?? fetch)(url, opts);
   if (resp.status === 401 || resp.status === 403) {
     if (redirect) window.location = `${window.location.origin}/not-found`;
   }
@@ -677,11 +686,11 @@ export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false 
 export const isHlx6 = (() => {
   const cache = {};
 
-  const fetchUpgradeStatus = async (path) => {
+  const fetchUpgradeStatus = async (path, fetch) => {
     const lsCache = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
     if (lsCache[path]) return true;
 
-    const resp = await daFetch({ url: `${HLX_ADMIN}/ping${path}` });
+    const resp = await daFetch({ url: `${HLX_ADMIN}/ping${path}`, fetch });
     const upgraded = resp.headers.get('x-api-upgrade-available') !== null;
     if (upgraded) {
       lsCache[path] = true;
@@ -690,12 +699,12 @@ export const isHlx6 = (() => {
     return upgraded;
   };
 
-  return (org, site) => {
+  return (org, site, { fetch } = {}) => {
     if (!site) return false;
     if (site === '.da') return Promise.resolve(false);
 
     const path = `/${org}/${site}`;
-    cache[path] ??= fetchUpgradeStatus(path);
+    cache[path] ??= fetchUpgradeStatus(path, fetch);
     return cache[path];
   };
 })();
@@ -776,8 +785,8 @@ function absolutizeMediaRefs(html, base) {
 }
 
 // DA-owned endpoints proxied between DA_ADMIN and AEM_API.
-async function getDaApiPath(api, org, site, path = '') {
-  const hlx6 = await isHlx6(org, site);
+async function getDaApiPath(api, org, site, path = '', { fetch } = {}) {
+  const hlx6 = await isHlx6(org, site, { fetch });
 
   if (api === VERSIONS) {
     if (hlx6) return `${AEM_API}/${org}/sites/${site}/source${path}/.versions`;
