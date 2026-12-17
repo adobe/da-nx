@@ -62,4 +62,22 @@ describe('project translate getSourceContent DNT path', () => {
       { fileType: 'html', path: '/b.html' },
     ]);
   });
+
+  it('marks a document whose DNT fails and keeps the others', async () => {
+    const { el, addDnt } = setup([
+      { srcPath: '/org/site/en/a.json', basePath: '/a.json' },
+      { srcPath: '/org/site/en/b.html', basePath: '/b.html' },
+    ]);
+    addDnt.callsFake(async (text, config, { fileType }) => {
+      if (fileType === 'json') throw new Error('Structured content needs its schema to be translated.');
+      return `dnt:${text}`;
+    });
+
+    const ok = await el.getSourceContent();
+
+    expect(ok).to.equal(false);
+    expect(el.urls[0].error).to.equal('Structured content needs its schema to be translated.');
+    expect(el.urls[1].error).to.equal(undefined);
+    expect(el.urls[1].content).to.equal('dnt:<p>hello</p>');
+  });
 });

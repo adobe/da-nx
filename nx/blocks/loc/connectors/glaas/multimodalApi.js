@@ -14,6 +14,7 @@ import {
   ensureLivePreviewLogin,
 } from './imageSelections.js';
 import { LOC_SRC_ATTR } from './dnt.js';
+import { checkSite } from '../../utils/source.js';
 
 export { shouldLogGLaaSRequests } from './api.js';
 
@@ -622,17 +623,18 @@ function isAbsoluteContentDaLiveUrl(href) {
  *
  * LOC_SRC_ATTR (see dnt.js), if present, is the image's real href - DNT relativizes
  * some absolute image srcs, which would otherwise make a marked image look ineligible.
+ * With org and site, a Helix 6 ./media_ ref counts as that site's aem.page image.
  */
-export function collectMultimodalImageUrls(htmlOrDoc, { imageSelections } = {}) {
+export function collectMultimodalImageUrls(htmlOrDoc, { imageSelections, org, site } = {}) {
   const doc = typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
     : htmlOrDoc;
   const urls = new Set();
   doc.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute(LOC_SRC_ATTR) || img.getAttribute('src');
-    if (!isEligibleMultimodalImageUrl(src)) return;
-    const href = toHref(src);
-    if (href && imageSelections?.has(href)) urls.add(href);
+    const href = toHref(src, { org, site });
+    if (!isEligibleMultimodalImageUrl(href)) return;
+    if (imageSelections?.has(href)) urls.add(href);
   });
   return [...urls];
 }
@@ -645,10 +647,10 @@ export function contentDaLiveToDaSourceUrl(imageUrl) {
 }
 
 /** Replace original image URLs (any host) using normalized href → new delivery URL map. */
-export function rewriteContentDaLiveImageUrls(html, pathToNewUrl) {
+export function rewriteContentDaLiveImageUrls(html, pathToNewUrl, { org, site } = {}) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const resolveNewUrl = (href) => {
-    const key = toHref(href);
+    const key = toHref(href, { org, site });
     if (!key) return undefined;
     return pathToNewUrl.get(key);
   };
@@ -1059,7 +1061,7 @@ export async function uploadMultimodalPageAssets({
   })];
 
   const pageDoc = new DOMParser().parseFromString(htmlContent, 'text/html');
-  let imageUrls = collectMultimodalImageUrls(pageDoc, { imageSelections });
+  let imageUrls = collectMultimodalImageUrls(pageDoc, { imageSelections, org, site });
   if (maxImages != null) imageUrls = imageUrls.slice(0, maxImages);
   logRequest?.('collect-images', { htmlAssetName, org, site, count: imageUrls.length, imageUrls });
 
@@ -1238,13 +1240,19 @@ export async function saveTranslatedImageToDaSource({
     return skippedOversizedTranslatedImage({ glaasName, sizeCheck });
   }
   try {
-    const resp = await daSource.save({
+    const hlx6 = await checkSite(org, site);
+    const save = hlx6 ? daSource.uploadMedia : daSource.save;
+    const resp = await save({
       org, site, path: sourcePath, body: data,
     });
     if (!resp.ok) {
       return { error: 'Error saving translated image to Experience Workspace.', status: resp.status, glaasName, ...sizeCheck };
     }
-    return { url: `${CONTENT_DA_LIVE_ORIGIN}/${org}/${site}${sourcePath}`, status: resp.status };
+    // Helix 6 keeps images in the media bus; the page links one by the media ref it answers with.
+    const url = hlx6
+      ? (await resp.json()).source.contentUrl
+      : `${CONTENT_DA_LIVE_ORIGIN}/${org}/${site}${sourcePath}`;
+    return { url, status: resp.status };
   } catch {
     return { error: 'Error saving translated image to Experience Workspace.' };
   }
@@ -1353,7 +1361,7 @@ export async function prepareMultimodalPageForSave({
   if (htmlDownload?.error) return { ...htmlDownload, assetName: htmlAssetName };
 
   const text = pageAsset.images.length
-    ? rewriteContentDaLiveImageUrls(htmlDownload, pathToNewUrl)
+    ? rewriteContentDaLiveImageUrls(htmlDownload, pathToNewUrl, { org, site })
     : htmlDownload;
 
   return { text, skippedImages };

@@ -1,3 +1,17 @@
+## [1.82.11](https://github.com/adobe/da-nx/compare/v1.82.10...v1.82.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** use the source bus on Helix 6 sites ([#1082](https://github.com/adobe/da-nx/issues/1082)) ([0b47b24](https://github.com/adobe/da-nx/commit/0b47b24d10d13921b62f3d9a78ccaeaea87fd1d3))
+
+## [1.82.10](https://github.com/adobe/da-nx/compare/v1.82.9...v1.82.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* **chat-ao:** show a notice when an MCP server can't sign in ([#1165](https://github.com/adobe/da-nx/issues/1165)) ([66e77d9](https://github.com/adobe/da-nx/commit/66e77d9798c1c4398e113cac8e0a90c1815cbfea)), closes [Adobe-AEM-Sites/aem-sites-claudebridge#573](https://github.com/Adobe-AEM-Sites/aem-sites-claudebridge/issues/573)
+
 ## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
 
 

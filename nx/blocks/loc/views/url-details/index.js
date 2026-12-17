@@ -1,6 +1,7 @@
+import { daFetch, status } from '../../../../../nx2/utils/api.js';
 import { HLX_ADMIN } from '../../../../../nx2/utils/utils.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
 import { createLimiter, withRetry } from '../../../../../nx2/utils/rate-limit.js';
+import { checkSite } from '../../utils/source.js';
 import { getHasExt, formatDate } from '../../utils/utils.js';
 
 function getDate(suppliedDate) {
@@ -49,15 +50,23 @@ function getLimiter(org, site) {
 }
 
 export async function getAemDetails({ path, signal }) {
+  signal?.throwIfAborted();
   const [org, site, ...parts] = splitPath(path);
-  const url = `${HLX_ADMIN}/status/${org}/${site}/main/${parts.join('/')}`;
-
-  let resp;
-  try {
-    resp = await withRetry(
+  const aemPath = `/${parts.join('/')}`;
+  const hlx6 = await checkSite(org, site);
+  const url = `${HLX_ADMIN}/status/${org}/${site}/main${aemPath}`;
+  const request = hlx6
+    ? () => status.get({
+      org, site, path: aemPath, opts: { signal },
+    })
+    : () => withRetry(
       () => daFetch({ url, opts: { method: 'GET', signal } }),
       { limit: getLimiter(org, site), signal },
     );
+
+  let resp;
+  try {
+    resp = await request();
   } catch (e) {
     if (signal?.aborted) throw e;
   }
