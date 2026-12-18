@@ -85,11 +85,37 @@ export function createHostActions({ port, capabilities = {} }) {
     }
   };
 
+  const isDataSelection = (selection) => selection === null
+    || (isObject(selection) && (selection.pointer === null || typeof selection.pointer === 'string'));
+
   const onDataMessage = ({ data }) => {
     if (!isLiveData(data)) return;
-    lastData = { path: data.path, json: data.json };
+    lastData = {
+      path: data.path,
+      json: data.json,
+      ...(isDataSelection(data.selection) && {
+        selection: data.selection && { pointer: data.selection.pointer },
+      }),
+      ...(data.source === 'self' && { source: 'self' }),
+    };
     dataSubscribers.forEach(notifyData);
   };
+
+  // Field actions of the structured content editor; `path`, when given, must be the open document.
+  const fieldRequest = (action, pointer, details) => {
+    if (typeof pointer !== 'string' || !pointer.startsWith('/data')) {
+      throw new TypeError('invalid-pointer');
+    }
+    if (capabilities[action] !== 1) {
+      return Promise.resolve({
+        ok: false,
+        error: 'unsupported',
+        message: `${action} needs the structured content editor`,
+      });
+    }
+    return handleSdkResponse({ port, action, details: { pointer, ...details } });
+  };
+  const withPath = (options) => (options?.path === undefined ? {} : { path: options.path });
 
   const onTurnMessage = ({ data }) => {
     if (data?.action !== 'chatTurnCompleted'
@@ -161,6 +187,12 @@ export function createHostActions({ port, capabilities = {} }) {
         }
       };
     },
+    setSelection: (pointer, options) => fieldRequest('setSelection', pointer, withPath(options)),
+    setValue: (pointer, value, options = {}) => fieldRequest('setValue', pointer, {
+      value: value === undefined ? null : value,
+      ...('expected' in options && { expected: options.expected === undefined ? null : options.expected }),
+      ...withPath(options),
+    }),
     makeDraggable: async (options) => {
       const { makeDraggable } = await import('./sdk/drag.js');
       return makeDraggable({

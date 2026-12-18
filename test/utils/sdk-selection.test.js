@@ -566,3 +566,69 @@ describe('SDK subscribeLiveData', () => {
     unsubscribes.forEach((unsubscribe) => unsubscribe());
   });
 });
+
+describe('SDK structured content field actions', () => {
+  let port;
+  let actions;
+
+  beforeEach(() => {
+    port = new EventTarget();
+    port.postMessage = sinon.spy();
+    port.start = sinon.spy();
+    const capabilities = { liveData: 1, setSelection: 1, setValue: 1 };
+    actions = SDK.createHostActions({ port, capabilities });
+  });
+
+  afterEach(() => sinon.restore());
+
+  const emit = (data) => port.dispatchEvent(new MessageEvent('message', { data }));
+  const reply = (result, index = 0) => emit({
+    action: 'sdkResponse', requestId: port.postMessage.getCall(index).args[0].requestId, result,
+  });
+
+  it('passes the selection and the own-write marker of live data', () => {
+    const received = sinon.spy();
+    const unsubscribe = actions.subscribeLiveData(received);
+    const json = { metadata: {}, data: {} };
+    const selection = { pointer: '/data/title', extra: 1 };
+    emit({ action: 'liveData', path: '/a', json, selection, source: 'self' });
+    emit({ action: 'liveData', path: '/a', json: null, selection: null, source: 'other' });
+    emit({ action: 'liveData', path: '/a', json, selection: { pointer: 3 } });
+    expect(received.args.map(([data]) => data)).to.deep.equal([
+      { path: '/a', json, selection: { pointer: '/data/title' }, source: 'self' },
+      { path: '/a', json: null, selection: null },
+      { path: '/a', json },
+    ]);
+    unsubscribe();
+  });
+
+  it('selects a field and resolves with the host answer', async () => {
+    const pending = actions.setSelection('/data/title', { path: '/forms/roast' });
+    const [message] = port.postMessage.firstCall.args;
+    expect(message).to.include({ action: 'setSelection' });
+    expect(message.details).to.deep.equal({ pointer: '/data/title', path: '/forms/roast' });
+    reply({ ok: false, error: 'not-found' });
+    expect(await pending).to.deep.equal({ ok: false, error: 'not-found' });
+  });
+
+  it('writes a value with its precondition, clearing with null', async () => {
+    const pending = actions.setValue('/data/title', 'New', { expected: undefined });
+    expect(port.postMessage.firstCall.args[0].details)
+      .to.deep.equal({ pointer: '/data/title', value: 'New', expected: null });
+    reply({ ok: true });
+    expect(await pending).to.deep.equal({ ok: true });
+
+    actions.setValue('/data/title', undefined);
+    expect(port.postMessage.secondCall.args[0].details).to.deep.equal({ pointer: '/data/title', value: null });
+  });
+
+  it('refuses hosts other than the structured content editor and invalid pointers', async () => {
+    actions = SDK.createHostActions({ port });
+    const result = await actions.setValue('/data/title', 'x');
+    expect(result).to.include({ ok: false, error: 'unsupported' });
+    expect(result.message).to.equal('setValue needs the structured content editor');
+    expect((await actions.setSelection('/data/title')).error).to.equal('unsupported');
+    expect(() => actions.setSelection('title')).to.throw(TypeError);
+    expect(port.postMessage.called).to.equal(false);
+  });
+});

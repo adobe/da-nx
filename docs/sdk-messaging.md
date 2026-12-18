@@ -259,6 +259,26 @@ The callback receives `{ path, json }`: `path` is the site-relative document pat
 
 The first subscriber sends `{ action: 'subscribeLiveData' }` over the transferred MessagePort. The host replies at once with `{ action: 'liveData', path, json }` and sends another after each change. Messages with another shape are ignored. Later subscribers immediately receive the latest data, if any. The last unsubscribe removes the SDK listener, sends `{ action: 'unsubscribeLiveData' }` and discards the cached data; repeated unsubscribe calls are safe. Callback failures are logged without interrupting other subscribers.
 
+Each update may also carry `selection` and `source`. `selection` is `{ pointer }`, the JSON pointer of the field the author selected (for example `/data/hero/title`), or `null` when nothing is selected; it is absent on hosts that don't report it. `source: 'self'` marks the update caused by this extension's own `setValue`, so an extension can skip re-rendering what it just wrote.
+
+## Structured content field actions
+
+Structured content editors also advertise `capabilities.setSelection === 1` and `capabilities.setValue === 1`. Pointers are JSON pointers under `/data`; any other pointer throws a `TypeError`. Hosts without the capability resolve `{ ok: false, error: 'unsupported', message }` without posting.
+
+```js
+// Select a field and scroll it into view in the editor.
+await actions.setSelection('/data/hero/title');
+
+// Write a leaf field. `expected` is optional: the write is refused with
+// `conflict` when the field no longer holds that value.
+const result = await actions.setValue('/data/hero/title', 'New title', { expected: 'Old title' });
+if (!result.ok && result.error === 'conflict') {
+  // result.value is the field's current value.
+}
+```
+
+Both accept `path`; when it is not the open document they resolve `{ ok: false, error: 'not-open' }`. They resolve `{ ok: true }` or `{ ok: false, error }`, where `error` is `not-open`, `not-found` (no such field), `invalid`, `unsupported` (not a leaf field), `readonly` or `conflict`. `setValue` writes strings, numbers, integers, booleans, enum values and assets (`{ src, alt? }`); `null` clears the field. A write is an unsaved edit like the author's typing: the editor saves it as usual, and any pending typing in that field is applied first. Both use `sdkResponse` replies and time out after 15 seconds.
+
 ## Chat turn subscriptions
 
 Canvas and fullscreen nx2 hosts advertising `capabilities.chatTurnCompleted === 1` expose
