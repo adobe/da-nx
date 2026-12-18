@@ -357,7 +357,7 @@ export const source = {
       // eslint-disable-next-line no-underscore-dangle
       return source._saveDA({ org, site, path, body, fetch });
     }
-    const mediaPath = cleanFileName(path);
+    const mediaPath = sanitizedPath(path);
     const url = `${AEM_API}/${org}/sites/${site}/media${mediaPath}`;
     const opts = {
       method: 'POST',
@@ -778,16 +778,21 @@ function findContentType(path) {
   return TYPE_MAP[ext];
 }
 
-// The media route's CORS preflight fails for names with spaces.
-function cleanFileName(path) {
-  const slash = path.lastIndexOf('/') + 1;
-  const name = path.slice(slash).split('.').map((part) => part
+function sanitizeName(name) {
+  return name
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9_]+/g, '-')
-    .replace(/-$/, '')).join('.');
-  return `${path.slice(0, slash)}${name}`;
+    .replace(/^-|-$/g, '');
+}
+
+// The API host rejects paths with characters other than [/a-zA-Z0-9._-] or with '..'.
+function sanitizedPath(path) {
+  const slash = path.lastIndexOf('/') + 1;
+  const [, base, ext] = path.slice(slash).match(/^(.*?)(?:\.([^.]*))?$/);
+  const extension = ext && sanitizeName(ext);
+  return `${path.slice(0, slash)}${sanitizeName(base) || 'image'}${extension ? `.${extension}` : ''}`;
 }
 
 // Rewrite relative `media_` refs (src/href/srcset) to absolute URLs against
