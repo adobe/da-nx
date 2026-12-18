@@ -43,18 +43,18 @@ class NxGlaasLocImages extends LitElement {
 
   async setup() {
     const {
-      org, site, path, token,
+      org, site, path, token, actions,
     } = this;
     try {
       const pageHtml = await fetchPageHtml({
-        org, site, path, token,
+        org, site, path, token, fetch: actions.daFetch,
       });
       if (pageHtml === null) {
         this._status = { text: 'Could not load this page.', type: 'error' };
         return;
       }
       const doc = new DOMParser().parseFromString(pageHtml, 'text/html');
-      const rows = buildImageRows(doc);
+      const rows = buildImageRows(doc, { org, site });
       const videoRows = buildVideoRows(doc);
       await Promise.all([
         ensureThumbnailLogins(rows, token),
@@ -83,6 +83,7 @@ class NxGlaasLocImages extends LitElement {
         site: this.site,
         path: this.path,
         token: this.token,
+        fetch: this.actions.daFetch,
         initialRows: this._initialRows,
         currentRows: this._rows,
         initialVideoRows: this._initialVideoRows,
