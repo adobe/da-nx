@@ -23,10 +23,19 @@ const STATUS_PAGE_SIZE = 1000;
 const MAX_CONTENT_ID_LENGTH = 255;
 const MAX_ORDER_ID_LENGTH = 255;
 const MAX_ORDER_GROUP_LENGTH = 255;
+const MAX_INTAKE_NAME_LENGTH = 255;
+// `/orders` statuses after which the held items can't be confirmed and new ones are needed.
+const ORDER_RESTART_STATUSES = [404, 409, 422];
+const ORDER_RESTART_HINTS = {
+  404: 'Some pages expired before the order was confirmed. Send the project again.',
+  409: 'The held requests expired. Send the project again.',
+  422: 'Some pages already belong to another order. Send the project again to create a new order.',
+};
+const MAX_ORDER_ITEM_EXTERNAL_ID_LENGTH = 255;
 const TOS_APP_ORIGIN = 'https://os.translated.com';
 const DEFAULT_SOURCE_LANGUAGE = 'en-US';
+const ORIGIN = 'AEM-EDS';
 const LANGUAGES_DOC_URL = 'https://api.translated.com/v2#tag/Symbol/operation/symbol-languages';
-const MAX_TITLE_LENGTH = 100;
 const CANCELLABLE_STATUSES = ['upload', 'wc raw', 'ingested', 'bucketing'];
 const PROGRESS = { created: 0, 'in progress': 1, translated: 2 };
 // Translated keeps idempotency keys for 4 days; stop reusing one well before it expires.
@@ -147,18 +156,20 @@ export function orderGroupHref({ orgId, orderGroup }) {
 
 /**
  * Returns the persisted submission to retry when it matches this payload and its idempotency
- * key is still valid, otherwise a new one. Reusing the key makes Translated replay the original
- * response instead of creating a duplicate order.
- * @param {Object} service - The service config.
- * @param {string} hash - The payload fingerprint.
- * @returns {{ key: string, fingerprint: string, createdAt: number }}
+ * key is still valid. Reusing the key and order items makes Translated replay the original
+ * `/translate` response and accept the same `/orders` body instead of creating a duplicate order.
+ * @param {Object} conf
+ * @param {Object} conf.service - The service config.
+ * @param {string} conf.hash - The payload fingerprint, without order item ids.
+ * @param {number} conf.itemCount - The number of order items the payload needs.
+ * @returns {{ key: string, fingerprint: string, createdAt: number, itemIds: string[] }|undefined}
  */
-function resolveSubmission(service, hash) {
+function resolveSubmission({ service, hash, itemCount }) {
   const pending = readMap(service, 'pendingSubmission');
   const reusable = pending.key && pending.fingerprint === hash
+    && pending.itemIds?.length === itemCount
     && Date.now() - pending.createdAt < IDEMPOTENCY_KEY_TTL_MS;
-  if (reusable) return pending;
-  return { key: crypto.randomUUID(), fingerprint: hash, createdAt: Date.now() };
+  return reusable ? pending : undefined;
 }
 
 /**
@@ -212,20 +223,7 @@ async function fetchRequests(service, filter) {
 }
 
 /**
- * Builds the vendor `id_content`: the project title plus the source path, so the same page
- * in another project is never treated as a resend (which would cancel the earlier request).
- * @param {Object} conf
- * @param {string} [conf.title] - The project title.
- * @param {string} conf.path - The source `daBasePath`.
- * @returns {string} `<title>:<path>`.
- */
-function toContentId({ title, path }) {
-  const prefix = (title || 'project').replace(/[:/]/g, '-').slice(0, MAX_TITLE_LENGTH);
-  return `${prefix}:${path}`;
-}
-
-/**
- * Recovers the source path from an `id_content`; ids without a title prefix pass through.
+ * Recovers the source path from an `id_content`; ids without a prefix pass through.
  * @param {string} contentId - The vendor `id_content`.
  * @returns {string} The source `daBasePath`.
  */
@@ -333,6 +331,12 @@ export const serviceOptions = [
     },
   },
   {
+    key: 'orderId', label: 'Order ID', type: 'text', required: true, placeholder: 'e.g. My new standard order',
+  },
+  {
+    key: 'orderGroup', label: 'Order group ID', type: 'text', required: true, placeholder: 'e.g. App mobile',
+  },
+  {
     key: 'instructions',
     label: 'Instructions text (optional)',
     type: 'textarea',
@@ -343,12 +347,6 @@ export const serviceOptions = [
   },
   {
     key: 'screenshot', label: 'Screenshot URL (optional)', type: 'text', placeholder: 'https://',
-  },
-  {
-    key: 'orderId', label: 'Order ID (optional)', type: 'text', placeholder: 'e.g. My new standard order',
-  },
-  {
-    key: 'orderGroup', label: 'Order group ID (optional)', type: 'text', placeholder: 'e.g. App mobile',
   },
   {
     key: 'purchaseOrder', label: 'Purchase Order (optional)', type: 'text', placeholder: '#123456',
@@ -427,6 +425,229 @@ export function buildContext(service) {
 }
 
 /**
+ * Validates submission settings and returns normalized values used by send flow.
+ * @param {Object} conf
+ * @param {Object} conf.service
+ * @param {Object} conf.options
+ * @param {Object[]} conf.langs
+ * @param {Object[]} conf.urls
+ * @param {Function} conf.sendMessage
+ * @returns {Object|undefined}
+ */
+function validateSendConfig({
+  service, options, langs, urls, sendMessage,
+}) {
+  const serviceType = readValue(service.serviceType);
+  if (!serviceType) {
+    sendMessage({ text: 'Select a Translated service type in the project options.', type: 'error' });
+    return undefined;
+  }
+
+  const { context, error: contextError } = buildContext(service);
+  if (contextError) {
+    sendMessage({ text: contextError, type: 'error' });
+    return undefined;
+  }
+
+  const { fields: billing, error: billingError } = buildBillingFields(service);
+  if (billingError) {
+    sendMessage({ text: billingError, type: 'error' });
+    return undefined;
+  }
+
+  const orderId = readValue(service.orderId)?.trim();
+  if (!orderId) {
+    sendMessage({ text: 'Order ID is required in the project options.', type: 'error' });
+    return undefined;
+  }
+  if (orderId.length > MAX_ORDER_ID_LENGTH) {
+    sendMessage({ text: `Order ID must be ${MAX_ORDER_ID_LENGTH} characters or fewer.`, type: 'error' });
+    return undefined;
+  }
+  if (orderId.includes(':/')) {
+    sendMessage({ text: 'Order ID can\'t contain ":/".', type: 'error' });
+    return undefined;
+  }
+
+  const orderGroup = readValue(service.orderGroup)?.trim();
+  if (!orderGroup) {
+    sendMessage({ text: 'Order group ID is required in the project options.', type: 'error' });
+    return undefined;
+  }
+  if (orderGroup.length > MAX_ORDER_GROUP_LENGTH) {
+    sendMessage({ text: `Order group ID must be ${MAX_ORDER_GROUP_LENGTH} characters or fewer.`, type: 'error' });
+    return undefined;
+  }
+
+  if (urls.length * langs.length > MAX_REQUESTS_PER_CALL) {
+    sendMessage({ text: `Translated accepts at most ${MAX_REQUESTS_PER_CALL} requests per submission (pages x languages).`, type: 'error' });
+    return undefined;
+  }
+
+  return {
+    serviceType,
+    context,
+    billing,
+    orderId,
+    orderGroup,
+    sourceLanguage: options['source.language']?.code || DEFAULT_SOURCE_LANGUAGE,
+  };
+}
+
+/**
+ * Ensures source and target languages are supported by the connector account.
+ * @param {Object} conf
+ * @param {Object} conf.service
+ * @param {string} conf.sourceLanguage
+ * @param {Object[]} conf.langs
+ * @param {Function} conf.sendMessage
+ * @returns {Promise<Map<string, string>|undefined|null>} The accepted codes from
+ *  `fetchLanguageCodes` (undefined when they couldn't be loaded), or null when a code is
+ *  unsupported.
+ */
+async function validateLanguageSupport({
+  service, sourceLanguage, langs, sendMessage,
+}) {
+  const accepted = await fetchLanguageCodes(service);
+  const unsupported = accepted
+    ? [...new Set([sourceLanguage, ...langs.map((lang) => lang.code)])]
+      .filter((code) => !accepted.has(code.toLowerCase()))
+    : [];
+  if (unsupported.length) {
+    sendMessage({ text: `Translated does not support these language codes: ${unsupported.join(', ')}. See ${LANGUAGES_DOC_URL}.`, type: 'error' });
+    return null;
+  }
+  return accepted;
+}
+
+/**
+ * Builds the `/v2/translate` request body for each page.
+ * @param {Object} conf
+ * @param {Object[]} conf.urls
+ * @param {Object[]} conf.langs
+ * @param {Map<string, string>|undefined} conf.accepted - From `fetchLanguageCodes`.
+ * @param {string} conf.sourceLanguage
+ * @param {string} conf.serviceType
+ * @param {Object|undefined} conf.context
+ * @param {Object} conf.billing
+ * @param {string} conf.orderId
+ * @param {string} conf.orderGroup
+ * @param {string|undefined} conf.requester
+ * @returns {Object[]}
+ */
+function buildTranslatePayload({
+  urls,
+  langs,
+  accepted,
+  sourceLanguage,
+  serviceType,
+  context,
+  billing,
+  orderId,
+  orderGroup,
+  requester,
+}) {
+  return urls.map((url) => {
+    const id = `${orderId}:${url.daBasePath}`;
+    return {
+      id_content: id,
+      content: url.content,
+      // addDnt converts sheets to HTML; removeDnt converts them back on download.
+      content_type: 'text/html',
+      source_language: canonicalCode(accepted, sourceLanguage),
+      target_languages: langs.map((lang) => canonicalCode(accepted, lang.code)),
+      service_type: serviceType,
+      origin: ORIGIN,
+      ...(context && { context }),
+      ...billing,
+      id_order: id,
+      id_order_group: orderGroup,
+      ...(requester && { requested_by: requester }),
+    };
+  });
+}
+
+/**
+ * Creates order items and returns their ids in payload order.
+ * @param {Object} conf
+ * @param {Object} conf.service
+ * @param {Object[]} conf.payload
+ * @param {Object[]} conf.urls
+ * @param {Function} conf.sendMessage
+ * @returns {Promise<string[]|undefined>}
+ */
+async function createOrderItems({
+  service, payload, urls, sendMessage,
+}) {
+  const orderItems = payload.map((order, i) => {
+    const externalId = urls[i].daBasePath;
+    return {
+      name: order.id_content,
+      ...(externalId?.length <= MAX_ORDER_ITEM_EXTERNAL_ID_LENGTH && { external_id: externalId }),
+    };
+  });
+
+  sendMessage({ text: `Creating ${orderItems.length} order items in Translated.` });
+  const { json: itemJson, error: itemError } = await apiPost(service, '/v2/order-items', orderItems);
+  const itemIds = Array.isArray(itemJson) ? itemJson.map((item) => item?.id).filter(Boolean) : [];
+  if (itemError || itemIds.length !== orderItems.length) {
+    sendMessage({ text: `Could not create Translated order items: ${itemError || 'Unexpected response'}`, type: 'error' });
+    return undefined;
+  }
+
+  return itemIds;
+}
+
+/**
+ * Builds the order name shown in TranslationOS. Uses the submission time so a retry sends the
+ * same name.
+ * @param {Object} conf
+ * @param {string} [conf.title]
+ * @param {number} conf.createdAt
+ * @returns {string} `<title>, <YYYY-MM-DD HH:MM> UTC`, up to 255 characters.
+ */
+function toOrderName({ title, createdAt }) {
+  const date = `${new Date(createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  return [title?.trim(), date].filter(Boolean).join(', ').slice(0, MAX_INTAKE_NAME_LENGTH);
+}
+
+/**
+ * Confirms the intake order after translation requests are submitted.
+ * @param {Object} conf
+ * @param {Object} conf.service
+ * @param {string} conf.orderName
+ * @param {string[]} conf.itemIds
+ * @param {string} conf.submissionKey
+ * @param {Function} conf.sendMessage
+ * @returns {Promise<{ confirmed: boolean, restart?: boolean }>} `restart` when the items can't
+ *  be confirmed anymore and the next send must create new ones.
+ */
+async function confirmOrder({
+  service,
+  orderName,
+  itemIds,
+  submissionKey,
+  sendMessage,
+}) {
+  const orderBody = {
+    item_ids: itemIds,
+    name: orderName,
+    external_id: submissionKey,
+  };
+  sendMessage({ text: `Confirming order with ${itemIds.length} items in Translated.` });
+  const {
+    error: orderError,
+    status: orderStatus,
+  } = await apiPost(service, '/v2/orders', orderBody, {}, { isRetryable: isSubmitRetryable });
+  if (orderError) {
+    const hint = ORDER_RESTART_HINTS[orderStatus] ? ` ${ORDER_RESTART_HINTS[orderStatus]}` : '';
+    sendMessage({ text: `Could not confirm the Translated order: ${orderError}.${hint}`, type: 'error' });
+    return { confirmed: false, restart: ORDER_RESTART_STATUSES.includes(orderStatus) };
+  }
+  return { confirmed: true };
+}
+
+/**
  * Sends every page for every language in one `/translate` call, so the submission succeeds
  * or fails as a whole. Does not poll for completion.
  * @param {Object} conf
@@ -450,77 +671,52 @@ export async function sendAllLanguages({
     return;
   }
 
-  const serviceType = readValue(service.serviceType);
-  if (!serviceType) {
-    sendMessage({ text: 'Select a Translated service type in the project options.', type: 'error' });
-    return;
-  }
+  const config = validateSendConfig({
+    service, options, langs, urls, sendMessage,
+  });
+  if (!config) return;
 
-  const { context, error: contextError } = buildContext(service);
-  if (contextError) {
-    sendMessage({ text: contextError, type: 'error' });
-    return;
-  }
-
-  const { fields: billing, error: billingError } = buildBillingFields(service);
-  if (billingError) {
-    sendMessage({ text: billingError, type: 'error' });
-    return;
-  }
-
-  const orderId = readValue(service.orderId)?.trim();
-  if (orderId?.length > MAX_ORDER_ID_LENGTH) {
-    sendMessage({ text: `Order ID must be ${MAX_ORDER_ID_LENGTH} characters or fewer.`, type: 'error' });
-    return;
-  }
-
-  const orderGroup = readValue(service.orderGroup)?.trim();
-  if (orderGroup?.length > MAX_ORDER_GROUP_LENGTH) {
-    sendMessage({ text: `Order group ID must be ${MAX_ORDER_GROUP_LENGTH} characters or fewer.`, type: 'error' });
-    return;
-  }
-
-  if (urls.length * langs.length > MAX_REQUESTS_PER_CALL) {
-    sendMessage({ text: `Translated accepts at most ${MAX_REQUESTS_PER_CALL} requests per submission (pages x languages).`, type: 'error' });
-    return;
-  }
-
-  const sourceLanguage = options['source.language']?.code || DEFAULT_SOURCE_LANGUAGE;
-  const accepted = await fetchLanguageCodes(service);
-  const unsupported = accepted
-    ? [...new Set([sourceLanguage, ...langs.map((lang) => lang.code)])]
-      .filter((code) => !accepted.has(code.toLowerCase()))
-    : [];
-  if (unsupported.length) {
-    sendMessage({ text: `Translated does not support these language codes: ${unsupported.join(', ')}. See ${LANGUAGES_DOC_URL}.`, type: 'error' });
-    return;
-  }
+  const {
+    serviceType, context, billing, orderId, orderGroup, sourceLanguage,
+  } = config;
+  const accepted = await validateLanguageSupport({
+    service, sourceLanguage, langs, sendMessage,
+  });
+  if (accepted === null) return;
 
   const requester = await requestedBy();
-  const payload = urls.map((url) => ({
-    id_content: toContentId({ title, path: url.daBasePath }),
-    content: url.content,
-    // addDnt converts sheets to HTML; removeDnt converts them back on download.
-    content_type: 'text/html',
-    source_language: canonicalCode(accepted, sourceLanguage),
-    target_languages: langs.map((lang) => canonicalCode(accepted, lang.code)),
-    service_type: serviceType,
-    ...(context && { context }),
-    ...billing,
-    ...(orderId && { id_order: orderId }),
-    ...(orderGroup && { id_order_group: orderGroup }),
-    ...(requester && { requested_by: requester }),
-  }));
+  const payload = buildTranslatePayload({
+    urls,
+    langs,
+    accepted,
+    sourceLanguage,
+    serviceType,
+    context,
+    billing,
+    orderId,
+    orderGroup,
+    requester,
+  });
 
   const tooLong = payload.find((order) => order.id_content.length > MAX_CONTENT_ID_LENGTH);
   if (tooLong) {
-    sendMessage({ text: `Translated limits page paths to ${MAX_CONTENT_ID_LENGTH} characters including the title: ${toPath(tooLong.id_content)}`, type: 'error' });
+    sendMessage({ text: `Translated limits page paths to ${MAX_CONTENT_ID_LENGTH} characters including the Order ID: ${toPath(tooLong.id_content)}`, type: 'error' });
     return;
   }
 
-  // Persist the key before sending so a retry after a lost response or a reload
-  // replays the same order instead of creating a duplicate.
-  const submission = resolveSubmission(service, await fingerprint(payload));
+  const hash = await fingerprint(payload);
+  const reused = resolveSubmission({ service, hash, itemCount: payload.length });
+  const itemIds = reused?.itemIds ?? await createOrderItems({
+    service, payload, urls, sendMessage,
+  });
+  if (!itemIds) return;
+  const translatePayload = payload.map((order, i) => ({ ...order, id_tos_order_item: itemIds[i] }));
+
+  // Persist the key and items before sending so a retry after a lost response or a reload
+  // resends the same requests and order instead of creating a duplicate.
+  const submission = reused ?? {
+    key: crypto.randomUUID(), fingerprint: hash, createdAt: Date.now(), itemIds,
+  };
   options.service.pendingSubmission = { value: JSON.stringify(submission) };
   try {
     await saveState({ options }, { waitForSave: true });
@@ -533,7 +729,7 @@ export async function sendAllLanguages({
   const { json, error } = await apiPost(
     service,
     '/v2/translate',
-    payload,
+    translatePayload,
     { 'x-idempotency-id': submission.key },
     { isRetryable: isSubmitRetryable },
   );
@@ -542,6 +738,21 @@ export async function sendAllLanguages({
     : [];
   if (error || !sentIds.length || sentIds.some((ids) => !ids.length)) {
     sendMessage({ text: `Translated submission failed: ${error || 'Unexpected response'}`, type: 'error' });
+    return;
+  }
+
+  const { confirmed, restart } = await confirmOrder({
+    service,
+    orderName: toOrderName({ title, createdAt: submission.createdAt }),
+    itemIds,
+    submissionKey: submission.key,
+    sendMessage,
+  });
+  if (!confirmed) {
+    if (restart) {
+      delete options.service.pendingSubmission;
+      await saveState({ options });
+    }
     return;
   }
 
