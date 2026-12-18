@@ -27,6 +27,11 @@ by one of two different hosts, depending on how it's loaded:
   has no mountpoint (`?quick-edit=on` or a branch name), `quick-edit.js` derives
   `https://content.da.live/<org>/<site>/` from a `<ref>--<site>--<org>.aem.page` or
   `.preview.da.live` host, and uses the page's path when the payload has no location.
+  That's the document `preview.da.live` renders for the host: da-universal takes
+  `<org>/<site>` from the host name, not from the site's content source, and the
+  `aem.page` shell embeds that render. When a site's content source is another DA path
+  or isn't DA, quick edit shows and edits `<org>/<site>`, which isn't what `aem.page`
+  renders.
 - **da-live-embedded** (`?controller=parent`): `quick-edit.js` skips the nested iframe
   and treats `window.parent` (da-live's `ew-editor-wysiwyg.js`) as the host. da-live's
   `ew-editor-doc.js` / `blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js` play
