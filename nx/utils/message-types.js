@@ -24,7 +24,7 @@ export const MESSAGE_TYPES = Object.freeze({
   RELOAD: 'reload', // no payload
   GET_EDITOR: 'get-editor', // { cursorOffset: number }
   NODE_UPDATE: 'node-update', // iframe -> host: { node, cursorOffset }; host -> iframe: { imageVersion }
-  NODE_SELECT: 'node-select', // { node: { anchorType, proseIndex, src?, blockIndex? } | null }
+  NODE_SELECT: 'node-select', // { node: { anchorType, proseIndex, src?, blockIndex?, blockItem? } | null }
   HISTORY: 'history', // { action: 'undo' | 'redo' }
   NEW_VERSION: 'new-version', // no payload
   SELECTION_CHANGE: 'selection-change', // { anchor, head, anchorX, anchorY }

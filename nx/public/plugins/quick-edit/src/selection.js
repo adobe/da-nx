@@ -207,8 +207,12 @@ export function setupNodeSelection(ctx) {
     if (block) {
       const node = blockSelectPayload(block);
       if (!node) return;
+      const itemEl = t.closest('[data-block-item]');
+      if (itemEl && block.contains(itemEl)) {
+        node.blockItem = itemEl.dataset.blockItem;
+      }
       if (currentSelectedNode?.anchorType === 'table'
-        && currentSelectedNode.proseIndex === node.proseIndex) return;
+        && currentSelectedNode.proseIndex === node.proseIndex && !node.blockItem) return;
       blurActiveEditor();
       clearHoverPill();
       activeCtx?.port?.postMessage({ type: MESSAGE_TYPES.NODE_SELECT, payload: { node } });
