@@ -357,12 +357,13 @@ export const source = {
       // eslint-disable-next-line no-underscore-dangle
       return source._saveDA({ org, site, path, body, fetch });
     }
-    const url = `${AEM_API}/${org}/sites/${site}/media${path}`;
+    const mediaPath = cleanFileName(path);
+    const url = `${AEM_API}/${org}/sites/${site}/media${mediaPath}`;
     const opts = {
       method: 'POST',
       body,
       headers: {
-        'content-type': findContentType(path) || 'application/octet-stream',
+        'content-type': findContentType(mediaPath) || 'application/octet-stream',
       },
     };
     const resp = await daFetch({ url, opts, fetch });
@@ -775,6 +776,18 @@ const TYPE_MAP = {
 function findContentType(path) {
   const ext = Object.keys(TYPE_MAP).find((e) => path.toLowerCase().endsWith(e));
   return TYPE_MAP[ext];
+}
+
+// The media route's CORS preflight fails for names with spaces.
+function cleanFileName(path) {
+  const slash = path.lastIndexOf('/') + 1;
+  const name = path.slice(slash).split('.').map((part) => part
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/-$/, '')).join('.');
+  return `${path.slice(0, slash)}${name}`;
 }
 
 // Rewrite relative `media_` refs (src/href/srcset) to absolute URLs against
