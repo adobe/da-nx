@@ -376,6 +376,21 @@ describe('nx-media-grid', () => {
     expect(copied).to.deep.equal([MEDIA[0]]);
   });
 
+  it('omits the reference count label when unknown while preserving zero counts', async () => {
+    el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
+    el.viewMode = 'list';
+    el.mediaData = MEDIA.map((media, index) => ({
+      ...media, usageCount: index ? 0 : undefined,
+    }));
+    await el.updateComplete;
+    await waitForLayout(() => el.shadowRoot.querySelectorAll('.media-row').length === 2);
+    const cells = [...el.shadowRoot.querySelectorAll('.media-row .list-references')];
+    expect(cells[0].textContent.trim()).to.equal('-');
+    expect(cells[0].hasAttribute('aria-label')).to.equal(false);
+    expect(cells[1].textContent.trim()).to.equal('0');
+    expect(cells[1].getAttribute('aria-label')).to.equal('0 references');
+  });
+
   it('shows Last activity using matching event fields and honest fallbacks', async () => {
     el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
     el.viewMode = 'list';

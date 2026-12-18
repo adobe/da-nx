@@ -82,7 +82,7 @@ export function renderMediaRow({
         </button>
       </div>
       <span class="list-type" role="cell">${typeText}</span>
-      <span class="list-references" role="cell" aria-label="${getMessage('UI_CARD_REFERENCES', { count: references })}">${references}</span>
+      <span class="list-references" role="cell" aria-label="${references === '-' ? nothing : getMessage('UI_CARD_REFERENCES', { count: references })}">${references}</span>
       <span class="list-updated" role="cell" title="${date ? `${activityText}\n${activityDate}` : unavailableActivity}">
         ${date ? html`
           <span class="list-activity-action">${activityText}</span>
