@@ -575,9 +575,11 @@ describe('nx-media-grid', () => {
       { key: 'name', direction: 'desc' },
       { key: 'references', direction: 'desc' },
     ]);
+    const headingOpacity = getComputedStyle(name).opacity;
     el.sortDisabled = true;
     await el.updateComplete;
     expect(name.disabled).to.equal(true);
+    expect(getComputedStyle(name).opacity).to.equal(headingOpacity);
     name.click();
     expect(changes).to.have.length(2);
   });

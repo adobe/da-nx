@@ -92,7 +92,8 @@ navigation too, and survives searches, filters, and view switches for the curren
 page session. Last activity sorts by the displayed activity timestamp;
 reload starts with newest activity first.
 Sort changes are disabled during discovery or loading to preserve progressive
-results. Background refreshes keep the selected order for already-loaded results
+results, without dimming the column headings. Background refreshes keep the selected
+order for already-loaded results
 instead of temporarily reverting to indexed modified-time order.
 An explicit sort change returns to the first result.
 Sorting and date formatting reuse Intl formatters, and List reuses each thumbnail's
