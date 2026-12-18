@@ -118,6 +118,10 @@ repaired when read, without rewriting the index or requiring rediscovery.
 Normalization runs at the UI data boundary for progressive chunks and background
 updates too, so later results cannot restore the malformed URLs.
 
+Authored fragment URLs that the browser cannot parse are retained unchanged and
+logged as `LINKED_CONTENT_URL_INVALID`. They do not abort indexing of other links
+or create duplicate entries when indexing runs again.
+
 ## Hashed-media preview routing
 
 The app and plugin resolve hashed media through the site's standard
