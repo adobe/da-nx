@@ -1,3 +1,11 @@
+## [1.82.13](https://github.com/adobe/da-nx/compare/v1.82.12...v1.82.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* **api:** clean file names for hlx6 media uploads ([#1173](https://github.com/adobe/da-nx/issues/1173)) ([0d74f8b](https://github.com/adobe/da-nx/commit/0d74f8b56c5553928e6fb599463bb6f595602d10))
+* **popover:** keep Escape and picker close inside parent dialogs ([a76306c](https://github.com/adobe/da-nx/commit/a76306c752292dc42e2484c7a4ebe76533024419))
+
 ## [1.82.12](https://github.com/adobe/da-nx/compare/v1.82.11...v1.82.12) (2026-12-17)
 
 
