@@ -35,7 +35,7 @@ export const IMS_ORIGIN = (() => `https://${IMS_ENDPOINT[imsEnv || env]}`)();
 
 export function handleSignIn() {
   localStorage.setItem('nx-ims', true);
-  window.adobeIMS.signIn();
+  window.adobeIMS.signIn({}, undefined, 'code');
 }
 
 export function handleSignOut() {
