@@ -194,7 +194,7 @@ describe('translated connector', () => {
       const call = lastCall('/v2/translate');
       expect(call.body).to.have.length(2);
       expect(call.body[0]).to.include({
-        id_content: 'Proj:/p0', source_language: 'en-US', service_type: 'test_connectors', content_type: 'text/html',
+        id_content: 'order-1:/p0', source_language: 'en-US', service_type: 'test_connectors', content_type: 'text/html',
       });
       expect(call.body[0].target_languages).to.deep.equal(['fr-FR', 'de-DE']);
       expect(call.body[0]).to.include({ id_order: 'order-1:/p0', id_order_group: 'group-1' });
@@ -236,8 +236,8 @@ describe('translated connector', () => {
         const call = lastCall('/v2/order-items');
         expect(call.method).to.equal('POST');
         expect(call.body).to.deep.equal([
-          { name: 'Proj:/p0', external_id: '/p0' },
-          { name: 'Proj:/p1', external_id: '/p1' },
+          { name: 'order-1:/p0', external_id: '/p0' },
+          { name: 'order-1:/p1', external_id: '/p1' },
         ]);
       });
 
@@ -483,12 +483,25 @@ describe('translated connector', () => {
         expect(body.map((order) => order.id_order)).to.deep.equal(['PO-42-batch:/p0', 'PO-42-batch:/p1']);
       });
 
-      it('trims the per-page order id to 255 characters', async () => {
+      it('refuses pages whose order id plus path exceed 255 characters', async () => {
         installFetch(submitHandler());
         await send(baseService({ orderId: 'o'.repeat(250) }), [{ daBasePath: '/long/page/path', content: '<html></html>', ext: 'html' }]);
 
-        const { body } = lastCall('/v2/translate');
-        expect(body[0].id_order).to.equal(`${'o'.repeat(250)}:/lon`);
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({
+          text: 'Translated limits page paths to 255 characters including the Order ID: /long/page/path',
+          type: 'error',
+        });
+      });
+
+      it('refuses an order id containing ":/"', async () => {
+        installFetch(submitHandler());
+        await send(baseService({ orderId: 'PO:/42' }));
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Order ID can\'t contain ":/".', type: 'error' });
       });
 
       it('requires an order id', async () => {
@@ -765,13 +778,13 @@ describe('translated connector', () => {
       expect(messages.at(-1).type).to.equal('error');
     });
 
-    it('replaces path separators in the title and prefixes every page', async () => {
+    it('sends the per-page order id as id_content', async () => {
       installFetch(submitHandler());
-      await sendAllLanguages({
-        title: 'a:b/c', service: baseService(), options, langs, urls: makeUrls(2), actions,
-      });
+      await send(baseService({ orderId: 'PO-42' }));
 
-      expect(lastCall('/v2/translate').body.map((o) => o.id_content)).to.deep.equal(['a-b-c:/p0', 'a-b-c:/p1']);
+      const { body } = lastCall('/v2/translate');
+      expect(body.map((o) => o.id_content)).to.deep.equal(['PO-42:/p0', 'PO-42:/p1']);
+      body.forEach((o) => expect(o.id_content).to.equal(o.id_order));
     });
 
     it('refuses pages whose id_content exceeds the vendor limit', async () => {

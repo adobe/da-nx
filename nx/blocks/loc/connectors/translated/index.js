@@ -36,7 +36,6 @@ const TOS_APP_ORIGIN = 'https://os.translated.com';
 const DEFAULT_SOURCE_LANGUAGE = 'en-US';
 const ORIGIN = 'AEM-EDS';
 const LANGUAGES_DOC_URL = 'https://api.translated.com/v2#tag/Symbol/operation/symbol-languages';
-const MAX_TITLE_LENGTH = 100;
 const CANCELLABLE_STATUSES = ['upload', 'wc raw', 'ingested', 'bucketing'];
 const PROGRESS = { created: 0, 'in progress': 1, translated: 2 };
 // Translated keeps idempotency keys for 4 days; stop reusing one well before it expires.
@@ -224,20 +223,7 @@ async function fetchRequests(service, filter) {
 }
 
 /**
- * Builds the vendor `id_content`: the project title plus the source path, so the same page
- * in another project is never treated as a resend (which would cancel the earlier request).
- * @param {Object} conf
- * @param {string} [conf.title] - The project title.
- * @param {string} conf.path - The source `daBasePath`.
- * @returns {string} `<title>:<path>`.
- */
-function toContentId({ title, path }) {
-  const prefix = (title || 'project').replace(/[:/]/g, '-').slice(0, MAX_TITLE_LENGTH);
-  return `${prefix}:${path}`;
-}
-
-/**
- * Recovers the source path from an `id_content`; ids without a title prefix pass through.
+ * Recovers the source path from an `id_content`; ids without a prefix pass through.
  * @param {string} contentId - The vendor `id_content`.
  * @returns {string} The source `daBasePath`.
  */
@@ -478,6 +464,10 @@ function validateSendConfig({
     sendMessage({ text: `Order ID must be ${MAX_ORDER_ID_LENGTH} characters or fewer.`, type: 'error' });
     return undefined;
   }
+  if (orderId.includes(':/')) {
+    sendMessage({ text: 'Order ID can\'t contain ":/".', type: 'error' });
+    return undefined;
+  }
 
   const orderGroup = readValue(service.orderGroup)?.trim();
   if (!orderGroup) {
@@ -533,7 +523,6 @@ async function validateLanguageSupport({
 /**
  * Builds the `/v2/translate` request body for each page.
  * @param {Object} conf
- * @param {string} conf.title
  * @param {Object[]} conf.urls
  * @param {Object[]} conf.langs
  * @param {Map<string, string>|undefined} conf.accepted - From `fetchLanguageCodes`.
@@ -547,7 +536,6 @@ async function validateLanguageSupport({
  * @returns {Object[]}
  */
 function buildTranslatePayload({
-  title,
   urls,
   langs,
   accepted,
@@ -559,21 +547,24 @@ function buildTranslatePayload({
   orderGroup,
   requester,
 }) {
-  return urls.map((url) => ({
-    id_content: toContentId({ title, path: url.daBasePath }),
-    content: url.content,
-    // addDnt converts sheets to HTML; removeDnt converts them back on download.
-    content_type: 'text/html',
-    source_language: canonicalCode(accepted, sourceLanguage),
-    target_languages: langs.map((lang) => canonicalCode(accepted, lang.code)),
-    service_type: serviceType,
-    origin: ORIGIN,
-    ...(context && { context }),
-    ...billing,
-    id_order: `${orderId}:${url.daBasePath}`.slice(0, MAX_ORDER_ID_LENGTH),
-    id_order_group: orderGroup,
-    ...(requester && { requested_by: requester }),
-  }));
+  return urls.map((url) => {
+    const id = `${orderId}:${url.daBasePath}`;
+    return {
+      id_content: id,
+      content: url.content,
+      // addDnt converts sheets to HTML; removeDnt converts them back on download.
+      content_type: 'text/html',
+      source_language: canonicalCode(accepted, sourceLanguage),
+      target_languages: langs.map((lang) => canonicalCode(accepted, lang.code)),
+      service_type: serviceType,
+      origin: ORIGIN,
+      ...(context && { context }),
+      ...billing,
+      id_order: id,
+      id_order_group: orderGroup,
+      ...(requester && { requested_by: requester }),
+    };
+  });
 }
 
 /**
@@ -695,7 +686,6 @@ export async function sendAllLanguages({
 
   const requester = await requestedBy();
   const payload = buildTranslatePayload({
-    title,
     urls,
     langs,
     accepted,
@@ -710,7 +700,7 @@ export async function sendAllLanguages({
 
   const tooLong = payload.find((order) => order.id_content.length > MAX_CONTENT_ID_LENGTH);
   if (tooLong) {
-    sendMessage({ text: `Translated limits page paths to ${MAX_CONTENT_ID_LENGTH} characters including the title: ${toPath(tooLong.id_content)}`, type: 'error' });
+    sendMessage({ text: `Translated limits page paths to ${MAX_CONTENT_ID_LENGTH} characters including the Order ID: ${toPath(tooLong.id_content)}`, type: 'error' });
     return;
   }
 
