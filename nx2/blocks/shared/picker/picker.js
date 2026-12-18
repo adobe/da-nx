@@ -103,7 +103,9 @@ class NxPicker extends LitElement {
     this.show();
   }
 
-  _onClose() {
+  _onClose(e) {
+    e.stopPropagation();
+    if (this._popover?.contains(this.shadowRoot.activeElement)) this._button?.focus();
     this._button?.toggleAttribute('data-active', false);
     this._button?.setAttribute('aria-expanded', 'false');
   }

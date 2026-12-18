@@ -59,6 +59,8 @@ The `placement` option controls which side of the anchor the popover appears on.
 | ------- | --------------------------------------------- |
 | `close` | Fired when the popover closes for any reason. |
 
+Unless `persistent` is set, Escape closes the popover and calls `preventDefault()` on the key event, so a parent modal `<dialog>` stays open. The next Escape reaches the dialog.
+
 ## Slots
 
 | Slot        | Description                                          |
