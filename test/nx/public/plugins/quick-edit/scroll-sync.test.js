@@ -1,0 +1,104 @@
+import { expect } from '@esm-bundle/chai';
+import loadQuickEdit from '../../../../../nx/public/plugins/quick-edit/quick-edit.js';
+import {
+  getScrollAnchors,
+  scrollToAnchor,
+  setupScrollReport,
+} from '../../../../../nx/public/plugins/quick-edit/src/scroll-sync.js';
+
+function buildPage() {
+  document.body.style.margin = '0';
+  document.body.innerHTML = '<header style="height:100px">nav</header><main>'
+    + '<div><h1 data-prose-index="1" style="height:300px;margin:0">Title</h1></div>'
+    + '<div><div class="cards" data-block-index="20" style="height:1000px">'
+    + '<p data-prose-index="25" style="margin:0">Card</p></div>'
+    + '<p data-prose-index="90" style="display:none">Hidden</p>'
+    + '<p data-prose-index="100" style="height:2000px;margin:0">Text</p></div>'
+    + '</main>';
+}
+
+const nextMessage = (port, type) => new Promise((resolve) => {
+  port.onmessage = ({ data }) => { if (data.type === type) resolve(data.payload); };
+});
+
+describe('quick-edit split view scroll sync', () => {
+  beforeEach(buildPage);
+  afterEach(() => {
+    document.body.innerHTML = '';
+    document.body.style.margin = '';
+    window.scrollTo(0, 0);
+  });
+
+  it('lists visible top-level anchors with their document tops', () => {
+    window.scrollTo(0, 250);
+    expect(getScrollAnchors()).to.deep.equal([[1, 100], [20, 400], [100, 1400]]);
+  });
+
+  it('puts an anchor plus offset at the top of the viewport', () => {
+    expect(scrollToAnchor({ proseIndex: 20, offset: 150, align: 'top' })).to.equal(true);
+    expect(window.scrollY).to.equal(550);
+  });
+
+  it('puts an anchor plus offset at the bottom of the viewport', () => {
+    scrollToAnchor({ proseIndex: 100, offset: 1000, align: 'bottom' });
+    expect(window.scrollY).to.equal(2400 - window.innerHeight);
+  });
+
+  it('leaves the scroll position alone for an unknown anchor', () => {
+    window.scrollTo(0, 300);
+    expect(scrollToAnchor({ proseIndex: 7, offset: 0, align: 'top' })).to.equal(false);
+    expect(window.scrollY).to.equal(300);
+  });
+
+  it('reports scroll state and the time of the last user input', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const ctx = { port: port2 };
+    try {
+      const initial = nextMessage(port1, 'scroll-change');
+      setupScrollReport(ctx);
+      const state = await initial;
+      expect(state).to.include({ scrollY: 0, inputAt: 0, viewportHeight: window.innerHeight });
+      expect(state.scrollHeight).to.equal(document.scrollingElement.scrollHeight);
+      expect(state.anchors).to.deep.equal([[1, 100], [20, 400], [100, 1400]]);
+
+      const before = Date.now();
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+      const scrolled = nextMessage(port1, 'scroll-change');
+      window.scrollTo(0, 700);
+      const report = await scrolled;
+      expect(report.scrollY).to.equal(700);
+      expect(report.inputAt).to.be.at.least(before);
+    } finally {
+      ctx.stopScrollReport?.();
+      port1.close();
+      port2.close();
+    }
+  });
+
+  it('reports over the INIT port and scrolls to anchored SCROLL_TO_POS requests', async () => {
+    const url = window.location.href;
+    const channel = new MessageChannel();
+    window.history.replaceState(null, '', '?controller=parent');
+    try {
+      await loadQuickEdit({}, async () => {});
+      const report = nextMessage(channel.port1, 'scroll-change');
+      window.dispatchEvent(new MessageEvent('message', {
+        source: window.parent,
+        ports: [channel.port2],
+        data: { type: 'init', payload: { config: { canWrite: true } } },
+      }));
+      expect((await report).anchors).to.have.length(3);
+
+      const moved = nextMessage(channel.port1, 'scroll-change');
+      channel.port1.postMessage({
+        type: 'scroll-to-pos',
+        payload: { proseIndex: 100, offset: 200, align: 'top' },
+      });
+      expect((await moved).scrollY).to.equal(1600);
+    } finally {
+      channel.port1.close();
+      channel.port2.close();
+      window.history.replaceState(null, '', url);
+    }
+  });
+});
