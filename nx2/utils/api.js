@@ -227,13 +227,13 @@ export const snapshot = {
 // `extras` (second arg) merges with parsed args when arg is a string.
 export const source = {
   get: withArgs(async ({
-    org, site, path, cachebust, fetch,
+    org, site, path, cachebust, opts, fetch,
   }) => {
     const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const finalUrl = cachebust
       ? `${url}${url.includes('?') ? '&' : '?'}nocache=${Date.now()}`
       : url;
-    return daFetch({ url: finalUrl, fetch });
+    return daFetch({ url: finalUrl, opts, fetch });
   }),
 
   // Returns `{ ok, items, continuationToken, permissions }`. Pagination
@@ -527,9 +527,11 @@ export const source = {
 
 // status: single-path only. H6 has no bulk status endpoint.
 export const status = {
-  get: withArgs(async ({ org, site, path }) => {
+  get: withArgs(async ({
+    org, site, path, opts,
+  }) => {
     const url = await getAemApiPath('status', org, site, path);
-    return daFetch({ url });
+    return daFetch({ url, opts });
   }),
 };
 
