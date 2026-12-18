@@ -1,4 +1,4 @@
-import { daFetch, source } from '../../../../nx2/utils/api.js';
+import { daFetch, source, versions } from '../../../../nx2/utils/api.js';
 import { loadIms } from '../../../../nx2/utils/ims.js';
 import {
   createSnapshotApi, appendHtmlUnlessExtension, SNAPSHOT_SCHEDULER_URL,
@@ -11,6 +11,7 @@ const adminSource = {
   getMetadata: (path) => source.getMetadata(path),
   delete: (path) => source.delete(path),
   save: (args) => source.save(args),
+  createVersion: (args) => versions.create(args),
 };
 
 const createApi = (org, site) => createSnapshotApi({
