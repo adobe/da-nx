@@ -96,12 +96,13 @@ export const source: {
   /**
    * Get a document. Accepts either calling style:
    *
-   * - **Object:** `get({ org, site, path? })`
-   * - **Path:** `get('/org/site/file/path')`
+   * - **Object:** `get({ org, site, path?, cachebust?, opts? })`
+   * - **Path:** `get('/org/site/file/path', { cachebust?, opts? })`
    *
+   * `opts` is passed to `fetch` (e.g. `signal`, extra headers).
    * Returns an augmented `Response` — use `resp.text()`, `resp.json()`, etc.
    *
-   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path? }`
+   * @param arg Path string (`/org/site/file/path`) or `{ org, site, path?, cachebust?, opts? }`
    */
   get(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
@@ -281,10 +282,11 @@ export const org: {
 
 export const status: {
   /** Single-path only. H6 has no bulk status endpoint. Returns an augmented
-   * `Response` — parse with `await resp.json()` or `asJson(status.get(...))`. */
-  get(arg: { org: string; site: string; path: string }): Promise<ApiResponse>;
+   * `Response` — parse with `await resp.json()` or `asJson(status.get(...))`.
+   * `opts` is passed to `fetch` (e.g. `signal`). */
+  get(arg: { org: string; site: string; path: string; opts?: RequestInit }): Promise<ApiResponse>;
   /** `fullPath` is a `/org/site/file/path` string. */
-  get(fullPath: string): Promise<ApiResponse>;
+  get(fullPath: string, pathExtras?: { opts?: RequestInit }): Promise<ApiResponse>;
 };
 
 // ─── aem (preview + live) ───────────────────────────────────────────────────
