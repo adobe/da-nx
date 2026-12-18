@@ -17,6 +17,7 @@ import {
   getStandaloneConfig,
   isStandaloneShell,
   relayControllerMessage,
+  withPageDefaults,
 } from './src/standalone.js';
 import {
   setCommentMarkers,
@@ -309,7 +310,10 @@ export default async function loadQuickEdit(payload, reloadCallback, {
   if (document.getElementById(QUICK_EDIT_ID)) return;
   if (parentControllerPort != null) return;
 
-  const detail = payload?.detail ?? payload ?? {};
+  const detail = withPageDefaults({
+    detail: payload?.detail ?? payload ?? {},
+    href: window.location.href,
+  });
   const params = new URLSearchParams(window.location.search);
   if (params.get('controller') === 'parent') {
     setupParentController(reloadCallback, { partialReload });
