@@ -81,7 +81,8 @@ function createDaSource({ fetch, daOrigin }) {
  * Snapshot operations for one site. Every request goes through `fetch(url, opts)`,
  * which must add the user's auth headers (e.g. the DA SDK's `actions.daFetch`).
  * `source` optionally replaces DA source reads/deletes (`get`, `getMetadata`, `delete`
- * taking `/org/site/path`) and HTML saves (`save({ org, site, path, body })`) used by copies.
+ * taking `/org/site/path`) and copy saves (`save({ org, site, path, body })`) used by
+ * Sync/Promote (HTML and non-HTML).
  * See docs/snapshot-api.md.
  */
 export function createSnapshotApi({
@@ -199,6 +200,17 @@ export function createSnapshotApi({
     const header = srcResp.headers.get('content-type')?.split(';')[0]?.trim() || '';
     const fallback = url.destination.includes('.json') ? 'application/json' : 'application/octet-stream';
     const type = !header || header === 'text/plain' ? fallback : header;
+    if (source?.save) {
+      const [, destOrg, destSite, ...parts] = url.destination.split('/');
+      const resp = await source.save({
+        org: destOrg,
+        site: destSite,
+        path: `/${parts.join('/')}`,
+        body: new Blob([data], { type }),
+      });
+      url.status = resp.ok ? 'success' : 'error';
+      return;
+    }
     const body = new FormData();
     body.append('data', new Blob([data], { type }));
     const resp = await fetch(`${daOrigin}/source${url.destination}`, { method: 'POST', body });
