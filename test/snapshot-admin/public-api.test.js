@@ -165,6 +165,23 @@ describe('Public snapshot API', () => {
     expect(result.status).to.equal('error');
   });
 
+  it('creates copy versions through source.createVersion', async () => {
+    const save = sinon.stub().resolves(new Response('', { status: 201 }));
+    const createVersion = sinon.stub().resolves(new Response('', { status: 201 }));
+    const api = create(async (url) => {
+      if (url.includes('/config/')) return json({});
+      return new Response('<body><main><div><p>Page</p></div></main></body>');
+    }, { source: { save, createVersion } });
+    const result = await api.copyPage({
+      name: 's1', path: '/page', direction: 'fork', mode: 'overwrite',
+    });
+    expect(result.status).to.equal('success');
+    expect(createVersion.calledOnceWithExactly({
+      org: 'org', site: 'site', path: '/.snapshots/s1/page.html', comment: 'Snapshot fork - Rolled Out',
+    })).to.equal(true);
+    expect(fetch.args.some(([url]) => url.includes('/versionsource'))).to.equal(false);
+  });
+
   it('rejects invalid single-page copies without any request', async () => {
     const api = create(async () => new Response(''));
     expect((await api.copyPage({ name: 's1', direction: 'promote', mode: 'overwrite' })).status).to.equal(400);
