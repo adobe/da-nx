@@ -198,6 +198,10 @@ cancel the native click before click forwarding observes it. The host acknowledg
 iframe-originated selections without scrolling that same iframe; selections made
 in the outline or document editor can still request scrolling.
 
+Clicking inside a `[data-block-item]` element of a block adds `node.blockItem` (its value) to
+the table `NODE_SELECT`, also when that block is already selected. Items inside
+inline-editable content (`[data-prose-index]`) are not reported.
+
 ### `NEW_VERSION`
 
 Fired when the user presses the version-history shortcut (Cmd/Ctrl+Alt+S) while
