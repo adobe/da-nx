@@ -660,6 +660,29 @@ describe('api.js', () => {
       expect(lastCall().headers['content-type']).to.equal('image/webp');
     });
 
+    it('source.uploadMedia hlx6 cleans the file name the media route rejects', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.png`, meta: {} }),
+      });
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/Screenshot 2026-12-18 at 13.50.02.png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/media/docs/.page/screenshot-2026-12-18-at-13.50.02.png`);
+      expect(lastCall().headers['content-type']).to.equal('image/png');
+    });
+
+    it('source.uploadMedia legacy keeps the file name', async () => {
+      restoreFetch();
+      installFetch({ body: JSON.stringify({ source: { contentUrl: 'https://content.da.live/o/s/x.png' } }) });
+      const { org: o, site: s } = makeOrgSite();
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/My Shot.png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${DA_ADMIN}/source/${o}/${s}/docs/.page/My Shot.png`);
+    });
+
     it('source.uploadMedia hlx6 normalizes contentUrl by stripping the site aem.page prefix', async () => {
       restoreFetch();
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
