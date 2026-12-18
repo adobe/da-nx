@@ -72,6 +72,7 @@ export const Storage = Object.freeze({
   DA_ORGS: 'da-orgs',
   PINNED_FOLDERS_PREFIX: 'media-library-pinned-folders-',
   DA_CONTENT: 'da-content',
+  MEDIA_VIEW: 'media-library-view',
 });
 
 export const DA_LIVE_EDIT_BASE = 'https://da.live/edit#/';
