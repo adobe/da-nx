@@ -402,6 +402,7 @@ menu.items = [
       <article class="sg-example">
         <h3>nx-popover <a href="https://github.com/adobe/da-nx/blob/main/docs/popover.md" target="_blank"
             rel="noopener">docs →</a></h3>
+        <p>Escape closes the popover without closing a parent modal dialog. The next Escape reaches the dialog.</p>
         <div class="sg-demo" id="demo-popover-container">
           <button class="nx-form-btn-secondary" id="demo-popover-trigger">Show popover</button>
         </div>
@@ -483,6 +484,7 @@ field.addEventListener('search-submit', (event) =&gt; search(event.detail.value)
       <article class="sg-example">
         <h3>nx-picker <a href="https://github.com/adobe/da-nx/blob/main/docs/picker.md" target="_blank"
             rel="noopener">docs →</a></h3>
+        <p>Closing the list does not fire <code>close</code> on parent elements. If focus was in the list, it returns to the trigger.</p>
         <section class="sg-variant">
           <h4>Default</h4>
           <div class="sg-demo sg-picker-container">
