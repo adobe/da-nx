@@ -408,18 +408,22 @@ describe('checkWaitingLanguages - source page checks', () => {
     expect(catalan.waitingFor).to.be.undefined;
   });
 
-  it('keeps the language waiting when source pages have unmerged changes', async () => {
-    globalThis.fetch = stubSourceFetch('<p class="da-diff-added">hola</p>');
-    const { conf, catalan } = makeDependentConf();
-    const connector = makeDntConnector();
+  [undefined, 's1'].forEach((snapshot) => {
+    it(`keeps the language waiting when source pages have unmerged changes${snapshot ? ' in a snapshot' : ''}`, async () => {
+      globalThis.fetch = stubSourceFetch('<p class="da-diff-added">hola</p>');
+      const { conf, catalan } = makeDependentConf();
+      conf.snapshot = snapshot;
+      const connector = makeDntConnector();
+      const sourcePath = `${snapshot ? `/.snapshots/${snapshot}` : ''}/es/page.html`;
 
-    const { errors } = await checkWaitingLanguages(conf, connector, conf.urls, '/en');
+      const { errors } = await checkWaitingLanguages(conf, connector, conf.urls, '/en');
 
-    expect(connector.sendAllLanguages.called).to.be.false;
-    expect(catalan.translation.status).to.equal('waiting');
-    expect(catalan.waitingFor).to.include({ code: 'es' });
-    expect(errors).to.have.length(1);
-    expect(errors[0].error).to.equal('Catalan is waiting on Spanish: /page.html has unmerged changes. Please resolve before translating.');
+      expect(connector.sendAllLanguages.called).to.be.false;
+      expect(catalan.translation.status).to.equal('waiting');
+      expect(catalan.waitingFor).to.include({ code: 'es' });
+      expect(errors).to.have.length(1);
+      expect(errors[0].error).to.equal(`Catalan is waiting on Spanish: ${sourcePath} has unmerged changes. Please resolve before translating.`);
+    });
   });
 
   it('keeps the language waiting when a source page read rejects', async () => {

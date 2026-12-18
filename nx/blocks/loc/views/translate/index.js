@@ -97,7 +97,7 @@ export async function getUrls(
       if (content.includes('da-diff-added') || content.includes('da-diff-deleted')
         // TODO: Remove da-loc-* once we've migrated all regional edits to the new loc tags
         || content.includes('da-loc-added') || content.includes('da-loc-deleted')) {
-        url.error = `${url.daBasePath} has unmerged changes. Please resolve before translating.`;
+        url.error = `${url.daDestPath} has unmerged changes. Please resolve before translating.`;
         return;
       }
 
@@ -114,7 +114,7 @@ export async function getUrls(
           };
           url.content = await connector.dnt.addDnt(content, config, dntOpts);
         } catch (error) {
-          url.error = `Error adding DNT to ${url.daBasePath} - ${error.message}`;
+          url.error = `Error adding DNT to ${url.daDestPath} - ${error.message}`;
         }
       }
     };

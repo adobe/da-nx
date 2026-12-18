@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { render } from 'da-lit';
 import { setImsDetails } from '../../../../nx/utils/daFetch.js';
 import { saveErrorsToError } from '../../../../nx/blocks/loc/views/translate/translate.js';
+import '../../../../nx/blocks/loc/views/actions/actions.js';
 
 function createTranslateEl() {
   const el = document.createElement('nx-loc-translate');
@@ -158,13 +159,17 @@ describe('NxLocTranslate - Get status errors', () => {
     expect(el._message).to.equal(error);
   });
 
-  it('prefers a newer error from saving languages', async () => {
+  it('shows both the connector error and a newer error from saving languages', async () => {
     const saveError = { type: 'error', text: 'Save failed.' };
     const el = setup({ type: 'error', text: 'Status failed.' }, saveError);
 
     await el.handleGetStatus();
 
-    expect(el._message).to.equal(saveError);
+    expect(el._message).to.deep.equal({
+      text: 'Status failed.',
+      type: 'error',
+      items: ['Save failed.'],
+    });
   });
 
   it('clears the message when status had no error', async () => {
@@ -192,6 +197,126 @@ describe('NxLocTranslate - Get status errors', () => {
     });
     expect(el._getStatusBusy).to.equal(false);
     expect(persisted).to.equal(1);
+  });
+});
+
+describe('NxLocTranslate - combined status messages', () => {
+  [false, true].forEach((managed) => {
+    ['error', 'warning'].forEach((type) => {
+      it(`keeps a new ${type} callback with managed status ${managed}`, async () => {
+        const el = createTranslateEl();
+        const status = { text: 'Connector feedback.', type };
+        el._message = { ...status };
+        el._service = {
+          connector: {
+            supportsManagedStatus: managed,
+            getStatusAll: async () => el.handleMessage(status),
+          },
+        };
+        el.getBaseTranslationConf = async () => ({
+          langs: [],
+          actions: { saveState: async () => {} },
+        });
+        el.checkAndSaveLangs = async () => el.handleMessage(undefined);
+        el.handleSaveLangs = async () => {};
+
+        await el.handleGetStatus();
+
+        expect(el._message).to.equal(status);
+      });
+
+      it(`keeps a connector ${type} alongside waiting errors with managed status ${managed}`, async () => {
+        const el = createTranslateEl();
+        const status = {
+          text: type === 'error' ? 'Video delivery failed.' : 'GLaaS rate limit (HTTP 429). Try again later.',
+          type,
+          items: ['Connector detail.'],
+        };
+        const waiting = {
+          text: '8 source page errors are blocking dependent languages:',
+          type: 'error',
+          items: ['Waiting page 1', 'Waiting page 2', 'Waiting page 3', 'Waiting page 4', 'Waiting page 5', '…and 3 more.'],
+        };
+        const saveState = sinon.stub().resolves();
+        el._service = {
+          connector: {
+            supportsManagedStatus: managed,
+            getStatusAll: async () => {
+              if (managed) return { message: status };
+              el.handleMessage(status);
+              return undefined;
+            },
+          },
+        };
+        el.getBaseTranslationConf = async () => ({ langs: [], actions: { saveState } });
+        el.checkAndSaveLangs = async () => el.handleMessage(waiting);
+        el.handleSaveLangs = saveState;
+
+        await el.handleGetStatus();
+
+        expect(el._message).to.deep.equal({
+          text: status.text,
+          type: 'error',
+          items: [...status.items, waiting.text, ...waiting.items],
+        });
+        expect(saveState.calledOnce).to.be.true;
+        expect(el._getStatusBusy).to.be.false;
+      });
+
+      it(`keeps a connector ${type} when saving succeeds with managed status ${managed}`, async () => {
+        const el = createTranslateEl();
+        const status = { text: 'Connector feedback.', type };
+        el._service = {
+          connector: {
+            supportsManagedStatus: managed,
+            getStatusAll: async () => {
+              if (managed) return { message: status };
+              el.handleMessage(status);
+              return undefined;
+            },
+          },
+        };
+        el.getBaseTranslationConf = async () => ({
+          langs: [],
+          actions: { saveState: async () => {} },
+        });
+        el.checkAndSaveLangs = async () => el.handleMessage(undefined);
+        el.handleSaveLangs = async () => {};
+
+        await el.handleGetStatus();
+
+        expect(el._message).to.equal(status);
+      });
+    });
+
+    it(`shows connector feedback when saving throws with managed status ${managed}`, async () => {
+      const el = createTranslateEl();
+      const status = { text: 'Connector delivery failed.', type: 'error' };
+      el._service = {
+        connector: {
+          supportsManagedStatus: managed,
+          getStatusAll: async () => {
+            if (managed) return { message: status };
+            el.handleMessage(status);
+            return undefined;
+          },
+        },
+      };
+      el.getBaseTranslationConf = async () => ({
+        langs: [],
+        actions: { saveState: async () => {} },
+      });
+      el.checkAndSaveLangs = async () => { throw new Error('Save failed.'); };
+      el.handleSaveLangs = async () => {};
+
+      await el.handleGetStatus();
+
+      expect(el._message).to.deep.equal({
+        text: status.text,
+        type: 'error',
+        items: ['Save failed.'],
+      });
+    });
   });
 });
 
@@ -241,11 +366,142 @@ describe('NxLocTranslate - waiting language errors', () => {
     sinon.restore();
   });
 
-  it('shows an error when a dependent language source has unmerged changes', async () => {
+  [false, true].forEach((managed) => {
+    it(`clears a waiting error after pages are fixed with managed status ${managed}`, async () => {
+      const el = createTranslateEl();
+      const connector = {
+        supportsManagedStatus: managed,
+        getStatusAll: sinon.stub().resolves(),
+        dnt: { addDnt: async (c) => c },
+        sendAllLanguages: sinon.stub().resolves(),
+      };
+      const urls = [{ suppliedPath: '/en/page' }];
+      const catalan = {
+        name: 'Catalan',
+        code: 'ca',
+        waitingFor: { name: 'Spanish', code: 'es', location: '/es' },
+        translation: { status: 'waiting' },
+      };
+      const conf = {
+        org: 'org',
+        site: 'site',
+        urls,
+        langs: [{ name: 'Spanish', code: 'es', translation: { status: 'complete', saved: 1 } }, catalan],
+        options: {},
+        sourceLocations: ['/en'],
+        actions: { sendMessage: el.handleMessage.bind(el), saveState: async () => {} },
+      };
+      el._service = { connector };
+      el._translateLangs = [];
+      el._options = {};
+      el._urls = urls;
+      el.getBaseTranslationConf = async () => conf;
+      el.handleSaveLangs = async () => {};
+
+      await el.checkAndSaveLangs(conf);
+
+      const waiting = {
+        text: 'Catalan is waiting on Spanish: /es/page.html has unmerged changes. Please resolve before translating.',
+        type: 'error',
+      };
+      expect(connector.sendAllLanguages.called).to.be.false;
+      expect(el._message).to.deep.equal(waiting);
+
+      await el.handleGetStatus();
+
+      expect(el._message).to.deep.equal(waiting);
+      expect(connector.sendAllLanguages.called).to.be.false;
+
+      globalThis.fetch.callsFake(async (url) => {
+        if (url.includes('/.da/translate')) {
+          const json = async () => ({ config: { data: [] } });
+          return { ok: true, status: 200, headers: new Headers(), json };
+        }
+        return { ok: true, status: 200, headers: new Headers(), text: async () => '<p>hola</p>' };
+      });
+
+      await el.handleGetStatus();
+
+      expect(el._message).to.equal(undefined);
+      expect(connector.sendAllLanguages.calledOnce).to.be.true;
+      expect(catalan.waitingFor).to.equal(undefined);
+      expect(catalan.translation.status).to.equal('not started');
+    });
+  });
+
+  [
+    { pageCount: 5, languageCount: 1 },
+    { pageCount: 20, languageCount: 2 },
+  ].forEach(({ pageCount, languageCount }) => {
+    it(`lists at most five of ${pageCount * languageCount} waiting errors`, async () => {
+      const el = createTranslateEl();
+      const connector = {
+        dnt: { addDnt: async (content) => content },
+        sendAllLanguages: sinon.stub().resolves(),
+      };
+      const urls = Array.from({ length: pageCount }, (_, i) => ({ suppliedPath: `/en/page-${i}` }));
+      const dependents = [
+        { name: 'Catalan', code: 'ca' },
+        { name: 'Galician', code: 'gl' },
+      ].slice(0, languageCount).map((lang) => ({
+        ...lang,
+        waitingFor: { name: 'Spanish', code: 'es', location: '/es' },
+        translation: { status: 'waiting' },
+      }));
+      const conf = {
+        org: 'org',
+        site: 'site',
+        urls,
+        langs: [{ name: 'Spanish', code: 'es', translation: { status: 'complete', saved: pageCount } }, ...dependents],
+        options: {},
+        sourceLocations: ['/en'],
+      };
+      el._service = { connector };
+      el._translateLangs = [];
+      el._options = {};
+      el._urls = urls;
+
+      await el.checkAndSaveLangs(conf);
+
+      const total = pageCount * languageCount;
+      const items = Array.from({ length: 5 }, (_, i) => (
+        `Catalan is waiting on Spanish: /es/page-${i}.html has unmerged changes. Please resolve before translating.`
+      ));
+      if (total > 5) items.push(`…and ${total - 5} more.`);
+      expect(el._message).to.deep.equal({
+        text: `${total} source page errors are blocking dependent languages:`,
+        type: 'error',
+        items,
+      });
+      expect(connector.sendAllLanguages.called).to.be.false;
+      expect(dependents.every((lang) => lang.translation.status === 'waiting')).to.be.true;
+
+      const actions = document.createElement('nx-loc-actions');
+      actions.message = el._message;
+      const root = document.createElement('div');
+      render(actions.renderMessage(), root);
+
+      expect(root.querySelector('.message > p').textContent).to.equal(el._message.text);
+      expect([...root.querySelectorAll('li')].map((li) => li.textContent)).to.deep.equal(items);
+    });
+  });
+
+  it('keeps dependent submission failures alongside blocked source errors', async () => {
     const el = createTranslateEl();
+    globalThis.fetch.callsFake(async (url) => {
+      if (url.includes('/.da/translate')) {
+        const json = async () => ({ config: { data: [] } });
+        return { ok: true, status: 200, headers: new Headers(), json };
+      }
+      const html = url.includes('/es/') ? '<p>hola</p>' : '<p class="da-diff-added">bonjour</p>';
+      return { ok: true, status: 200, headers: new Headers(), text: async () => html };
+    });
     const connector = {
-      dnt: { addDnt: async (c) => c },
-      sendAllLanguages: sinon.stub().resolves(),
+      dnt: { addDnt: async (content) => content },
+      sendAllLanguages: sinon.stub().callsFake(async ({ actions }) => {
+        actions.sendMessage({ text: 'Unable to submit Catalan.', type: 'error', items: ['Upload failed.'] });
+        actions.sendMessage({ text: 'Checking remaining languages' });
+      }),
     };
     const urls = [{ suppliedPath: '/en/page' }];
     const catalan = {
@@ -254,13 +510,25 @@ describe('NxLocTranslate - waiting language errors', () => {
       waitingFor: { name: 'Spanish', code: 'es', location: '/es' },
       translation: { status: 'waiting' },
     };
+    const canadianFrench = {
+      name: 'Canadian French',
+      code: 'fr-ca',
+      waitingFor: { name: 'French', code: 'fr', location: '/fr' },
+      translation: { status: 'waiting' },
+    };
     const conf = {
       org: 'org',
       site: 'site',
       urls,
-      langs: [{ name: 'Spanish', code: 'es', translation: { status: 'complete', saved: 1 } }, catalan],
+      langs: [
+        { name: 'Spanish', code: 'es', translation: { status: 'complete', saved: 1 } },
+        { name: 'French', code: 'fr', translation: { status: 'complete', saved: 1 } },
+        catalan,
+        canadianFrench,
+      ],
       options: {},
       sourceLocations: ['/en'],
+      actions: { sendMessage: el.handleMessage.bind(el), saveState: async () => {} },
     };
     el._service = { connector };
     el._translateLangs = [];
@@ -269,10 +537,16 @@ describe('NxLocTranslate - waiting language errors', () => {
 
     await el.checkAndSaveLangs(conf);
 
-    expect(connector.sendAllLanguages.called).to.be.false;
+    expect(connector.sendAllLanguages.calledOnce).to.be.true;
+    expect(catalan.translation.status).to.equal('waiting');
+    expect(canadianFrench.translation.status).to.equal('waiting');
     expect(el._message).to.deep.equal({
-      text: 'Catalan is waiting on Spanish: /page.html has unmerged changes. Please resolve before translating.',
+      text: 'Unable to submit Catalan.',
       type: 'error',
+      items: [
+        'Upload failed.',
+        'Canadian French is waiting on French: /fr/page.html has unmerged changes. Please resolve before translating.',
+      ],
     });
   });
 });

@@ -188,6 +188,56 @@ describe('getUrls', () => {
     expect(result[0].content).to.be.undefined;
   });
 
+  [undefined, 's1'].forEach((snapshot) => {
+    const sourcePath = `${snapshot ? `/.snapshots/${snapshot}` : ''}/en/page.html`;
+
+    it(`names the source file with unmerged changes at ${sourcePath}`, async () => {
+      globalThis.fetch = makeFetchStub({ delay: 0 });
+      globalThis.fetch.withArgs(sinon.match('/en/page.html')).resolves({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: async () => '<p class="da-diff-added">hello</p>',
+      });
+
+      const { urls } = await getUrls(
+        ORG,
+        SITE,
+        makeService(),
+        '/en',
+        '/en',
+        [{ suppliedPath: '/en/page' }],
+        true,
+        snapshot,
+      );
+
+      expect(globalThis.fetch.calledWithMatch(`/source/${ORG}/${SITE}${sourcePath}`)).to.be.true;
+      expect(urls[0].error).to.equal(`${sourcePath} has unmerged changes. Please resolve before translating.`);
+      expect(urls[0].content).to.be.undefined;
+    });
+
+    it(`names the source file when DNT fails at ${sourcePath}`, async () => {
+      globalThis.fetch = makeFetchStub({ delay: 0 });
+      const addDnt = sinon.stub().rejects(new Error('DNT failed'));
+      const service = { connector: { dnt: { addDnt } } };
+
+      const { urls } = await getUrls(
+        ORG,
+        SITE,
+        service,
+        '/en',
+        '/en',
+        [{ suppliedPath: '/en/page' }],
+        true,
+        snapshot,
+      );
+
+      expect(globalThis.fetch.calledWithMatch(`/source/${ORG}/${SITE}${sourcePath}`)).to.be.true;
+      expect(urls[0].error).to.equal(`Error adding DNT to ${sourcePath} - DNT failed`);
+      expect(addDnt.firstCall.args[2].path).to.equal('/page.html');
+    });
+  });
+
   describe('DNT document path', () => {
     const run = async (suppliedPath, snapshot) => {
       globalThis.fetch = makeFetchStub({ delay: 0 });
