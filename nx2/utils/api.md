@@ -91,6 +91,15 @@ Auth is handled inside `daFetch`:
 
 Callers don't usually need to think about this — using a namespace method handles it transparently.
 
+### A caller's own fetch
+
+Code without an IMS session of its own, such as a DA SDK plugin in the editor's iframe, passes the SDK's authenticated fetch as `fetch`. `daFetch` then sends the request through it, skips `loadIms()` and attaches no token; `referrerPolicy`, `redirect` and `resp.permissions` work as above. `isHlx6` and every `source`, `versions` and `org.listSites` method take the same `fetch` and use it for all of their requests, the hlx6 ping included.
+
+```js
+const { actions } = await DA_SDK;
+const resp = await source.get('/org/site/page.html', { fetch: actions.daFetch });
+```
+
 ---
 
 ## hlx6 (upgrade) detection
@@ -100,6 +109,8 @@ const upgraded = await isHlx6('adobe', 'aem-boilerplate');
 ```
 
 `isHlx6(org, site)` returns a `Promise<boolean>`. It memoizes per `(org, site)` in module memory and persists positive results in `localStorage` under the key `hlx6-upgrade`. Detection works by pinging `${HLX_ADMIN}/ping/{org}/{site}` and looking for the `x-api-upgrade-available` header.
+
+`isHlx6(org, site, { fetch })` sends the ping through `fetch` (see [A caller's own fetch](#a-callers-own-fetch)). The first call for a site is the one that pings; later calls get its result, or its error, whichever `fetch` they pass.
 
 Returns `false` without a ping when `site` is missing or `.da` (org-level paths such as `/{org}/.da/...`).
 
@@ -114,8 +125,8 @@ Document CRUD on `source` paths. Bridges DA's `/source` and AEM's `/sites/{site}
 
 | Method         | Signature                                                                                     | Notes                                                                                                                                                                                          |
 | -------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get`          | `({ org, site, path })` or `(fullPath)`                                                       | GET — raw `Response`.                                                                                                                                                                          |
-| `list`         | `({ org, site, path?, continuationToken? })` or `(fullPath, { continuationToken? })`            | List a folder. Returns `{ ok, items, continuationToken, permissions }` (normalized — items match legacy DA shape regardless of server). Pass `{ org }` (no site) to list at org level — merges DA-legacy folders (`${DA_ADMIN}/list/{org}`) with hlx6 source-bus sites (`org.listSites`), deduped by name. Only DA paginates; `org.listSites` is only queried on the first page (no `continuationToken`). Bulk lists paginate — pass `continuationToken` back into the next call. |
+| `get`          | `({ org, site, path, cachebust?, opts? })` or `(fullPath, { cachebust?, opts? })`             | GET — raw `Response`. `opts` is passed to `fetch` (e.g. `signal`, extra headers).                                                                                                                                                                          |
+| `list`         | `({ org, site, path?, continuationToken? })` or `(fullPath, { continuationToken? })`            | List a folder. Returns `{ ok, items, continuationToken, permissions }` (normalized — items match legacy DA shape regardless of server), plus `status` when a site-level listing fails (hlx6 answers 404 for a missing folder, DA an empty list). Pass `{ org }` (no site) to list at org level — merges DA-legacy folders (`${DA_ADMIN}/list/{org}`) with hlx6 source-bus sites (`org.listSites`), deduped by name. Only DA paginates; `org.listSites` is only queried on the first page (no `continuationToken`). Bulk lists paginate — pass `continuationToken` back into the next call. |
 | `save`         | `({ org, site, path, body })` or `(fullPath, { body })`                                       | Upload — raw `Response`. POST for both branches. **DA-legacy**: wraps `body` as a Blob in `multipart/form-data` field `data`, with the Blob's type set from the path extension via `TYPE_MAP`. **hlx6**: sends `body` raw (string, Blob, or File); `Content-Type` is set from the path extension via `TYPE_MAP` and overrides any auto-applied Blob type. Extensions not in `TYPE_MAP` send no `Content-Type`. On success, `resp.json()` is normalized to DA's `{ source: { contentUrl } }` shape (`contentUrl` = the written source URL), since the hlx6 endpoint returns an empty body; non-ok responses pass through unchanged. |
 | `getMetadata`  | `({ org, site, path })` or `(fullPath)`                                                       | HEAD — raw `Response`. Value is in `resp.headers` (`doc-id`, `last-modified`, etc.).                                                                                                          |
 | `delete`       | `({ org, site, path, continuationToken? })` or `(fullPath, { continuationToken? })`           | DELETE — raw `Response` (typically 204). For recursive folder deletion use `deleteFolder`.                                                                                                    |
@@ -285,9 +296,9 @@ Organization-level operations. hlx6-only (no DA-legacy fallback exists at org le
 Resource status (preview + live combined view). **Single-path only** — H6 has no bulk status endpoint.
 
 
-| Method | Signature                               | Notes                                                |
-| ------ | --------------------------------------- | ---------------------------------------------------- |
-| `get`  | `({ org, site, path })` or `(fullPath)` | GET `/status/{path}`. Returns raw `Response`.        |
+| Method | Signature                                                 | Notes                                                                                      |
+| ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `get`  | `({ org, site, path, opts? })` or `(fullPath, { opts? })` | GET `/status/{path}`. Returns raw `Response`. `opts` is passed to `fetch` (e.g. `signal`). |
 
 
 ### URL shapes
@@ -476,7 +487,7 @@ For a boolean ok-check on a `Response`-returning method, destructure directly wi
 
 Fire-and-forget GET to `${DA_ADMIN}/logout`. Returns nothing.
 
-### `daFetch({ url, opts?, redirect? })`
+### `daFetch({ url, opts?, redirect?, fetch? })`
 
 The low-level fetch primitive. Most callers shouldn't use it directly — namespace methods handle URL construction, body shaping, and routing. Reach for `daFetch` only when you need to hit an endpoint not covered by a namespace.
 
@@ -520,7 +531,7 @@ if (!ok) return;
 
 **Special return shapes:**
 
-- `daFetch` returns `{}` (empty object) when no IMS access token is available.
+- `daFetch` returns `{}` (empty object) when no IMS access token is available and no `fetch` is passed.
 - `config.getAggregated` returns `{ error: 'Requires Helix 6 upgrade', status: 501 }` when the site isn't hlx6.
 
 **`console.error` on bad args:** when an invalid first argument is passed (missing `org`), the module logs a console error but doesn't throw — the bad call still flows through and produces a malformed URL that the server will reject. The console message is the only signal from the client side; rely on the server's response status for handling.

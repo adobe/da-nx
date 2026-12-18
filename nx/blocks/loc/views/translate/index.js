@@ -1,6 +1,4 @@
-import { DA_ADMIN } from '../../../../../nx2/utils/utils.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
 
 import {
   copy,
@@ -10,9 +8,25 @@ import {
   findSourceLocation,
   getProjectSourceLocations,
 } from '../../utils/utils.js';
+import { getSource } from '../../utils/source.js';
+import { isStructuredContent } from '../../dnt/structuredContent.js';
 import { MAX_CONCURRENT_READS, MAX_CONCURRENT_WRITES } from '../../project/index.js';
 
 let CONNECTOR;
+
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+async function readSchema(org, site, name) {
+  const resp = await getSource(`/${org}/${site}/.da/forms/schemas/${name}.json`);
+  if (!resp.ok) throw new Error(`Can't read the schema ${name} (${resp.status}).`);
+  return resp.json();
+}
 
 export async function setupConnector(service) {
   const serviceName = service.name.toLowerCase().replaceAll(' ', '-');
@@ -54,14 +68,27 @@ export async function getUrls(
 
   // Only fetch the content if needed
   if (fetchContent) {
-    const config = await fetchConfig(org, site);
+    const config = connector ? await fetchConfig(org, site) : undefined;
+    if (config?.loadError) {
+      formattedUrls.forEach((url) => { url.error = config.loadError; });
+      return { urls: formattedUrls };
+    }
+    const schemas = new Map();
+    const getSchema = (content) => {
+      const json = parseJson(content);
+      if (!isStructuredContent(json)) return undefined;
+      const name = json.metadata?.schemaName;
+      if (!name) throw new Error('It has no schemaName in its metadata.');
+      if (!schemas.has(name)) schemas.set(name, readSchema(org, site, name));
+      return schemas.get(name);
+    };
 
     // Fetch the content and add DNT
     const fetchUrl = async (url) => {
-      const opts = { headers: { 'Cache-Control': 'no-cache' } };
-      const resp = await daFetch({ url: `${DA_ADMIN}/source/${org}/${site}${url.daDestPath}`, opts });
+      const resp = await getSource(`/${org}/${site}${url.daDestPath}`, { noCache: true })
+        .catch((error) => ({ error }));
       if (!resp.ok) {
-        url.error = `Error fetching content from ${url.daDestPath} - ${resp.status}`;
+        url.error = `Error fetching content from ${url.daDestPath} - ${resp.error?.message ?? resp.status}`;
         return;
       }
 
@@ -81,7 +108,10 @@ export async function getUrls(
       url.content = content;
       if (connector) {
         try {
-          const dntOpts = { fileType, path: url.daBasePath.slice(snapshotPrefix.length) };
+          const schema = fileType === 'json' ? await getSchema(content) : undefined;
+          const dntOpts = {
+            fileType, path: url.daBasePath.slice(snapshotPrefix.length), ...(schema && { schema }),
+          };
           url.content = await connector.dnt.addDnt(content, config, dntOpts);
         } catch (error) {
           url.error = `Error adding DNT to ${url.daBasePath} - ${error.message}`;
@@ -261,7 +291,7 @@ export async function copySourceLangs(
 
     const copyFn = overwrite ? copy.overwriteCopy : copy.mergeCopy;
     const resp = await copyFn({ sourceContent: url.content, destination }, title);
-    url.status = resp.status;
+    url.saved = !!resp?.ok;
   };
 
   for (const [idx, lang] of langs.entries()) {
@@ -284,7 +314,7 @@ export async function copySourceLangs(
     });
 
     await Promise.allSettled(langUrls.map((url) => queue.push(url)));
-    const success = langUrls.filter((url) => url.status === 200).length;
+    const success = langUrls.filter((url) => url.saved).length;
     lang.copy = {
       saved: success,
       status: success === langUrls.length ? 'complete' : 'error',
@@ -361,10 +391,16 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     baseUrls,
     true,
   );
+  const { sendMessage, saveState } = conf.actions;
+  const unread = urls.filter((url) => url.error);
+  if (unread.length) {
+    const reasons = unread.map((url) => url.error).join(', ');
+    sendMessage({ text: `Unable to submit ${lang.name}: ${reasons}`, type: 'error' });
+    return;
+  }
   lang.translation.status = 'not started';
   delete lang.waitingFor;
 
-  const { sendMessage, saveState } = conf.actions;
   let failed = false;
 
   // Connectors persist the options they are given; keep the project's own source language.

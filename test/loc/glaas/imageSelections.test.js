@@ -5,6 +5,7 @@ import {
   parseSelections,
   writeSelections,
   mergeSelections,
+  toHref,
 } from '../../../nx/blocks/loc/connectors/glaas/imageSelections.js';
 
 describe('imageSelections', () => {
@@ -35,6 +36,20 @@ describe('imageSelections', () => {
       expect(isEligibleMultimodalImageUrl('data:image/png;base64,abc')).to.be.false;
       expect(isEligibleMultimodalImageUrl('')).to.be.false;
       expect(isEligibleMultimodalImageUrl(undefined)).to.be.false;
+    });
+  });
+
+  describe('toHref', () => {
+    it('reads a page-relative media bus ref as the media url at the root of the given site', () => {
+      const site = { org: 'org', site: 'site' };
+      expect(toHref('./media_1a2b3c.png#width=10&height=5', site))
+        .to.equal('https://main--site--org.aem.page/media_1a2b3c.png#width=10&height=5');
+      expect(toHref('../media_1a2b3c.jpg', site)).to.equal('https://main--site--org.aem.page/media_1a2b3c.jpg');
+    });
+
+    it('leaves other relative srcs, and media refs without a site, unresolved', () => {
+      expect(toHref('./media_1a2b3c.png')).to.equal(undefined);
+      expect(toHref('./hero.png', { org: 'org', site: 'site' })).to.equal(undefined);
     });
   });
 

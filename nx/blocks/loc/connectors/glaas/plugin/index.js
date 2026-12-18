@@ -1,6 +1,7 @@
 import { DA_ORIGIN } from '../../../../../public/utils/constants.js';
 import { getLivePreviewDomain } from '../../../../../utils/utils.js';
 import { previewLogin } from '../../../../../../nx2/utils/site-origin.js';
+import { checkSite, getSource, saveSource } from '../../../utils/source.js';
 import {
   isEligibleMultimodalImageUrl, parseSelections, writeSelections, mergeSelections, toHref,
   parseAemPageHost, aemPageToPreviewDaLiveUrl,
@@ -8,13 +9,20 @@ import {
 import { collectMultimodalVideoUrls } from '../videoAssets.js';
 import { parseVideoSelections, writeVideoSelections } from '../videoSelections.js';
 
-function buildSourceUrl({ org, site, path }) {
-  return `${DA_ORIGIN}/source/${org}/${site}${path}.html`;
+const pagePath = ({ org, site, path }) => `/${org}/${site}${path}.html`;
+
+function buildSourceUrl(page) {
+  return `${DA_ORIGIN}/source${pagePath(page)}`;
 }
 
-export async function fetchPageHtml({ org, site, path, token }) {
+// Helix 6 sites read and save through the source bus; legacy DA sites keep admin.da.live.
+export async function fetchPageHtml({
+  org, site, path, token, fetch: sdkFetch,
+}) {
   const opts = { headers: { Authorization: `Bearer ${token}` } };
-  const resp = await fetch(buildSourceUrl({ org, site, path }), opts);
+  const resp = await (await checkSite(org, site, { fetch: sdkFetch })
+    ? getSource(pagePath({ org, site, path }), { fetch: sdkFetch })
+    : fetch(buildSourceUrl({ org, site, path }), opts));
   if (!resp.ok) return null;
   return resp.text();
 }
@@ -44,7 +52,13 @@ async function fetchAuthenticatedThumbnail(href, token) {
   }
 }
 
-async function savePageHtml({ org, site, path, token, html }) {
+async function savePageHtml({
+  org, site, path, token, fetch: sdkFetch, html,
+}) {
+  if (await checkSite(org, site, { fetch: sdkFetch })) {
+    const resp = await saveSource(pagePath({ org, site, path }), html, { fetch: sdkFetch });
+    return { ok: resp.ok, status: resp.status };
+  }
   const blob = new Blob([html], { type: 'text/html' });
   const body = new FormData();
   body.append('data', blob);
@@ -53,17 +67,21 @@ async function savePageHtml({ org, site, path, token, html }) {
   return { ok: resp.ok, status: resp.status };
 }
 
+// The media bus names every image media_<hash>, which authors can't rename. GLaaS accepts
+// underscores, so these names pass.
+const MEDIA_BUS_NAME = /^media_[0-9a-f]+\.[A-Za-z0-9]+$/i;
+
 function followsImageNamingGuidelines(href) {
   try {
     const filename = decodeURIComponent(new URL(href).pathname.split('/').pop());
-    return /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
+    return MEDIA_BUS_NAME.test(filename) || /^[A-Za-z0-9-]+\.[A-Za-z0-9]+$/.test(filename);
   } catch {
     return false;
   }
 }
 
 /** One row per <img> found on the page, deduped by normalized src. */
-export function buildImageRows(htmlOrDoc) {
+export function buildImageRows(htmlOrDoc, { org, site } = {}) {
   const doc = typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
     : htmlOrDoc;
@@ -72,13 +90,13 @@ export function buildImageRows(htmlOrDoc) {
   const rows = [];
   [...doc.querySelectorAll('img[src]')].forEach((img) => {
     const src = img.getAttribute('src');
-    const href = toHref(src) ?? src;
+    const href = toHref(src, { org, site }) ?? src;
     if (seen.has(href)) return;
     seen.add(href);
     // Display-only: an aem.page thumbnail src needs the preview.da.live cookie to render
     // as an <img>. The row's own `src` (used for marking/writing) is never touched.
     const previewHost = parseAemPageHost(href);
-    const supported = isEligibleMultimodalImageUrl(src);
+    const supported = isEligibleMultimodalImageUrl(href);
     const validName = followsImageNamingGuidelines(href);
     rows.push({
       src: href,
@@ -152,9 +170,12 @@ function mergeVideoSelections({ doc, initialRows, currentRows }) {
 
 // Re-fetches before writing so a concurrent change elsewhere survives (see mergeSelections).
 export async function saveSelections({
-  org, site, path, token, initialRows, currentRows, initialVideoRows, currentVideoRows,
+  org, site, path, token, fetch: sdkFetch,
+  initialRows, currentRows, initialVideoRows, currentVideoRows,
 }) {
-  const latestHtml = await fetchPageHtml({ org, site, path, token });
+  const latestHtml = await fetchPageHtml({
+    org, site, path, token, fetch: sdkFetch,
+  });
   if (latestHtml === null) return { error: 'Could not fetch the latest page content.' };
 
   const latestDoc = new DOMParser().parseFromString(latestHtml, 'text/html');
@@ -175,5 +196,7 @@ export async function saveSelections({
       currentRows: currentVideoRows,
     }))
     : imageHtml;
-  return savePageHtml({ org, site, path, token, html: updatedHtml });
+  return savePageHtml({
+    org, site, path, token, fetch: sdkFetch, html: updatedHtml,
+  });
 }

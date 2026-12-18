@@ -196,6 +196,66 @@ describe('nx-picker swatch', () => {
   });
 });
 
+describe('nx-picker close event', () => {
+  afterEach(() => {
+    document.querySelectorAll('.picker-wrapper').forEach((el) => el.remove());
+  });
+
+  async function createWrappedPicker({ ignoreFocus } = {}) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'picker-wrapper';
+    const el = document.createElement('nx-picker');
+    el.items = ITEMS;
+    el.value = 'blue';
+    if (ignoreFocus) el.ignoreFocus = true;
+    wrapper.append(el);
+    document.body.append(wrapper);
+    await el.updateComplete;
+    const closes = [];
+    wrapper.addEventListener('close', (e) => closes.push(e));
+    return { wrapper, el, closes, trigger: el.shadowRoot.querySelector('.picker-trigger') };
+  }
+
+  async function openPicker(el, trigger) {
+    const toggled = new Promise((resolve) => {
+      el.shadowRoot.querySelector('nx-popover').addEventListener('toggle', resolve, { once: true });
+    });
+    trigger.click();
+    await toggled;
+    await new Promise(requestAnimationFrame);
+  }
+
+  it('keeps its popover close event inside the picker and returns focus to the trigger', async () => {
+    const { el, closes, trigger } = await createWrappedPicker();
+    await openPicker(el, trigger);
+    expect(el.shadowRoot.activeElement.dataset.value).to.equal('blue');
+
+    await sendKeys({ press: 'Escape' });
+    await el.updateComplete;
+
+    expect(el.open).to.be.false;
+    expect(el.shadowRoot.activeElement).to.equal(trigger);
+    expect(trigger.getAttribute('aria-expanded')).to.equal('false');
+    expect(closes).to.have.length(0);
+  });
+
+  it('leaves focus where it is when closed while focus is outside the list', async () => {
+    const { wrapper, el, closes, trigger } = await createWrappedPicker({ ignoreFocus: true });
+    const input = document.createElement('input');
+    wrapper.append(input);
+    input.focus();
+    await openPicker(el, trigger);
+    expect(document.activeElement === input, 'opening keeps focus on the outside input').to.be.true;
+
+    el.close();
+    await el.updateComplete;
+
+    expect(el.open).to.be.false;
+    expect(document.activeElement === input, 'focus stays on the outside input').to.be.true;
+    expect(closes).to.have.length(0);
+  });
+});
+
 describe('nx-picker multiple', () => {
   afterEach(() => {
     document.querySelectorAll('nx-picker').forEach((el) => el.remove());

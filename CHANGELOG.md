@@ -1,3 +1,123 @@
+## [1.82.13](https://github.com/adobe/da-nx/compare/v1.82.12...v1.82.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* **api:** clean file names for hlx6 media uploads ([#1173](https://github.com/adobe/da-nx/issues/1173)) ([0d74f8b](https://github.com/adobe/da-nx/commit/0d74f8b56c5553928e6fb599463bb6f595602d10))
+* **popover:** keep Escape and picker close inside parent dialogs ([a76306c](https://github.com/adobe/da-nx/commit/a76306c752292dc42e2484c7a4ebe76533024419))
+
+## [1.82.12](https://github.com/adobe/da-nx/compare/v1.82.11...v1.82.12) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** keep earlier helix 6 image translations on overwrite and merge ([#1115](https://github.com/adobe/da-nx/issues/1115)) ([b4f0e19](https://github.com/adobe/da-nx/commit/b4f0e1903c42133707b9a0d3cb44b40286afc8ee))
+
+## [1.82.11](https://github.com/adobe/da-nx/compare/v1.82.10...v1.82.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** use the source bus on Helix 6 sites ([#1082](https://github.com/adobe/da-nx/issues/1082)) ([0b47b24](https://github.com/adobe/da-nx/commit/0b47b24d10d13921b62f3d9a78ccaeaea87fd1d3))
+
+## [1.82.10](https://github.com/adobe/da-nx/compare/v1.82.9...v1.82.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* **chat-ao:** show a notice when an MCP server can't sign in ([#1165](https://github.com/adobe/da-nx/issues/1165)) ([66e77d9](https://github.com/adobe/da-nx/commit/66e77d9798c1c4398e113cac8e0a90c1815cbfea)), closes [Adobe-AEM-Sites/aem-sites-claudebridge#573](https://github.com/Adobe-AEM-Sites/aem-sites-claudebridge/issues/573)
+
+## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** retry opening a document after an exception ([#1075](https://github.com/adobe/da-nx/issues/1075)) ([5ddbbb0](https://github.com/adobe/da-nx/commit/5ddbbb0779c94298f0bf6cdb851fd22f981e5131))
+
+## [1.82.8](https://github.com/adobe/da-nx/compare/v1.82.7...v1.82.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** retry only on HTTP 429 ([#1142](https://github.com/adobe/da-nx/issues/1142)) ([4a70ca3](https://github.com/adobe/da-nx/commit/4a70ca33b92e05b9337eb668dcdd158f334f90f7))
+
+## [1.82.7](https://github.com/adobe/da-nx/compare/v1.82.6...v1.82.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* expose config permissions from the shared config cache ([#1156](https://github.com/adobe/da-nx/issues/1156)) ([12056f0](https://github.com/adobe/da-nx/commit/12056f0c13babf586661f98f270fa65b101ec5ce))
+
+## [1.82.6](https://github.com/adobe/da-nx/compare/v1.82.5...v1.82.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** hide shadowed site skills from the / menu ([#1153](https://github.com/adobe/da-nx/issues/1153)) ([0d7183f](https://github.com/adobe/da-nx/commit/0d7183f50e064bdeb5836b9ca09fed79816d23a3))
+
+## [1.82.5](https://github.com/adobe/da-nx/compare/v1.82.4...v1.82.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **bulk:** batch requests and send version and index to helix 6 ([#1150](https://github.com/adobe/da-nx/issues/1150)) ([2fb47be](https://github.com/adobe/da-nx/commit/2fb47be4ea63392097db5e39cdd5a8616cfcfed3))
+
+## [1.82.4](https://github.com/adobe/da-nx/compare/v1.82.3...v1.82.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **converters:** keep image src relative when stripping the size hash ([#1143](https://github.com/adobe/da-nx/issues/1143)) ([8d5428a](https://github.com/adobe/da-nx/commit/8d5428ac1581391b1281619a6c86f8cfbf534a5a)), closes [#width](https://github.com/adobe/da-nx/issues/width) [#width](https://github.com/adobe/da-nx/issues/width)
+
+## [1.82.3](https://github.com/adobe/da-nx/compare/v1.82.2...v1.82.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** pace helix 6 fragment reads and list the pages a scan can't read ([#1114](https://github.com/adobe/da-nx/issues/1114)) ([0d68948](https://github.com/adobe/da-nx/commit/0d689488701eb993fa12c26a98a3c18d42a6a219))
+
+## [1.82.2](https://github.com/adobe/da-nx/compare/v1.82.1...v1.82.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat:** route users without an IMS org to da-agent, not CMA ([#1152](https://github.com/adobe/da-nx/issues/1152)) ([a4f4859](https://github.com/adobe/da-nx/commit/a4f48599ce9c2330d90e6c9c942d282e29815415)), closes [#1121](https://github.com/adobe/da-nx/issues/1121) [#89](https://github.com/adobe/da-nx/issues/89)
+
+## [1.82.1](https://github.com/adobe/da-nx/compare/v1.82.0...v1.82.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **quick-edit:** show the status code on preview errors ([#1073](https://github.com/adobe/da-nx/issues/1073)) ([7522022](https://github.com/adobe/da-nx/commit/7522022c500ddfd2683a41b70c4058085547b9f2))
+
+# [1.82.0](https://github.com/adobe/da-nx/compare/v1.81.3...v1.82.0) (2026-12-16)
+
+
+### Features
+
+* **api:** let callers pass their own fetch to daFetch, source and versions ([#1145](https://github.com/adobe/da-nx/issues/1145)) ([9fcecde](https://github.com/adobe/da-nx/commit/9fcecde21e749a73e73789fa0dbb903cbce3f8f4))
+
+## [1.81.3](https://github.com/adobe/da-nx/compare/v1.81.2...v1.81.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **chat-ao:** scope the CMA resume pointer to the signed-in user ([#1151](https://github.com/adobe/da-nx/issues/1151)) ([65411ac](https://github.com/adobe/da-nx/commit/65411acb5bc67a502deb6f48666550f9c10d4194))
+
+## [1.81.2](https://github.com/adobe/da-nx/compare/v1.81.1...v1.81.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **snapshot-admin:** give a new snapshot the org and site of its list ([#1118](https://github.com/adobe/da-nx/issues/1118)) ([2546fac](https://github.com/adobe/da-nx/commit/2546fac6dae24fc3b4afb94ecaadb1f792a0dc98))
+
+## [1.81.1](https://github.com/adobe/da-nx/compare/v1.81.0...v1.81.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* update RUM loader ([#1147](https://github.com/adobe/da-nx/issues/1147)) ([11cbbdc](https://github.com/adobe/da-nx/commit/11cbbdc5a73ecba022d11c06adce193373742991))
+
 # [1.81.0](https://github.com/adobe/da-nx/compare/v1.80.3...v1.81.0) (2026-12-15)
 
 
