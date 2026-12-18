@@ -25,7 +25,8 @@ export function getQuickEditPreviewSrc(href) {
   return url.href;
 }
 
-const PAGE_HOST = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.(?:aem\.page|preview\.da\.live)$/;
+const NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
+const PAGE_HOST = new RegExp(`^${NAME}--(${NAME})--(${NAME})\\.(?:aem\\.page|preview\\.da\\.live)$`);
 
 export function withPageDefaults({ detail, href }) {
   if (detail.config?.mountpoint) return detail;

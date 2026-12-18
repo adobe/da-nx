@@ -23,10 +23,10 @@ by one of two different hosts, depending on how it's loaded:
   ProseMirror/Yjs doc and plays the host role. On any other page (for example a
   `preview.da.live` page opened top-level, or a site's own loader on another host),
   `quick-edit.js` embeds the portal directly and the page itself talks to it.
-  The portal's `INIT` needs `config.mountpoint` and `location.pathname`. A site loader
-  passes them; when the payload has no mountpoint (`?quick-edit=on` or a branch name)
-  on a `<ref>--<site>--<org>.aem.page` or `.preview.da.live` page, `quick-edit.js`
-  sets `https://content.da.live/<org>/<site>/` and the page's own path.
+  The portal's `INIT` needs `config.mountpoint` and `location.pathname`. When the payload
+  has no mountpoint (`?quick-edit=on` or a branch name), `quick-edit.js` derives
+  `https://content.da.live/<org>/<site>/` from a `<ref>--<site>--<org>.aem.page` or
+  `.preview.da.live` host, and uses the page's path when the payload has no location.
 - **da-live-embedded** (`?controller=parent`): `quick-edit.js` skips the nested iframe
   and treats `window.parent` (da-live's `ew-editor-wysiwyg.js`) as the host. da-live's
   `ew-editor-doc.js` / `blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js` play

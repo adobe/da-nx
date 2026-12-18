@@ -120,6 +120,8 @@ describe('standalone quick-edit shell', () => {
       'https://main--site--org.aem.live/path?quick-edit=on',
       'https://da.live/plugins/quick-edit',
       'https://site--org.aem.page/path?quick-edit=on',
+      'https://main--a--b--c.aem.page/path?quick-edit=on',
+      'https://main--site---org.preview.da.live/path?quick-edit=on',
       'http://localhost:3000/path?quick-edit=on',
     ].forEach((href) => {
       const detail = {};
