@@ -1025,6 +1025,30 @@ describe('regionalDiff with content written outside the editor', () => {
     expect(marks(main)).to.deep.equal(['+Eigener Text']);
   });
 
+  it('still brings back pictures of one paragraph rejected one by one in Smart Overwrite', async () => {
+    const IMG_B = 'https://example.com/media/b.png';
+    const upstream = `<p><picture><img src="${IMG}" alt="A"></picture><picture><img src="${IMG_B}" alt="B"></picture></p><p>Keep</p>`;
+    const editorHash = (alt, src) => getDiffHash(`<picture><source srcset="${src}"><source media="(min-width: 600px)" srcset="${src}"><img alt="${alt}" loading="lazy" src="${src}"></picture>`);
+    const rejected = [editorHash('A', IMG), editorHash('B', IMG_B)];
+    const alts = (el) => [...el.querySelectorAll('img')].map((img) => img.alt);
+
+    const merged = await regionalDiff(toDoc(upstream), toDoc('<p>Keep</p>'), [], rejected);
+    expect(alts(merged)).to.deep.equal([]);
+
+    const copy = await removeRejectedBlocks({
+      doc: toDoc(upstream), rejected, site: 'site', config: {},
+    });
+    expect(alts(copy.querySelector('main'))).to.deep.equal(['A', 'B']);
+
+    const base = await getBlockHashes({ doc: toDoc('<p>Keep</p>'), site: 'site', config: {} });
+    const { html } = await smartMerge({
+      site: 'site', config: {}, base, source: toDoc(upstream), dest: toDoc('<p>Keep</p>'), rejected,
+    });
+    const result = document.createElement('main');
+    result.innerHTML = html;
+    expect(alts(result)).to.deep.equal(['A', 'B']);
+  });
+
   it('still marks blocks with a different text', async () => {
     const incoming = toDoc('<h2 id="old">Old</h2><div class="cards"><div><div>Card</div></div></div>');
     const target = toDoc('<h2>New</h2><div class="cards"><div><div><p>Karte</p></div></div></div>');
