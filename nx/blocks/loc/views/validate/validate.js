@@ -1,7 +1,5 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { DA_ADMIN } from '../../../../../nx2/utils/utils.js';
 import { loadStyle } from '../../../../../nx2/scripts/nx.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
 
 import {
@@ -15,6 +13,7 @@ import {
 } from '../../utils/utils.js';
 import { getFragmentUrls } from './validate-utils.js';
 import { MAX_CONCURRENT_READS } from '../../project/index.js';
+import { getSource } from '../../utils/source.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -56,7 +55,11 @@ class NxLocValidate extends LitElement {
   }
 
   async findConfigValue(key) {
-    if (!this._configSheet) this._configSheet = await fetchConfig(this._org, this._site);
+    if (!this._configSheet) {
+      const sheet = await fetchConfig(this._org, this._site);
+      if (sheet.loadError) throw new Error(sheet.loadError);
+      this._configSheet = sheet;
+    }
 
     const foundRow = this._configSheet.config.data.find((row) => row.key === key);
 
@@ -109,28 +112,41 @@ class NxLocValidate extends LitElement {
     const isSheet = pathname.endsWith('.json');
     const extPath = isSheet ? pathname : `${pathname}.html`;
     const snapshotUrlFragment = createSnapshotPrefix(this._snapshot);
-    const daUrl = `${DA_ADMIN}/source/${this._org}/${this._site}${snapshotUrlFragment}${extPath}`;
-    const resp = await daFetch({ url: daUrl });
-    const text = await resp.text();
+    const resp = await getSource(`/${this._org}/${this._site}${snapshotUrlFragment}${extPath}`)
+      .catch((error) => ({ error }));
+    if (resp.error) this._message = { type: 'error', text: resp.error.message };
     const ok = resp.status === 200;
-    url.status = ok ? 'ready' : 'error - not found';
+    url.status = ok ? 'ready' : `error - ${resp.error ? 'no answer' : 'not found'}`;
     url.checked = ok;
     url.sheet = isSheet;
     url.extPath = extPath;
     url.fragment = url.pathname.includes('/fragments/');
     url.daEdit = `${DA_LIVE}/edit#/${this._org}/${this._site}${snapshotUrlFragment}${url.pathname}`;
-    if (ok) await this.findFragments(text);
+    if (ok) await this.findFragments(await resp.text());
     this.requestUpdate();
   }
 
   async checkUrls() {
     // See if there are any additional
     // origins to match fragments against
-    this._originMatches = await this.getOriginMatches();
+    try {
+      this._originMatches = await this.getOriginMatches();
+    } catch (error) {
+      this._configError = {
+        type: 'error',
+        text: `${error.message}. Reload the page to try again.`,
+      };
+      this._message = this._configError;
+      return;
+    }
 
     const checkUrl = this.checkUrl.bind(this);
 
-    const queue = new Queue(checkUrl, MAX_CONCURRENT_READS);
+    const queue = new Queue(checkUrl, MAX_CONCURRENT_READS, (url, error) => {
+      url.status = `error - ${error.message}`;
+      url.checked = false;
+      this.requestUpdate();
+    });
 
     let notChecked;
     while (!notChecked || notChecked.length > 0) {
@@ -180,6 +196,7 @@ class NxLocValidate extends LitElement {
   }
 
   async getUpdates() {
+    if (this._configError) return { message: this._configError };
     const checked = this._urls.filter((url) => url.checked);
     if (checked.some((url) => (url.status === 'error'))) {
       return { message: { type: 'error', text: 'Uncheck error URLs below.' } };
@@ -234,6 +251,7 @@ class NxLocValidate extends LitElement {
   }
 
   handleChanged(url) {
+    if (!this._configSheet) return;
     url.checked = !url.checked;
     this._urls = [...this._urls];
     this.updateSourceMessage();
@@ -294,7 +312,7 @@ class NxLocValidate extends LitElement {
         ${this._urls ? this._urls.map((url) => html`
           <li>
             <div class="checkbox-wrapper">
-              <input type="checkbox" .checked=${url.checked} @change=${() => this.handleChanged(url)} />
+              <input type="checkbox" .checked=${url.checked} ?disabled=${!this._configSheet} @change=${() => this.handleChanged(url)} />
             </div>
             <a href=${url.daEdit} class="path" target="_blank">${url.pathname}</a>
             <div class="status status-${url.status}">${url.status}</div>
