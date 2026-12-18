@@ -22,7 +22,12 @@ class NxPopover extends LitElement {
 
   get _useNative() { return SUPPORTS_POPOVER && !this.scoped; }
 
-  _onKeydown = (e) => { if (e.key === 'Escape') this.close(); };
+  _onKeydown = (e) => {
+    if (e.key !== 'Escape') return;
+    // Stops a parent modal dialog from closing on the same Escape.
+    e.preventDefault();
+    this.close();
+  };
 
   _onOutsideClick = (e) => {
     const path = e.composedPath();
