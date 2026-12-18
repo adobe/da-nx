@@ -639,7 +639,9 @@ describe('standalone input and full AO chat sharing', () => {
     await tick();
     elements.forEach((element) => {
       const { org: ownerOrg, site } = element._context;
-      sessionStorage.removeItem(`nx2:cma-episode:${ownerOrg}/${site}`);
+      Object.keys(sessionStorage)
+        .filter((key) => key.startsWith(`nx2:cma-episode:${ownerOrg}/${site}:`))
+        .forEach((key) => sessionStorage.removeItem(key));
     });
     Object.keys(localStorage)
       .filter((key) => key.startsWith('nx2:chat-ao:dismissed-tasks:') && key.includes(org))
@@ -1678,14 +1680,16 @@ describe('standalone input and full AO chat sharing', () => {
     expect(sockets).to.have.length(1);
   });
 
-  it('preserves CMA resume across compact/full lifetimes without changing the existing storage key', async () => {
+  it('preserves CMA resume across compact/full lifetimes through one shared storage key', async () => {
     const standalone = await mount({ standalone: true, harness: 'cma' });
     const isolated = await mount({ standalone: true, harness: 'cma', isolated: true });
     await ready(standalone, isolated);
     submit(standalone, 'Persist this session');
     await flush();
     const episodeId = standalone._session.controller._episodeId;
-    expect(sessionStorage.getItem(`nx2:cma-episode:${org}/site`)).to.equal(episodeId);
+    const keys = Object.keys(sessionStorage).filter((key) => key.startsWith(`nx2:cma-episode:${org}/site:`));
+    expect(keys).to.have.length(1);
+    expect(sessionStorage.getItem(keys[0])).to.equal(episodeId);
     stop(standalone);
     standalone.remove();
     const full = await mount({ harness: 'cma' });

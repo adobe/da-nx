@@ -2,10 +2,7 @@ import DA_SDK from '../../../../nx/utils/sdk.js';
 import { LitElement, html, nothing } from '../../../../nx/public/deps/lit/dist/index.js';
 import getStyle from '../../../../nx/public/utils/styles.js';
 import getSvg from '../../../../nx/public/utils/svg.js';
-import { createCopy } from '../../../../nx/public/loc/copy.js';
-import { createRolloutResolver } from '../../../../nx/blocks/loc/utils/placeholders.js';
-import { DA_ORIGIN } from '../../utils/constants.js';
-import getPrefixDetails, { rolloutPrefix } from './index.js';
+import getPrefixDetails, { createRolloutCopy, rolloutPrefix } from './index.js';
 
 const ICONS = [
   'https://da.live/nx/public/icons/Smock_Close_18_N.svg',
@@ -43,14 +40,15 @@ export default class DaRollout extends LitElement {
   }
 
   async getRolloutInfo() {
-    const { org, repo, path, token } = this;
+    const { org, repo, path, daFetch } = this;
+    const details = await getPrefixDetails(org, repo, daFetch, path);
+    if (!details) return;
     const {
-      currPrefix, prefixes, isLocale, isSourceStore, smartOverwrite,
-    } = await getPrefixDetails(org, repo, token, path);
+      currPrefix, prefixes, isLocale, smartOverwrite,
+    } = details;
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
-    this._isSourceStore = isSourceStore;
     this._smartOverwrite = smartOverwrite;
   }
 
@@ -59,17 +57,12 @@ export default class DaRollout extends LitElement {
     const formData = new FormData(e.target);
     const { behavior, label } = Object.fromEntries(formData);
     const copyLabel = label === '' ? 'Adhoc' : label;
-    const { org, repo, token } = this;
-    const resolver = !this._isSourceStore && createRolloutResolver({
-      load: (path) => fetch(`${DA_ORIGIN}/source${path}`, { headers: { Authorization: `Bearer ${token}` } }),
-      sitePath: `/${org}/${repo}`,
-    });
     if (this._busy) return;
     this._busy = true;
     try {
       await Promise.all(this._active.map(async (prefix) => {
         await rolloutPrefix({
-          prefix, behavior, label: copyLabel, resolver, copy: this.copy,
+          prefix, behavior, label: copyLabel, copy: this.copy,
         });
         this.requestUpdate();
       }));
@@ -189,15 +182,12 @@ export default class DaRollout extends LitElement {
 customElements.define('da-rollout', DaRollout);
 
 (async function init() {
-  const { context, token, actions } = await DA_SDK;
+  const { context, actions } = await DA_SDK;
 
   const daRollout = document.createElement('da-rollout');
-  daRollout.copy = createCopy({
-    fetch: actions.daFetch,
-    daOrigin: DA_ORIGIN,
-  });
+  daRollout.copy = createRolloutCopy(actions.daFetch);
+  daRollout.daFetch = actions.daFetch;
   daRollout.path = context.path;
-  daRollout.token = token;
   daRollout.repo = context.repo;
   daRollout.org = context.org;
   document.body.append(daRollout);
