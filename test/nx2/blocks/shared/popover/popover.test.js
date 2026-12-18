@@ -132,10 +132,21 @@ describe('nx-popover inside a modal dialog', () => {
 
     await sendKeys({ press: 'Escape' });
     await settle(pop);
+
     expect(pop.open).to.equal(false);
     expect(dialog.open).to.equal(true);
+  });
+
+  it('lets the next Escape close the dialog once the popover is closed', async () => {
+    pop.show({ anchor });
+    await settle(pop);
+    await sendKeys({ press: 'Escape' });
+    await settle(pop);
+    expect(pop.open).to.equal(false);
+    expect(dialog.open, 'dialog still open before the next Escape').to.equal(true);
 
     await sendKeys({ press: 'Escape' });
+
     expect(dialog.open).to.equal(false);
   });
 });
