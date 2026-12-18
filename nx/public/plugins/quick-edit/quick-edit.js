@@ -33,6 +33,7 @@ import { installClickForwarding } from './src/click-forwarding.js';
 import { setupToolbarShortcut } from './src/toolbar-shortcut.js';
 import { replaceChanges } from './src/reload.js';
 import { setupDropListeners, handleDropTarget } from './src/drop.js';
+import { scrollToAnchor, setupScrollReport } from './src/scroll-sync.js';
 
 import { loadStyle } from '../../../scripts/nexter.js';
 
@@ -77,6 +78,7 @@ async function setBody(body, rerenderScope, ctx) {
     setupActions(ctx);
   }
   restoreScrollAnchor(anchor);
+  ctx.reportScroll?.();
 }
 
 function handleReady(e, ctx) {
@@ -122,7 +124,8 @@ function onMessage(e, ctx) {
   } else if (type === MESSAGE_TYPES.SET_COMMENT_MARKERS) {
     setCommentMarkers(payload, ctx);
   } else if (type === MESSAGE_TYPES.SCROLL_TO_POS) {
-    scrollToProseIndex(payload.proseIndex);
+    if (payload.align) scrollToAnchor(payload);
+    else scrollToProseIndex(payload.proseIndex);
   } else if (type === MESSAGE_TYPES.SET_SELECTED_NODE) {
     setSelectedNode(payload.node, document, { scrollIntoView: payload.scrollIntoView });
   } else if (type === MESSAGE_TYPES.FOCUS_EDITOR) {
@@ -163,6 +166,7 @@ function setupParentController(reloadCallback, { partialReload }) {
     setupCommentShortcut(ctx);
     setupToolbarShortcut(ctx);
     installClickForwarding({ getPort: () => ctx.port });
+    setupScrollReport(ctx);
 
     window.removeEventListener('message', listener);
   };

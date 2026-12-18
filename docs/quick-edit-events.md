@@ -74,6 +74,7 @@ parallel one. If you do add a new key:
 | `FOCUS_TOOLBAR` | iframe → host | da-live only |
 | `FOCUS_EDITOR` | Host → iframe | da-live only |
 | `QUICK_EDIT_IFRAME_CLICK` | iframe → host | da-live only |
+| `SCROLL_CHANGE` | iframe → host | da-live only |
 
 ---
 
@@ -315,7 +316,8 @@ of marker bubbles and highlights on top of the previewed page (`nx/public/plugin
   current selection. (The host page has its own keydown handler for the same shortcut when
   focus is outside the iframe — see da-live's `canvas.js`.)
 - `SCROLL_TO_POS` — host asks the iframe to scroll a comment's anchor position into view in
-  layout mode (e.g. after selecting a thread in the panel).
+  layout mode (e.g. after selecting a thread in the panel). Split view scroll sync reuses it
+  with `align` and `offset` (see below).
 
 All five are da-live-embedded only; the standalone `quick-edit-portal.js` host has no
 comments UI, so none are wired up there.
@@ -364,3 +366,23 @@ The name scopes clicks to the quick-edit preview iframe, not arbitrary iframes o
   `SELECTION_CHANGE.anchorX`/`anchorY`, `IMAGE_REPLACE` request's `mimeType`,
   `IMAGE_REPLACE` error reply's `originalSrc`. Not necessarily bugs — may be intended for a future
   consumer — but worth checking before assuming they're load-bearing.
+
+### Split view scroll sync (`SCROLL_CHANGE` / `SCROLL_TO_POS` with `align`)
+
+In da-live's split view the layout (this iframe) and the content (doc editor) panes follow
+each other's scrolling. The host can't read a cross-origin iframe's scroll position or
+layout, so the iframe reports them and the host does the mapping (`src/scroll-sync.js`).
+
+- `SCROLL_CHANGE` — iframe → host on every scroll frame, on body resize, after each
+  `SET_BODY` and once after `INIT`. `anchors` are the top-level `data-block-index` /
+  `data-prose-index` elements that are rendered, as `[proseIndex, top]` in document
+  coordinates; the host pairs them with the same positions in its doc editor. `inputAt` is
+  the `Date.now()` of the last wheel, touch, key or pointer input in the iframe (a held
+  pointer counts while it scrolls, for scrollbar drags), so the host can tell user scrolling
+  from scrolling it caused itself.
+- `SCROLL_TO_POS` with `align: 'top' | 'bottom'` — host asks for an instant scroll that puts
+  the anchor's top plus `offset` at that viewport edge. Without `align` it keeps the smooth
+  comment scroll. Hosts send `align` only after the iframe sent `SCROLL_CHANGE`, so an older
+  iframe never gets a stream of smooth scrolls.
+
+Both are da-live-embedded only; the standalone `quick-edit-portal.js` host has no split view.
