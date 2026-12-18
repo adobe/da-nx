@@ -17,6 +17,8 @@ import {
 } from '../../../nx/blocks/loc/connectors/glaas/multimodalApi.js';
 import { LOC_SRC_ATTR } from '../../../nx/blocks/loc/connectors/glaas/dnt.js';
 import { DA_ETC } from '../../../nx/utils/utils.js';
+import { checkSite } from '../../../nx/blocks/loc/utils/source.js';
+import { regionalDiff } from '../../../nx/public/loc/regional-diff.js';
 
 function docWithMain(mainHtml) {
   const doc = document.implementation.createHTMLDocument();
@@ -41,12 +43,23 @@ describe('GLaaS multimodal save', () => {
     )).to.equal('/media_abc.jpg');
   });
 
+  it('reads the path of a relative media bus ref', () => {
+    expect(siteRelativePathFromImageUrl('./media_abc.png#width=10&height=5')).to.equal('/media_abc.png');
+  });
+
   afterEach(() => {
     sinon.restore();
     resetV2AssetCacheForTests();
   });
 
   describe('DA source save path', () => {
+    // The save checks once per site whether it is on Helix 6; answer it before stubbing the save.
+    before(async () => {
+      const ping = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+      await checkSite('org', 'site');
+      ping.restore();
+    });
+
     [
       { name: 'unsuccessful response', stub: (save) => save.resolves(new Response('', { status: 403 })) },
       { name: 'network failure', stub: (save) => save.rejects(new Error('Network error')) },
@@ -195,6 +208,43 @@ describe('GLaaS multimodal save', () => {
       const result = await preserveTranslatedImagesForOverwrite({ html, destination });
 
       expect(result.text).to.include(translated);
+    });
+
+    it('keeps a preserved translated URL encoded when the destination has a raw space', async () => {
+      const html = `<picture><source srcset="${source}"><img src="${source}"></picture>`;
+      sinon.stub(daSource, 'get').resolves(new Response(
+        '<img src="https://content.da.live/adobecom/da-dc/translated-images/de/shared/hero one.png">',
+      ));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('source').getAttribute('srcset')).to.equal(translated);
+      expect(doc.querySelector('img').getAttribute('src')).to.equal(translated);
+    });
+
+    it('preserves an earlier media bus translation named by its source image', async () => {
+      const mediaTranslation = './media_bbb222.png#width=10&height=5&loc-source=media_aaa111.png';
+      const html = `<main><picture><source srcset="./media_aaa111.png#width=10&height=5">
+        <img src="./media_aaa111.png#width=10&height=5"></picture></main>`;
+      sinon.stub(daSource, 'get').resolves(new Response(`<main><img src="${mediaTranslation}"></main>`));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+      const doc = new DOMParser().parseFromString(result.text, 'text/html');
+
+      expect(doc.querySelector('img').getAttribute('src')).to.equal(mediaTranslation);
+      expect(doc.querySelector('source').getAttribute('srcset')).to.equal(mediaTranslation);
+    });
+
+    it('keeps a media bus image when the destination only has translations of other images', async () => {
+      const html = '<main><img src="./media_aaa111.png"></main>';
+      sinon.stub(daSource, 'get').resolves(new Response(
+        '<main><img src="./media_bbb222.png#loc-source=media_ccc333.png"><img src="./media_ddd444.png"></main>',
+      ));
+
+      const result = await preserveTranslatedImagesForOverwrite({ html, destination });
+
+      expect(result.text).to.equal(html);
     });
 
     it('preserves translated filenames containing commas without splitting picture srcset', async () => {
@@ -366,6 +416,59 @@ describe('GLaaS multimodal save', () => {
 
       expect(modified.querySelector('img').src).to.equal(translated);
       expect(modified.querySelector('source').getAttribute('srcset')).to.equal(translated);
+    });
+
+    it('adopts the regional media bus translation for an image not translated this round', () => {
+      const translated = './media_bbb222.png#width=10&height=5&loc-source=media_aaa111.png';
+      const original = docWithMain('<img src="./media_aaa111.png#width=10&height=5">');
+      const modified = docWithMain(`<img src="${translated}">`);
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(translated);
+    });
+
+    it('propagates a fresh media bus translation over the regional one', () => {
+      const fresh = './media_ccc333.png#loc-source=media_aaa111.png';
+      const original = docWithMain(`<img src="${fresh}">`);
+      const modified = docWithMain('<img src="./media_bbb222.png#loc-source=media_aaa111.png">');
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(fresh);
+      expect(modified.querySelector('img').getAttribute('src')).to.equal(fresh);
+    });
+
+    it('does not swap unrelated media bus images', () => {
+      const original = docWithMain('<img src="./media_aaa111.png">');
+      const modified = docWithMain('<img src="./media_zzz999.png">');
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal('./media_aaa111.png');
+    });
+
+    it('leaves the same image untouched when its url has a raw space', () => {
+      const src = 'https://content.da.live/o/s/shared/hero one.png';
+      const original = docWithMain(`<img src="${src}">`);
+      const modified = docWithMain(`<img src="${src}">`);
+
+      normalizeImages(original, modified);
+
+      expect(original.querySelector('img').getAttribute('src')).to.equal(src);
+      expect(modified.querySelector('img').getAttribute('src')).to.equal(src);
+    });
+
+    it('shows no regional diff for the same image with a raw space in its url', async () => {
+      const html = '<div><img src="https://content.da.live/o/s/shared/hero one.png"></div>';
+      const original = docWithMain(html);
+      const modified = docWithMain(html);
+
+      const main = await regionalDiff(original, modified, undefined, undefined, {
+        normalizeImages,
+      });
+
+      expect(main.innerHTML).not.to.include('da-diff');
     });
 
     it('mirrors the adopted src onto a picture source[srcset] sibling', () => {
@@ -564,6 +667,16 @@ describe('GLaaS multimodal save', () => {
     const out = rewriteContentDaLiveImageUrls(html, pathToNewUrl);
     expect(out).to.include(`src="${deliveryUrl}"`);
     expect(out).not.to.include(LOC_SRC_ATTR);
+  });
+
+  it('rewrites a media bus ref of a Helix 6 page to its translated image', () => {
+    const href = 'https://main--site--org.aem.page/media_1a2b3c.png';
+    const html = '<picture><source srcset="./media_1a2b3c.png"><img src="./media_1a2b3c.png"></picture>';
+    const pathToNewUrl = new Map([[href, './media_9f8e7d.png']]);
+    const out = rewriteContentDaLiveImageUrls(html, pathToNewUrl, { org: 'org', site: 'site' });
+    expect(out).to.include('src="./media_9f8e7d.png"');
+    expect(out).to.include('srcset="./media_9f8e7d.png"');
+    expect(out).not.to.include('media_1a2b3c');
   });
 
   describe('fetchMultimodalImage', () => {

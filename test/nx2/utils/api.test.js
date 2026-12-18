@@ -237,6 +237,16 @@ describe('api.js', () => {
       expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/source/index.html`);
     });
 
+    it('source.get passes opts (headers, signal) through to fetch', async () => {
+      const { org: o, site: s } = makeOrgSite();
+      const { signal } = new AbortController();
+      await source.get({
+        org: o, site: s, path: '/index.html', opts: { headers: { 'Cache-Control': 'no-cache' }, signal },
+      });
+      expect(lastCall().url).to.equal(`${DA_ADMIN}/source/${o}/${s}/index.html`);
+      expect(lastCall().headers['Cache-Control']).to.equal('no-cache');
+    });
+
     it('source.list uses /list on legacy', async () => {
       const { org: o, site: s } = makeOrgSite();
       await source.list({ org: o, site: s, path: '/folder' });
@@ -648,6 +658,53 @@ describe('api.js', () => {
       await source.uploadMedia({ org: o, site: s, path: '/img.webp', body: blob });
 
       expect(lastCall().headers['content-type']).to.equal('image/webp');
+    });
+
+    it('source.uploadMedia hlx6 cleans the file name the media route rejects', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.png`, meta: {} }),
+      });
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/Screenshot 2026-12-18 at 13.50.02.png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/media/docs/.page/screenshot-2026-12-18-at-13-50-02.png`);
+      expect(lastCall().headers['content-type']).to.equal('image/png');
+    });
+
+    it('source.uploadMedia hlx6 sends no double dot in the file name', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.png`, meta: {} }),
+      });
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/a. .png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/media/docs/.page/a.png`);
+    });
+
+    it('source.uploadMedia hlx6 names a file without latin letters image', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.png`, meta: {} }),
+      });
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/файл.png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/media/docs/.page/image.png`);
+    });
+
+    it('source.uploadMedia legacy keeps the file name', async () => {
+      restoreFetch();
+      installFetch({ body: JSON.stringify({ source: { contentUrl: 'https://content.da.live/o/s/x.png' } }) });
+      const { org: o, site: s } = makeOrgSite();
+
+      await source.uploadMedia({ org: o, site: s, path: '/docs/.page/My Shot.png', body: new Blob(['x']) });
+
+      expect(lastCall().url).to.equal(`${DA_ADMIN}/source/${o}/${s}/docs/.page/My Shot.png`);
     });
 
     it('source.uploadMedia hlx6 normalizes contentUrl by stripping the site aem.page prefix', async () => {
@@ -1570,6 +1627,16 @@ describe('api.js', () => {
       const { org: o, site: s } = makeOrgSite();
       await status.get({ org: o, site: s, path: '/page.html' });
       expect(lastCall().url).to.equal(`${HLX_ADMIN}/status/${o}/${s}/main/page.html`);
+    });
+
+    it('status.get passes opts (headers, signal) through to fetch', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      const { signal } = new AbortController();
+      await status.get({
+        org: o, site: s, path: '/page.html', opts: { headers: { 'x-test': 'yes' }, signal },
+      });
+      expect(lastCall().url).to.equal(`${AEM_API}/${o}/sites/${s}/status/page.html`);
+      expect(lastCall().headers['x-test']).to.equal('yes');
     });
   });
 

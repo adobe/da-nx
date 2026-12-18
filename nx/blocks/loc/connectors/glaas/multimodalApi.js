@@ -14,6 +14,7 @@ import {
   ensureLivePreviewLogin,
 } from './imageSelections.js';
 import { LOC_SRC_ATTR } from './dnt.js';
+import { checkSite } from '../../utils/source.js';
 
 export { shouldLogGLaaSRequests } from './api.js';
 
@@ -228,7 +229,8 @@ const CONTENT_DA_LIVE = 'content.da.live';
 
 export function siteRelativePathFromImageUrl(imageUrl) {
   try {
-    const url = new URL(imageUrl);
+    // Media bus refs are relative.
+    const url = new URL(imageUrl, 'https://relative.invalid');
     const pathname = decodeURIComponent(url.pathname);
     // Only content.da.live paths have an /{org}/{site} prefix to strip.
     if (url.hostname !== CONTENT_DA_LIVE) return pathname || '/';
@@ -240,6 +242,16 @@ export function siteRelativePathFromImageUrl(imageUrl) {
   }
 }
 
+/** Encode delivery URL for HTML src/srcset (spaces → %20, valid srcset). */
+export function contentDaLiveHrefForAttribute(href) {
+  if (!href) return href;
+  try {
+    return new URL(href).href;
+  } catch {
+    return href;
+  }
+}
+
 // Deliberately path-based, not content-addressed: an image shared across pages saves a
 // separate copy per page today (dedup is left to a future job over /translated-images).
 export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
@@ -248,13 +260,25 @@ export function buildTranslatedImageSourcePath({ langCode, glaasName }) {
   return locale ? `/translated-images/${locale}${base}` : `/translated-images${base}`;
 }
 
+// A translated media bus image names its source image in the src fragment.
+const LOC_SOURCE_PARAM = 'loc-source';
+
+const locSourceOf = (src) => new URLSearchParams(src.split('#')[1] ?? '').get(LOC_SOURCE_PARAM);
+
+function withLocSource(ref, glaasName) {
+  const name = encodeURIComponent(glaasName.replace(/^\//, ''));
+  return `${ref}${ref.includes('#') ? '&' : '#'}${LOC_SOURCE_PARAM}=${name}`;
+}
+
 // Inverse of buildTranslatedImageSourcePath: strips a leading /translated-images/{locale} segment.
 function canonicalImageKey(src) {
+  const locSource = locSourceOf(src);
+  if (locSource) return `/${locSource}`;
   return siteRelativePathFromImageUrl(src).replace(/^\/translated-images\/[^/]+/, '');
 }
 
-function isTranslatedImagePath(src) {
-  return /^\/translated-images\//.test(siteRelativePathFromImageUrl(src));
+function isTranslatedImage(src) {
+  return !!locSourceOf(src) || /^\/translated-images\//.test(siteRelativePathFromImageUrl(src));
 }
 
 function mirrorSrcset(img, src) {
@@ -265,8 +289,9 @@ function mirrorSrcset(img, src) {
 function imageSourcesByKey({ document, translatedOnly = false }) {
   const bySrc = new Map();
   document.querySelectorAll('img[src]').forEach((img) => {
-    if (translatedOnly && !isTranslatedImagePath(img.src)) return;
-    bySrc.set(canonicalImageKey(img.src), img.src);
+    const src = img.getAttribute('src');
+    if (translatedOnly && !isTranslatedImage(src)) return;
+    bySrc.set(canonicalImageKey(src), contentDaLiveHrefForAttribute(src));
   });
   return bySrc;
 }
@@ -275,7 +300,7 @@ export async function preserveTranslatedImagesForOverwrite({ html, destination }
   const parser = new DOMParser();
   const incoming = parser.parseFromString(html, 'text/html');
   const images = [...incoming.querySelectorAll('img[src]')]
-    .filter((img) => !isTranslatedImagePath(img.src));
+    .filter((img) => !isTranslatedImage(img.getAttribute('src')));
   if (!images.length) return { text: html };
 
   let destinationHtml;
@@ -296,12 +321,12 @@ export async function preserveTranslatedImagesForOverwrite({ html, destination }
   const bySrc = imageSourcesByKey({ document: destinationDocument, translatedOnly: true });
   const replacements = images.map((img) => ({
     img,
-    src: bySrc.get(canonicalImageKey(img.src)),
+    src: bySrc.get(canonicalImageKey(img.getAttribute('src'))),
   })).filter(({ src }) => src);
   if (!replacements.length) return { text: html };
 
   replacements.forEach(({ img, src }) => {
-    img.src = src;
+    img.setAttribute('src', src);
     mirrorSrcset(img, src);
   });
   return { text: incoming.documentElement.outerHTML };
@@ -313,20 +338,21 @@ export function normalizeImages(original, modified) {
   const bySrc = imageSourcesByKey({ document: modified });
 
   original.querySelectorAll('img[src]').forEach((img) => {
-    const key = canonicalImageKey(img.src);
+    const src = img.getAttribute('src');
+    const key = canonicalImageKey(src);
     const match = bySrc.get(key);
-    if (!match || match === img.src) return;
+    if (!match || match === contentDaLiveHrefForAttribute(src)) return;
 
-    if (isTranslatedImagePath(img.src)) {
+    if (isTranslatedImage(src)) {
       modified.querySelectorAll('img[src]').forEach((modifiedImg) => {
-        if (canonicalImageKey(modifiedImg.src) !== key) return;
-        modifiedImg.src = img.src;
-        mirrorSrcset(modifiedImg, img.src);
+        if (canonicalImageKey(modifiedImg.getAttribute('src')) !== key) return;
+        modifiedImg.setAttribute('src', src);
+        mirrorSrcset(modifiedImg, src);
       });
       return;
     }
 
-    img.src = match;
+    img.setAttribute('src', match);
     mirrorSrcset(img, match);
   });
 }
@@ -595,16 +621,6 @@ export async function fetchBlobFromSignedUrl(signedURL) {
   }
 }
 
-/** Encode delivery URL for HTML src/srcset (spaces → %20, valid srcset). */
-export function contentDaLiveHrefForAttribute(href) {
-  if (!href) return href;
-  try {
-    return new URL(href).href;
-  } catch {
-    return href;
-  }
-}
-
 function isAbsoluteContentDaLiveUrl(href) {
   if (!href || href.startsWith('./') || href.startsWith('../')) return false;
   try {
@@ -622,17 +638,18 @@ function isAbsoluteContentDaLiveUrl(href) {
  *
  * LOC_SRC_ATTR (see dnt.js), if present, is the image's real href - DNT relativizes
  * some absolute image srcs, which would otherwise make a marked image look ineligible.
+ * With org and site, a Helix 6 ./media_ ref counts as that site's aem.page image.
  */
-export function collectMultimodalImageUrls(htmlOrDoc, { imageSelections } = {}) {
+export function collectMultimodalImageUrls(htmlOrDoc, { imageSelections, org, site } = {}) {
   const doc = typeof htmlOrDoc === 'string'
     ? new DOMParser().parseFromString(htmlOrDoc, 'text/html')
     : htmlOrDoc;
   const urls = new Set();
   doc.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute(LOC_SRC_ATTR) || img.getAttribute('src');
-    if (!isEligibleMultimodalImageUrl(src)) return;
-    const href = toHref(src);
-    if (href && imageSelections?.has(href)) urls.add(href);
+    const href = toHref(src, { org, site });
+    if (!isEligibleMultimodalImageUrl(href)) return;
+    if (imageSelections?.has(href)) urls.add(href);
   });
   return [...urls];
 }
@@ -645,10 +662,10 @@ export function contentDaLiveToDaSourceUrl(imageUrl) {
 }
 
 /** Replace original image URLs (any host) using normalized href → new delivery URL map. */
-export function rewriteContentDaLiveImageUrls(html, pathToNewUrl) {
+export function rewriteContentDaLiveImageUrls(html, pathToNewUrl, { org, site } = {}) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const resolveNewUrl = (href) => {
-    const key = toHref(href);
+    const key = toHref(href, { org, site });
     if (!key) return undefined;
     return pathToNewUrl.get(key);
   };
@@ -1059,7 +1076,7 @@ export async function uploadMultimodalPageAssets({
   })];
 
   const pageDoc = new DOMParser().parseFromString(htmlContent, 'text/html');
-  let imageUrls = collectMultimodalImageUrls(pageDoc, { imageSelections });
+  let imageUrls = collectMultimodalImageUrls(pageDoc, { imageSelections, org, site });
   if (maxImages != null) imageUrls = imageUrls.slice(0, maxImages);
   logRequest?.('collect-images', { htmlAssetName, org, site, count: imageUrls.length, imageUrls });
 
@@ -1238,13 +1255,19 @@ export async function saveTranslatedImageToDaSource({
     return skippedOversizedTranslatedImage({ glaasName, sizeCheck });
   }
   try {
-    const resp = await daSource.save({
+    const hlx6 = await checkSite(org, site);
+    const save = hlx6 ? daSource.uploadMedia : daSource.save;
+    const resp = await save({
       org, site, path: sourcePath, body: data,
     });
     if (!resp.ok) {
       return { error: 'Error saving translated image to Experience Workspace.', status: resp.status, glaasName, ...sizeCheck };
     }
-    return { url: `${CONTENT_DA_LIVE_ORIGIN}/${org}/${site}${sourcePath}`, status: resp.status };
+    // Helix 6 keeps images in the media bus; the page links one by the media ref it answers with.
+    const url = hlx6
+      ? withLocSource((await resp.json()).source.contentUrl, glaasName)
+      : `${CONTENT_DA_LIVE_ORIGIN}/${org}/${site}${sourcePath}`;
+    return { url, status: resp.status };
   } catch {
     return { error: 'Error saving translated image to Experience Workspace.' };
   }
@@ -1353,7 +1376,7 @@ export async function prepareMultimodalPageForSave({
   if (htmlDownload?.error) return { ...htmlDownload, assetName: htmlAssetName };
 
   const text = pageAsset.images.length
-    ? rewriteContentDaLiveImageUrls(htmlDownload, pathToNewUrl)
+    ? rewriteContentDaLiveImageUrls(htmlDownload, pathToNewUrl, { org, site })
     : htmlDownload;
 
   return { text, skippedImages };
