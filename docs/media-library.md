@@ -76,8 +76,11 @@ modified time is available, the label is Activity logged without attributing tha
 a user or action. Missing or invalid dates show No activity recorded. This is not a verified
 publication history, and no indexing changes, rebuild, or metadata requests are needed.
 Narrow layouts hide Last activity and compact the metadata.
-List colors use adaptive Spectrum tokens directly. Text maintains at least
-4.5:1 contrast in light and dark modes, including focused and hovered rows.
+List restores the adaptive Spectrum gray tokens within its own container because
+the legacy public Spectrum stylesheet can override them with light-only values.
+This keeps headers, dates, borders, hover backgrounds, and icons theme-aware without
+changing Grid or the shared stylesheet. Text maintains at least 4.5:1 contrast in
+light and dark modes, including focused and hovered rows.
 
 Name, Type, References, and Last activity headers sort in both directions. Inactive
 headers show a neutral up/down indicator; the active header shows its direction.
@@ -89,7 +92,9 @@ navigation too, and survives searches, filters, and view switches for the curren
 page session. Last activity sorts by the displayed activity timestamp;
 reload starts with newest activity first.
 Sort changes are disabled during discovery or loading to preserve progressive
-results. An explicit sort change returns to the first result.
+results. Background refreshes keep the selected order for already-loaded results
+instead of temporarily reverting to indexed modified-time order.
+An explicit sort change returns to the first result.
 Sorting and date formatting reuse Intl formatters, and List reuses each thumbnail's
 optimized URLs rather than rebuilding the same rendition data during rendering.
 

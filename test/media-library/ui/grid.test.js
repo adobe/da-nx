@@ -468,8 +468,13 @@ describe('nx-media-grid', () => {
     });
   });
 
-  ['light', 'dark'].forEach((scheme) => {
-    it(`keeps List text and actions readable before and during interaction in ${scheme} mode`, async () => {
+  [
+    { scheme: 'light', legacy: false },
+    { scheme: 'dark', legacy: false },
+    { scheme: 'light', legacy: true },
+    { scheme: 'dark', legacy: true },
+  ].forEach(({ scheme, legacy }) => {
+    it(`keeps List text and actions readable before and during interaction in ${scheme} mode${legacy ? ' with legacy tokens' : ''}`, async () => {
       el.listView = await import('../../../nx/blocks/media-library/ui/views/grid/list.js');
       el.viewMode = 'list';
       el.style.width = '900px';
@@ -479,7 +484,10 @@ describe('nx-media-grid', () => {
       const originalStyles = document.adoptedStyleSheets;
       const tokens = el.shadowRoot.adoptedStyleSheets
         .find((sheet) => sheet.path?.endsWith('/nx2/styles/styles.css'));
-      document.adoptedStyleSheets = [...originalStyles, tokens];
+      const { loadStyle } = await import('../../../nx2/utils/utils.js');
+      const legacyTokens = legacy
+        ? [await loadStyle(new URL('../../../nx/public/sl/styles.css', import.meta.url).href)] : [];
+      document.adoptedStyleSheets = [...originalStyles, tokens, ...legacyTokens];
       try {
         await sendMouse({ type: 'move', position: [0, 0] });
         const row = el.shadowRoot.querySelector('.media-row');
@@ -487,6 +495,9 @@ describe('nx-media-grid', () => {
         const source = row.querySelector('.source-info-button');
         const checkContrast = () => {
           const background = getComputedStyle(row).backgroundColor;
+          const header = el.shadowRoot.querySelector('.list-header');
+          expect(getContrast(getComputedStyle(header).color, background), 'List header contrast')
+            .to.be.at.least(4.5);
           ['.list-name', '.list-updated'].forEach((selector) => {
             expect(
               getContrast(getComputedStyle(row.querySelector(selector)).color, background),

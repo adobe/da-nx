@@ -251,6 +251,36 @@ describe('media-library startup', () => {
     expect(modal.show.firstCall.args[0].navigationItems).to.deep.equal(mediaData);
   });
 
+  [
+    { flag: 'isIndexing', key: 'updated', direction: 'desc' },
+    { flag: 'isBackgroundRefreshInProgress', key: 'name', direction: 'asc' },
+  ].forEach(({ flag, key, direction }) => {
+    it(`keeps the selected result order when ${flag} starts and finishes`, () => {
+      const mediaData = [
+        { url: '/media_z.png', hash: 'z', name: 'Z.png', timestamp: 1, modifiedTimestamp: 100 },
+        { url: '/media_a.png', hash: 'a', name: 'A.png', timestamp: 2 },
+      ];
+      el._appState = {
+        ...originalState,
+        mediaData,
+        isIndexing: false,
+        isBackgroundRefreshInProgress: false,
+        isProgressiveLoading: false,
+        isLoadingData: false,
+      };
+      el._filteredDataCache = mediaData;
+      el._sort = { key, direction };
+      const ordered = el.displayMediaData;
+      expect(ordered).to.deep.equal([mediaData[1], mediaData[0]]);
+      [true, false].forEach((busy) => {
+        el._appState = { ...el._appState, [flag]: busy };
+        el._displayDataCache = null;
+        expect(el.sortingDisabled).to.equal(busy);
+        expect(el.displayMediaData).to.deep.equal(ordered);
+      });
+    });
+  });
+
   it('defers custom ordering and ignores sort changes while progressive results are arriving', () => {
     const mediaData = [{ url: '/media_z.png', name: 'Z.png' }, { url: '/media_a.png', name: 'A.png' }];
     el._appState = { ...originalState, mediaData, isProgressiveLoading: true };

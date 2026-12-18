@@ -1,4 +1,11 @@
 .list-view {
+  --s2-gray-75: light-dark(rgb(243 243 243), rgb(34 34 34));
+  --s2-gray-100: light-dark(rgb(233 233 233), rgb(44 44 44));
+  --s2-gray-200: light-dark(rgb(225 225 225), rgb(50 50 50));
+  --s2-gray-600: light-dark(rgb(113 113 113), rgb(138 138 138));
+  --s2-gray-700: light-dark(rgb(80 80 80), rgb(175 175 175));
+  --s2-gray-800: light-dark(rgb(41 41 41), rgb(219 219 219));
+
   display: flex;
   flex-direction: column;
   min-height: 0;

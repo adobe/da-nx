@@ -363,7 +363,8 @@ class NxMediaLibrary extends LitElement {
       displayData = deduplicateMediaByHash(displayData);
     }
 
-    if (!this.sortingDisabled) {
+    const loading = this._appState.isLoadingData || this._appState.isProgressiveLoading;
+    if (!this.sortingDisabled || (hasData && !loading)) {
       displayData = sortMediaResults({
         mediaData: displayData, ...this._sort, org: this.org, repo: this.repo,
       });
