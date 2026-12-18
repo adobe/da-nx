@@ -1973,3 +1973,110 @@ describe('ao-controller socket coalescing', () => {
     expect(connectCalls).to.equal(2);
   });
 });
+
+describe('ao-controller share-conversation offer', () => {
+  const sampleOfferEvent = {
+    type: 'share_conversation_offer',
+    turn_id: 't1',
+    context_id: 'c1',
+    data: {
+      tool_use_id: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    },
+  };
+
+  it('surfaces a SHARE_CONVERSATION_OFFER event as pendingShareOffer, without setting thinking', () => {
+    const { controller, updates } = makeController();
+
+    controller._handleServerEvent(sampleOfferEvent);
+
+    expect(updates.at(-1).pendingShareOffer).to.deep.equal({
+      turnId: 't1',
+      toolUseId: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    });
+    expect(updates.at(-1).thinking).to.not.equal(true);
+  });
+
+  it('dismissShareOffer clears pendingShareOffer', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+
+    controller.dismissShareOffer();
+
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+
+  it('is not a blocking state: sendMessage is still allowed while an offer is pending', async () => {
+    const { controller, sent } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+    controller._episodeId = 'e1';
+    controller._ws.readyState = WebSocket.OPEN;
+
+    await controller.sendMessage('still here, trying again');
+
+    expect(sent).to.have.length(1);
+  });
+
+  it('is cleared by a full reset (startNewEpisode) but NOT by a normal turn completion', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent(sampleOfferEvent);
+
+    controller._handleServerEvent({ type: 'turn_completed', turn_id: 't1', data: {} });
+    expect(updates.at(-1).pendingShareOffer).to.deep.equal({
+      turnId: 't1',
+      toolUseId: 'ctu_1',
+      reason: 'Repeated failed attempts at the same export task.',
+    });
+
+    controller._ws.close = () => {};
+    controller.startNewEpisode();
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+});
+
+describe('ao-controller share-conversation offer on episode load', () => {
+  it('_loadEpisode clears a pending offer from the previous episode', async () => {
+    const { controller, updates } = makeController();
+    controller.warmSession = async () => {};
+    controller._fetchEpisodeMessages = async () => [];
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't1', data: { tool_use_id: 'c1', reason: '' },
+    });
+
+    await controller._loadEpisode('2');
+
+    expect(controller._pendingShareOffer).to.equal(undefined);
+    expect(updates.at(-1).pendingShareOffer).to.equal(undefined);
+  });
+});
+
+describe('ao-controller share-conversation offer acceptance', () => {
+  it('markShareOfferAccepted keeps the offer, marked accepted, for remounted views', () => {
+    const { controller, updates } = makeController();
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't1', data: { tool_use_id: 'c1', reason: '' },
+    });
+
+    controller.markShareOfferAccepted('c1');
+
+    expect(updates.at(-1).pendingShareOffer).to.deep.include({ toolUseId: 'c1', accepted: true });
+  });
+
+  it('markShareOfferAccepted ignores a late accept for an offer that was replaced', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent({
+      type: 'share_conversation_offer', turn_id: 't2', data: { tool_use_id: 'c2', reason: '' },
+    });
+
+    controller.markShareOfferAccepted('c1');
+
+    expect(controller._pendingShareOffer.accepted).to.equal(undefined);
+  });
+
+  it('ignores an offer event without a tool_use_id', () => {
+    const { controller } = makeController();
+    controller._handleServerEvent({ type: 'share_conversation_offer', turn_id: 't1', data: { reason: '' } });
+    expect(controller._pendingShareOffer).to.equal(undefined);
+  });
+});

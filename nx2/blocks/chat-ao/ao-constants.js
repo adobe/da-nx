@@ -78,6 +78,7 @@ export const AO_EVENT = {
   USER_MESSAGE: 'user_message',
   USER_QUESTION: 'user_question',
   USER_QUESTION_RESPONSE: 'user_question_response',
+  SHARE_CONVERSATION_OFFER: 'share_conversation_offer',
   PLAN_APPROVAL_REQUEST: 'plan_approval_request',
   PERMISSION_REQUEST: 'permission_request',
   UI_ARTIFACT_CREATED: 'ui_artifact_created',
@@ -100,6 +101,7 @@ export const IGNORED_WHILE_INTERRUPTING = new Set([
   AO_EVENT.TOOL_CALL_END,
   AO_EVENT.TASK_LIST_UPDATE,
   AO_EVENT.USER_QUESTION,
+  AO_EVENT.SHARE_CONVERSATION_OFFER,
   AO_EVENT.PLAN_APPROVAL_REQUEST,
   AO_EVENT.PERMISSION_REQUEST,
 ]);

@@ -33,6 +33,7 @@ import { showToast } from '../shared/toast/toast.js';
 import '../shared/picker/picker.js';
 import '../shared/chat/new-chat/new-chat.js';
 import './question-card/question-card.js';
+import './share-offer-card/share-offer-card.js';
 import './input.js';
 import { ADOBE_AI_GUIDELINES_URL, ICON_NAMES, MENU_OPTIONS } from '../shared/chat/constants.js';
 
@@ -55,6 +56,7 @@ export default class NxChatAo extends LitElement {
     pendingQuestion: { type: Object },
     pendingPlanApproval: { type: Object },
     pendingPermission: { type: Object },
+    pendingShareOffer: { type: Object },
     loadingEpisode: { type: Boolean },
     staleEpisode: { type: Object },
     access: { state: true },
@@ -192,7 +194,8 @@ export default class NxChatAo extends LitElement {
 
   _onControllerUpdate({
     messages, thinking, streamingText, episodes, episodeId,
-    pendingQuestion, pendingPlanApproval, pendingPermission, loadingEpisode, staleEpisode,
+    pendingQuestion, pendingPlanApproval, pendingPermission, pendingShareOffer,
+    loadingEpisode, staleEpisode,
     access, tasks,
   }) {
     this.messages = streamingText
@@ -211,6 +214,7 @@ export default class NxChatAo extends LitElement {
     this.pendingQuestion = pendingQuestion;
     this.pendingPlanApproval = pendingPlanApproval;
     this.pendingPermission = pendingPermission;
+    this.pendingShareOffer = pendingShareOffer;
     this.loadingEpisode = loadingEpisode;
     this.staleEpisode = staleEpisode;
     this.access = access;
@@ -350,7 +354,7 @@ export default class NxChatAo extends LitElement {
     if (changed.has('pendingPlanApproval') && this.pendingPlanApproval?.turnId !== changed.get('pendingPlanApproval')?.turnId) {
       this._planFeedback = '';
     }
-    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'pendingShareOffer', 'tasks', '_tasksExpanded']
       .some((property) => changed.has(property))) {
       const log = this.shadowRoot?.querySelector('.chat-scroll-container');
       this._wasNearBottom = !log || (log.scrollHeight - log.scrollTop - log.clientHeight < 50);
@@ -358,7 +362,7 @@ export default class NxChatAo extends LitElement {
   }
 
   updated(changed) {
-    if (['messages', 'pendingQuestion', 'pendingPermission', 'tasks', '_tasksExpanded']
+    if (['messages', 'pendingQuestion', 'pendingPermission', 'pendingShareOffer', 'tasks', '_tasksExpanded']
       .some((property) => changed.has(property))) {
       const log = this.shadowRoot.querySelector('.chat-scroll-container');
       cancelAnimationFrame(this._scrollRaf);
@@ -450,6 +454,8 @@ export default class NxChatAo extends LitElement {
 
   render() {
     const prompts = this._visiblePrompts;
+    // Captured: a card resolving after a reset must not reach a new controller.
+    const controller = this._controller;
     const accessView = this.access ? renderChatStatus({
       ...this.access,
       onAction: this.access.status === 'denied' ? openProfileMenu : () => this._session.retryAccess(),
@@ -530,6 +536,18 @@ export default class NxChatAo extends LitElement {
             onApprove: () => this._controller.respondToPlanApproval('approve'),
             onReject: () => this._controller.respondToPlanApproval('reject', this._planFeedback?.trim() ?? ''),
           }) : nothing}
+            ${this.pendingShareOffer ? html`
+              <div class="message message-assistant">
+                <nx-share-offer-card
+                  .pending=${this.pendingShareOffer}
+                  .context=${this._context}
+                  .episodeId=${this.episodeId}
+                  .harness=${this._harness}
+                  .onDismiss=${() => this._controller.dismissShareOffer()}
+                  .onAccepted=${(id) => controller?.markShareOfferAccepted(id)}
+                ></nx-share-offer-card>
+              </div>
+            ` : nothing}
             ${this.thinking && !this.pendingQuestion && !this.pendingPermission && !this.pendingPlanApproval && !this.messages?.at(-1)?.streaming
           ? html`<div class="chat-thinking">Thinking...</div>` : nothing}
           `)}

@@ -43,6 +43,7 @@ const EVENT_HANDLERS = new Map([
   [AO_EVENT.EPISODE_TITLE_UPDATED, '_onEpisodeTitleUpdated'],
   [AO_EVENT.USER_QUESTION, '_onUserQuestion'],
   [AO_EVENT.USER_QUESTION_RESPONSE, '_onUserQuestionResponse'],
+  [AO_EVENT.SHARE_CONVERSATION_OFFER, '_onShareConversationOffer'],
   [AO_EVENT.PLAN_APPROVAL_REQUEST, '_onPlanApprovalRequest'],
   [AO_EVENT.PERMISSION_REQUEST, '_onPermissionRequest'],
   [AO_EVENT.ERROR_CONNECTION, '_onSessionError'],
@@ -81,6 +82,7 @@ export default class BaseChatController {
       pendingQuestion: this._pendingQuestion,
       pendingPlanApproval: this._pendingPlanApproval,
       pendingPermission: this._pendingPermission,
+      pendingShareOffer: this._pendingShareOffer,
       loadingEpisode: this._loadingEpisode,
       staleEpisode: this._staleEpisode,
       access: this._access,
@@ -193,6 +195,7 @@ export default class BaseChatController {
     this._pendingQuestion = undefined;
     this._pendingPlanApproval = undefined;
     this._pendingPermission = undefined;
+    this._pendingShareOffer = undefined;
     this._tasks = undefined;
     this._thinking = false;
     this._loadingEpisode = false;
@@ -464,6 +467,29 @@ export default class BaseChatController {
       context: evt.data?.context ?? null,
       questions: evt.data?.questions ?? [],
     };
+    this._update();
+  }
+
+  // Non-blocking: the bridge already resolved the tool call.
+  _onShareConversationOffer(evt) {
+    if (!evt.data?.tool_use_id) return;
+    this._pendingShareOffer = {
+      turnId: evt.turn_id,
+      toolUseId: evt.data?.tool_use_id,
+      reason: evt.data?.reason ?? '',
+    };
+    this._update();
+  }
+
+  dismissShareOffer() {
+    this._pendingShareOffer = undefined;
+    this._update();
+  }
+
+  // Kept on the controller so a remounted card does not offer it again.
+  markShareOfferAccepted(toolUseId) {
+    if (this._pendingShareOffer?.toolUseId !== toolUseId) return;
+    this._pendingShareOffer = { ...this._pendingShareOffer, accepted: true };
     this._update();
   }
 

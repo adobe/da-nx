@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle, hashChange, DA_FEEDBACK } from '../../utils/utils.js';
 import { loadIms } from '../../utils/ims.js';
+import { resolveHarness } from '../../utils/ewFlags.js';
 import { loadMessages, getRoomKey } from '../chat/utils/persistence.js';
 import '../shared/dialog/dialog.js';
 import '../shared/picker/picker.js';
@@ -12,10 +13,16 @@ const CATEGORIES = [
   { value: 'general', label: 'General Feedback' },
   { value: 'ui', label: 'User Interface' },
   { value: 'assistant', label: 'AI Assistant' },
+  { value: 'assistant-backend', label: 'AI Assistant: Connection/Timeout' },
+  { value: 'assistant-response-quality', label: 'AI Assistant: Response Quality' },
+  { value: 'sync', label: 'Sync/Save Failures' },
+  { value: 'performance', label: 'Performance/Slowness' },
   { value: 'permissions', label: 'Permissions' },
   { value: 'extensions', label: 'Extensions' },
   { value: 'other', label: 'Other' },
 ];
+
+const ASSISTANT_CATEGORIES = new Set(['assistant', 'assistant-backend', 'assistant-response-quality']);
 
 const KIND_LABELS = { idea: 'Idea', bug: 'Bug' };
 
@@ -54,7 +61,7 @@ class NxFeedbackDialog extends LitElement {
 
   _onCategoryChange({ detail: { value } }) {
     this._category = value;
-    if (value === 'assistant') this._linkChatSession = true;
+    if (ASSISTANT_CATEGORIES.has(value)) this._linkChatSession = true;
   }
 
   _onLinkChatSessionChange({ target: { checked } }) {
@@ -92,6 +99,16 @@ class NxFeedbackDialog extends LitElement {
     };
   }
 
+  // Best-effort: a flag lookup failure must not block submission.
+  async _getHarness({ org, site }) {
+    if (!org || !site) return null;
+    try {
+      return await resolveHarness({ org, site });
+    } catch {
+      return null;
+    }
+  }
+
   async _handleSubmit() {
     if (this._submitting) return;
 
@@ -111,7 +128,10 @@ class NxFeedbackDialog extends LitElement {
 
     const linkChatSession = this._linkChatSession;
     const context = this._getContext();
-    const sessionId = linkChatSession ? await this._getChatSessionId(context) : null;
+    const [sessionId, harness] = await Promise.all([
+      linkChatSession ? this._getChatSessionId(context) : null,
+      this._getHarness(context),
+    ]);
 
     const body = {
       category: `${kindLabel} - ${categoryLabel}`,
@@ -119,6 +139,7 @@ class NxFeedbackDialog extends LitElement {
       context: {
         ...context,
         linkChatSession,
+        harness,
       },
       ...(sessionId ? { sessionId } : {}),
       ...(ims?.anonymous ? {} : { user: { email: ims.email, imsId: ims.userId } }),
