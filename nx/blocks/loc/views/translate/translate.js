@@ -41,6 +41,7 @@ class NxLocTranslate extends LitElement {
     _langs: { state: true },
     _urls: { state: true },
     _urlErrors: { state: true },
+    _pageErrors: { state: true },
     _connected: { state: true },
     _configErrors: { state: true },
     _translateLangs: { state: true },
@@ -315,8 +316,11 @@ class NxLocTranslate extends LitElement {
     await checkWaitingLanguages(conf, this._service.connector, this._urls, this._options['source.language']?.location);
 
     const pageErrors = this._service.connector.getPageErrors?.(conf);
-    if (pageErrors) this._urlErrors = pageErrors.length ? pageErrors : undefined;
-    if (saved?.errors.length) throw saveErrorsToError(saved.errors);
+    if (pageErrors) this._pageErrors = pageErrors.length ? pageErrors : undefined;
+    const isPageError = (error) => pageErrors?.some((url) => (
+      url.code === error.code && url.suppliedPath === error.suppliedPath));
+    const saveErrors = saved?.errors.filter((error) => !isPageError(error));
+    if (saveErrors?.length) throw saveErrorsToError(saveErrors);
 
     // Keep a dependent-language submission error visible.
     if (this._message?.type !== 'error') this.handleMessage(undefined);
@@ -578,7 +582,7 @@ class NxLocTranslate extends LitElement {
   }
 
   renderUrlErrors() {
-    if (!this._urlErrors) return nothing;
+    if (!this._urlErrors && !this._pageErrors) return nothing;
 
     return html`
       <div class="nx-loc-list-actions">
@@ -586,7 +590,7 @@ class NxLocTranslate extends LitElement {
       </div>
       <div class="nx-loc-list-header"><p>Message</p></div>
       <ul class="error-list">
-        ${this._urlErrors.map((url) => html`
+        ${[...(this._urlErrors ?? []), ...(this._pageErrors ?? [])].map((url) => html`
           <li>
             <div class="inner">
               <p>${url.error}</p>
