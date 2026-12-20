@@ -10,7 +10,7 @@ const MAX_LENGTH = 5000;
 const results = new Map();
 const resultKey = ({ org, site, path }, lang) => JSON.stringify([org, site, path, lang.code]);
 
-const retryMessage = 'This tab no longer has the Google results for these pages.';
+const retryMessage = 'This tab no longer has the Google results for these pages. Duplicate the project on the Dashboard to translate them again.';
 
 async function sendForTranslation(org, site, url) {
   let chunks = [url.content];
