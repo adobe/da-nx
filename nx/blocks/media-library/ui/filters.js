@@ -14,7 +14,7 @@ import {
 } from '../indexing/cache.js';
 import { getMediaName } from './templates.js';
 import { getUsageIndexKey } from './data.js';
-import { getOriginalPaths, getOriginalFilenames } from '../core/files.js';
+import { getOriginalPaths, getOriginalFilenames, getSourceNames } from '../core/files.js';
 
 function getSearchNames(item) {
   return [item.displayName || item.name || '', ...getOriginalFilenames(item.originalPath)]
@@ -162,6 +162,7 @@ export const FILTER_CONFIG = {
   icons: (item) => isSvgFile(item),
   links: (item, org, repo) => isReferenced(item) && !isInternalToSite(item.url, org, repo),
   noReferences: (item) => getItemStatus(item) === 'unused',
+  multipleFileNames: (item) => getSourceNames(item.originalPath).length > 1,
   videos: (item) => getMediaType(item) === 'video',
   documentTotal: (item, selectedDocument) => item.doc === selectedDocument,
 };
@@ -655,7 +656,9 @@ export function getSearchSuggestions(
 
   const q = query.toLowerCase().trim();
   const colonSyntax = parseColonSyntax(query);
-  const scopedMedia = mediaData.filter((item) => !isUiExcludedMediaItem(item));
+  const scopedMedia = (selectedFilterType === 'multipleFileNames'
+    ? applyFilter(mediaData, selectedFilterType) : mediaData)
+    .filter((item) => !isUiExcludedMediaItem(item));
 
   if (colonSyntax) {
     const { field, value } = colonSyntax;

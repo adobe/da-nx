@@ -10,6 +10,36 @@ import {
 import { buildMediaIndexStructures } from '../../../nx/blocks/media-library/ui/data.js';
 
 describe('filters', () => {
+  describe('Multiple file names report', () => {
+    const aliases = [
+      { url: '/media_abc.png', type: 'image', originalPath: '["/images/banner.png","/other/banner-wide.png"]', usageCount: 2 },
+      { url: '/media_def.svg', type: 'image', originalPath: '["/icons/banner.svg","/other/banner-wide.svg"]', usageCount: 1 },
+    ];
+    const singleNames = [
+      { url: '/media_123.png', type: 'image', originalPath: '["/.page-one/banner.png","/.page-two/banner.png"]', usageCount: 4 },
+      { url: '/media_456.png', type: 'image', originalPath: '["/images/banner.png","/media_456.png"]' },
+      { url: '/media_789.png', type: 'image', originalPath: '["/images/banner%20wide.png","/.page/banner wide.png"]' },
+      { url: '/media_aaa.png', type: 'image' },
+    ];
+    const mediaData = [...aliases, ...singleNames];
+
+    it('includes genuine alternate names across media types but not repeated or generated names', () => {
+      expect(filterMedia(mediaData, { selectedFilterType: 'multipleFileNames' }))
+        .to.deep.equal(aliases);
+      expect(filterMedia(mediaData, {
+        selectedFilterType: 'multipleFileNames',
+        searchQuery: 'name:banner-wide.png',
+      })).to.deep.equal([aliases[0]]);
+    });
+
+    it('limits plain and name-search suggestions to the report assets', () => {
+      ['banner', 'name:banner'].forEach((query) => {
+        const suggestions = getSearchSuggestions(mediaData, query, (item) => ({ value: item }), null, 'multipleFileNames');
+        expect(suggestions.map((suggestion) => suggestion.value)).to.have.members(aliases);
+      });
+    });
+  });
+
   it('searches aliases from every row without duplicating cards or reference counts', async () => {
     const media = {
       hash: 'abc123',
@@ -19,12 +49,13 @@ describe('filters', () => {
     };
     const rows = [
       { ...media, originalPath: '/media/test.png', doc: '/docs/a.md', timestamp: 3 },
+      { ...media, originalPath: '/.page/test.png', doc: '/docs/b.md', timestamp: 2 },
       { ...media, originalPath: '/other/test1.png', doc: '/docs/a.md', timestamp: 2 },
       { ...media, originalPath: '/other/test,final.png', doc: '', timestamp: 1 },
     ];
     const { uniqueItems, usageIndex } = buildMediaIndexStructures(rows);
     expect(uniqueItems).to.have.lengthOf(1);
-    expect(usageIndex.values().next().value).to.have.lengthOf(1);
+    expect(usageIndex.values().next().value).to.have.lengthOf(2);
     ['test.png', 'test1.png', 'test,final.png', 'name:test1.png'].forEach((query) => {
       expect(filterBySearch(uniqueItems, query), query).to.have.lengthOf(1);
     });

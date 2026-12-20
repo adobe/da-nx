@@ -2,6 +2,8 @@ import {
   DA_METADATA_SELECTOR, LOC_IMAGES_KEY, findMetadataRow, parseSelections,
 } from './imageSelections.js';
 import { LOC_VIDEOS_KEY } from './videoSelections.js';
+import { checkSite } from '../../utils/source.js';
+import { VALUE_SELECTOR } from '../../dnt/structuredContent.js';
 
 // Data attribute stashing a marked <img>'s original absolute src before it gets relativized
 // below - collectMultimodalImageUrls/rewriteContentDaLiveImageUrls (multimodalApi.js) read
@@ -195,7 +197,7 @@ const processAltText = (document) => {
 };
 
 function makeHrefsRelative(document) {
-  const els = document.querySelectorAll('[href^="https://main--"]');
+  const els = document.querySelectorAll(`[href^="https://main--"]:not(${VALUE_SELECTOR} *)`);
   els.forEach((el) => {
     const url = new URL(el.href);
     el.href = `${url.pathname}${url.search}${url.hash}`;
@@ -215,7 +217,7 @@ function makeUrlRelative(originalSrc) {
 // rewriteContentDaLiveImageUrls look at <source>) gets LOC_SRC_ATTR, and only when marked -
 // that's the sole case where losing the absolute src here would silently drop translation.
 function makeImagesRelative(document, markedHrefs) {
-  const els = document.querySelectorAll('img[src*="media_"], source[srcset*="media_"]');
+  const els = document.querySelectorAll(`img[src*="media_"]:not(${VALUE_SELECTOR} *), source[srcset*="media_"]:not(${VALUE_SELECTOR} *)`);
   els.forEach((el) => {
     if (el.nodeName === 'IMG') {
       const relativeSrc = makeUrlRelative(el.src);
@@ -281,7 +283,7 @@ const resetAltText = (document) => {
 };
 
 function resetIcons(doc) {
-  const icons = doc.querySelectorAll('span.icon');
+  const icons = doc.querySelectorAll(`span.icon:not(${VALUE_SELECTOR} *)`);
   icons.forEach((icon) => {
     const parent = icon.parentElement;
     const iconClass = [...icon.classList].find((cls) => cls.startsWith('icon-'));
@@ -293,25 +295,29 @@ function resetIcons(doc) {
 }
 
 function resetHrefs(doc, org, repo) {
-  const anchors = doc.querySelectorAll('[href^="/"]');
+  const anchors = doc.querySelectorAll(`[href^="/"]:not(${VALUE_SELECTOR} *)`);
   anchors.forEach((a) => {
     const href = a.getAttribute('href');
     a.href = `https://main--${repo}--${org}.aem.page${href}`;
   });
 }
 
-function resetImages(doc, org, repo) {
-  const imgs = doc.querySelectorAll('[src^="./media_"], [srcset^="./media_"]');
+// keepMediaRefs: Helix 6 pages store media bus images as ./media_ refs, so only an image DNT
+// stashed (LOC_SRC_ATTR) goes back to its original src there.
+function resetImages(doc, org, repo, { keepMediaRefs = false } = {}) {
+  const imgs = doc.querySelectorAll(`[src^="./media_"]:not(${VALUE_SELECTOR} *), [srcset^="./media_"]:not(${VALUE_SELECTOR} *)`);
   imgs.forEach((img) => {
     if (img.src) {
       // A marked image whose translation never completed the rewrite (still relative):
       // prefer the stashed original over guessing .aem.live, which would be wrong for an
       // image that was actually on .aem.page (not yet published under that host/ref).
       const originalSrc = img.getAttribute(LOC_SRC_ATTR);
-      img.src = originalSrc || img.getAttribute('src').replace('./', `https://main--${repo}--${org}.aem.live/`);
+      if (originalSrc || !keepMediaRefs) {
+        img.src = originalSrc || img.getAttribute('src').replace('./', `https://main--${repo}--${org}.aem.live/`);
+      }
       if (originalSrc) img.removeAttribute(LOC_SRC_ATTR);
     }
-    if (img.srcset) img.srcset = img.getAttribute('srcset').replace('./', `https://main--${repo}--${org}.aem.live/`);
+    if (img.srcset && !keepMediaRefs) img.srcset = img.getAttribute('srcset').replace('./', `https://main--${repo}--${org}.aem.live/`);
   });
 }
 
@@ -330,7 +336,7 @@ export async function removeDnt(html, org, repo, { fileType = 'html', stripLocSe
   resetAltText(document);
   resetIcons(document);
   resetHrefs(document, org, repo);
-  resetImages(document, org, repo);
+  resetImages(document, org, repo, { keepMediaRefs: await checkSite(org, repo) });
   removeDntAttributes(document);
   if (stripLocSelections) removeLocSelectionsMetadata(document);
   if (fileType === 'json') {
@@ -340,14 +346,14 @@ export async function removeDnt(html, org, repo, { fileType = 'html', stripLocSe
   return document.documentElement.outerHTML;
 }
 
-export async function addDnt(inputText, config, { fileType = 'html', reset = false } = {}) {
+export async function addDnt(inputText, config, { fileType = 'html', reset = false, schema } = {}) {
   let html;
   const dntConfig = parseDntConfig(config, reset);
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('../../dnt/json2html.js');
-    html = json2html(json, dntConfig);
+    html = json2html(json, dntConfig, { schema });
   }
 
   if (fileType === 'html') {
