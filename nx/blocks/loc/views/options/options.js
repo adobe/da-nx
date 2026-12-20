@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../../../nx2/utils/utils.js';
+import { formatLocalDate } from '../../../snapshot-admin/utils/utils.js';
 import { fetchConfig, isSourceDetectEnabled } from '../../utils/utils.js';
 import { VIEWS } from '../../utils/steps.js';
 import { validateConfig, configErrorMessage } from '../../utils/validate-config.js';
@@ -13,6 +14,7 @@ import {
   getProjectSource,
   restoreLangs,
   restoreOptions,
+  restoreServiceOptions,
   normalizeFetchResult,
   clearDependents,
   orderStages,
@@ -78,7 +80,7 @@ class NxLocOptions extends LitElement {
 
     this.updateOptions();
     // Not awaited - service options fill in once the network round-trip resolves.
-    this.loadConnectorServiceOptions();
+    this.loadConnectorServiceOptions({ savedService: this.project.options?.service });
   }
 
   detectSource({ options, enabled }) {
@@ -201,10 +203,11 @@ class NxLocOptions extends LitElement {
    * runs when a service option changes, and refetches only the options that depend on it.
    * Options load in `dependsOn` order, so dependents are fetched with the seeded values.
    * A generation counter makes sure a slower, now-stale call never clobbers a newer one.
-   * @param {{keys?: string[]}} [params] - Option keys to reload; omit for a full load.
+   * @param {{keys?: string[], savedService?: object}} [params] - Option keys to reload; omit
+   *   for a full load. `savedService` seeds a full load with the project's saved choices.
    * @returns {Promise<void>}
    */
-  async loadConnectorServiceOptions({ keys } = {}) {
+  async loadConnectorServiceOptions({ keys, savedService } = {}) {
     const generation = this._serviceOptionsGeneration + 1;
     this._serviceOptionsGeneration = generation;
     const isStale = () => this._serviceOptionsGeneration !== generation;
@@ -233,6 +236,12 @@ class NxLocOptions extends LitElement {
         return;
       }
       this._serviceOptions = connector.serviceOptions.map((option) => ({ ...option }));
+      Object.assign(envConfig, restoreServiceOptions({
+        serviceOptions: this._serviceOptions,
+        savedService,
+        name: this._siteConfig.service.name,
+        env,
+      }));
     }
 
     // Options left loading by a superseded partial load are picked up again here.
@@ -456,7 +465,7 @@ class NxLocOptions extends LitElement {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-select name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}>
+            <sl-select name="${key}" value="${this._siteOptions[key] ?? values[0].value}" @change=${this.handleChangeOption}>
               ${values.map(({ label, value }) => html`<option value="${value}">${label}</option>`)}
             </sl-select>
           </div>`;
@@ -465,20 +474,20 @@ class NxLocOptions extends LitElement {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-checkbox name="${key}" ?checked=${values[0].value === 'true'} @change=${this.handleChangeOption}></sl-checkbox>
+            <sl-checkbox name="${key}" ?checked=${(this._siteOptions[key] ?? values[0].value) === 'true'} @change=${this.handleChangeOption}></sl-checkbox>
           </div>`;
       }
       if (type === 'textarea') {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-textarea name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}></sl-textarea>
+            <sl-textarea name="${key}" value="${this._siteOptions[key] ?? values[0].value}" @change=${this.handleChangeOption}></sl-textarea>
           </div>`;
       }
       return html`
         <div class="nx-loc-fieldgroup">
           <p>${name}</p>
-          <sl-input name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}></sl-input>
+          <sl-input name="${key}" value="${this._siteOptions[key] ?? values[0].value}" @change=${this.handleChangeOption}></sl-input>
         </div>`;
     }));
   }
@@ -487,7 +496,7 @@ class NxLocOptions extends LitElement {
     return html`
       <div class="nx-loc-fieldgroup">
         <p>${label}</p>
-        <sl-input type="datetime-local" name="${property}" @change=${this.handleChangeDate}>
+        <sl-input type="datetime-local" name="${property}" value="${formatLocalDate(this._siteOptions[property])}" @change=${this.handleChangeDate}>
         </sl-input>
       </div>`;
   }

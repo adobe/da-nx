@@ -246,11 +246,33 @@ export function restoreLangs({ langs, savedLangs }) {
 
 export function restoreOptions({ options, savedOptions, config }) {
   if (!savedOptions) return options;
-  return DEFAULT_PROPS.reduce((restored, { key, value }) => {
+  const restored = DEFAULT_PROPS.reduce((acc, { key, value }) => {
     const offered = (config[key] || value).split(',').map((item) => item.trim());
-    if (offered.includes(savedOptions[key])) restored[key] = savedOptions[key];
-    return restored;
+    if (offered.includes(savedOptions[key])) acc[key] = savedOptions[key];
+    return acc;
   }, { ...options });
+
+  Object.entries(getCustomOptions(config)).forEach(([type, items]) => {
+    items.forEach(({ name, values }) => {
+      const key = `translation.service.custom.${type}.${name}`;
+      const saved = savedOptions[key];
+      const offered = type !== 'option' || values.some(({ value }) => value === saved);
+      if (saved !== undefined && offered) restored[key] = saved;
+    });
+  });
+
+  const due = savedOptions['project.due'];
+  const offersDue = config['translation.service.supports.duedate'];
+  if (offersDue && new Date(due) > new Date()) restored['project.due'] = due;
+  return restored;
+}
+
+export function restoreServiceOptions({ serviceOptions, savedService, name, env }) {
+  if (!savedService || savedService.name !== name || savedService.env !== env) return {};
+  return serviceOptions.reduce((restored, { key }) => {
+    if (savedService[key] !== undefined) restored[key] = savedService[key];
+    return restored;
+  }, {});
 }
 
 export function finalizeOptions(
