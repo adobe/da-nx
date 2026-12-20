@@ -14,11 +14,29 @@ svg.icon {
 
 .top-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--s2-spacing-300, var(--spacing-300, 16px));
   padding: var(--s2-spacing-100, var(--spacing-100, 8px)) var(--s2-spacing-100, var(--spacing-100, 8px)) var(--s2-spacing-100, var(--spacing-100, 8px)) 0;
   background: light-dark(rgb(248 248 248), rgb(27 27 27));
+}
+
+.media-topbar {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 516px) minmax(76px, 1fr);
+  padding-inline: 8px;
+}
+
+.search-group {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2-spacing-300, var(--spacing-300, 16px));
+  column-gap: var(--s2-spacing-400, var(--spacing-400, 24px));
+  min-width: 0;
 }
 
 .result-count {
@@ -63,6 +81,8 @@ svg.icon {
 .search-container {
   max-width: 420px;
   width: 100%;
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .search-wrapper {
@@ -353,15 +373,20 @@ mark {
 
 .view-controls {
   display: flex;
-  gap: var(--s2-spacing-200, var(--spacing-200, 12px));
+  gap: var(--s2-spacing-75, 4px);
+  flex-shrink: 0;
+  grid-column: 3;
   justify-self: end;
 }
 
-.view-btn {
+.view-controls .view-btn {
   display: flex;
   align-items: center;
   gap: var(--s2-spacing-200, var(--spacing-200, 12px));
-  padding: var(--s2-spacing-200, var(--spacing-200, 12px)) var(--s2-spacing-300, var(--spacing-300, 16px));
+  min-width: 32px;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
   border: 1px solid var(--s2-gray-200);
   border-radius: var(--s2-radius-75);
   background: light-dark(var(--s2-gray-50), var(--s2-gray-800));
@@ -370,8 +395,17 @@ mark {
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
-  min-width: 60px;
   justify-content: center;
+}
+
+.view-btn:focus-visible {
+  outline: 2px solid var(--s2-blue-500);
+  outline-offset: 2px;
+}
+
+.view-btn:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 .view-btn:hover {
@@ -428,4 +462,19 @@ mark {
   min-width: 1rem;
   text-align: center;
   line-height: 1;
+}
+
+@media (width <= 520px) {
+  .media-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .search-group {
+    grid-column: 1;
+  }
+
+  .view-controls {
+    grid-column: 2;
+  }
 }
