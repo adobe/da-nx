@@ -105,15 +105,22 @@ describe('restoreOptions', () => {
   });
 
   it('restores the saved due date when the config offers one', () => {
-    const due = '2027-01-15T09:30:00.000Z';
+    const due = '2099-01-15T09:30:00.000Z';
     const dueConfig = { ...config, 'translation.service.supports.duedate': 'true' };
     const restored = utils.restoreOptions({ options, savedOptions: { 'project.due': due }, config: dueConfig });
     expect(restored['project.due']).to.equal(due);
   });
 
   it('drops the saved due date when the config no longer offers one', () => {
-    const savedOptions = { 'project.due': '2027-01-15T09:30:00.000Z' };
+    const savedOptions = { 'project.due': '2099-01-15T09:30:00.000Z' };
     const restored = utils.restoreOptions({ options, savedOptions, config });
+    expect(restored).to.not.have.property('project.due');
+  });
+
+  it('drops a saved due date that has passed', () => {
+    const dueConfig = { ...config, 'translation.service.supports.duedate': 'true' };
+    const savedOptions = { 'project.due': '2020-01-15T09:30:00.000Z' };
+    const restored = utils.restoreOptions({ options, savedOptions, config: dueConfig });
     expect(restored).to.not.have.property('project.due');
   });
 

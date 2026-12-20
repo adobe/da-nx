@@ -116,7 +116,7 @@ describe('nx-loc-options', () => {
     el = await renderOptions({
       ...baseProject,
       options: {
-        'project.due': new Date(2027, 0, 15, 9, 30).toISOString(),
+        'project.due': new Date(2099, 0, 15, 9, 30).toISOString(),
         'translation.service.custom.option.Template': 'Rush',
         'translation.service.custom.boolean.Review': 'true',
         'translation.service.custom.textarea.Notes': 'Use the glossary.',
@@ -125,7 +125,7 @@ describe('nx-loc-options', () => {
     });
 
     const field = (selector) => el.shadowRoot.querySelector(selector);
-    expect(field('sl-input[name="project.due"]').getAttribute('value')).to.equal('2027-01-15T09:30');
+    expect(field('sl-input[name="project.due"]').getAttribute('value')).to.equal('2099-01-15T09:30');
     expect(selectValue(el, 'translation.service.custom.option.Template')).to.equal('Rush');
     expect(field('sl-checkbox[name="translation.service.custom.boolean.Review"]').hasAttribute('checked')).to.equal(true);
     expect(field('sl-textarea[name="translation.service.custom.textarea.Notes"]').getAttribute('value')).to.equal('Use the glossary.');
