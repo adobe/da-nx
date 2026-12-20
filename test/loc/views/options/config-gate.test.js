@@ -106,4 +106,24 @@ describe('NxLocOptions - formatOptions config gate', () => {
     expect(el._options.service.env).to.equal('stage');
     expect(el._langs[0].locales).to.deep.equal([{ code: '/fr-be', active: true }]);
   });
+
+  it('does not carry locale toggles into the next project', async () => {
+    const sheets = {
+      config: { data: [{ key: 'translation.service.name', value: 'google' }] },
+      languages: {
+        data: [{
+          name: 'French', code: 'fr', location: '/fr', actions: 'rollout', locales: '/fr-fr, /fr-be',
+        }],
+      },
+    };
+    window.fetch = async () => new Response(JSON.stringify(sheets), { status: 200 });
+    const first = createOptionsEl();
+    await first.formatOptions();
+    first.handleLocaleToggle(new Event('click'), first._siteLangs[0].locales[0]);
+
+    const second = createOptionsEl();
+    await second.formatOptions();
+
+    expect(second._siteLangs[0].locales.map(({ active }) => active)).to.deep.equal([true, true]);
+  });
 });
