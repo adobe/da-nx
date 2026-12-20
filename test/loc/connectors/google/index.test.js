@@ -292,6 +292,35 @@ describe('google connector - partial failures', () => {
     expect(save.firstCall.args[0].sourceContent).to.include('other');
   });
 
+  const noResultsMessage = 'This tab no longer has the Google results for these pages. Duplicate the project on the Dashboard to translate them again.';
+  const reloaded = { ...project, path: '/org/site/.da/translation/active/reloaded' };
+
+  ['translated', 'error'].forEach((status) => {
+    it(`says how to go on when this tab has no results (${status})`, async () => {
+      const langs = [{
+        name: 'French', code: 'fr', location: '/fr', translation: { sent: 1, translated: 1, status },
+      }];
+
+      const result = await getStatusAll({ ...reloaded, langs });
+
+      expect(result).to.deep.equal({ message: { text: noResultsMessage, type: 'error' } });
+      expect(langs[0].translation.status).to.equal('error');
+      expect(translateCalls).to.have.length(0);
+    });
+  });
+
+  it('returns every page as an error when this tab has no results to save', async () => {
+    const lang = { name: 'French', code: 'fr', location: '/fr' };
+    const save = saveFn();
+
+    const saved = await saveItems({
+      ...reloaded, lang, urls: [{ suppliedPath: '/page-0' }], saveFn: save,
+    });
+
+    expect(save.called).to.equal(false);
+    expect(saved).to.deep.equal([{ suppliedPath: '/page-0', status: 'error', error: noResultsMessage }]);
+  });
+
   it('saves translated pages to the snapshot, not to the site', async () => {
     const lang = { name: 'French', code: 'fr', location: '/fr' };
     await sendAllLanguages({
