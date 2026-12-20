@@ -227,13 +227,13 @@ export const snapshot = {
 // `extras` (second arg) merges with parsed args when arg is a string.
 export const source = {
   get: withArgs(async ({
-    org, site, path, cachebust, fetch,
+    org, site, path, cachebust, opts, fetch,
   }) => {
     const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const finalUrl = cachebust
       ? `${url}${url.includes('?') ? '&' : '?'}nocache=${Date.now()}`
       : url;
-    return daFetch({ url: finalUrl, fetch });
+    return daFetch({ url: finalUrl, opts, fetch });
   }),
 
   // Returns `{ ok, items, continuationToken, permissions }`. Pagination
@@ -357,12 +357,13 @@ export const source = {
       // eslint-disable-next-line no-underscore-dangle
       return source._saveDA({ org, site, path, body, fetch });
     }
-    const url = `${AEM_API}/${org}/sites/${site}/media${path}`;
+    const mediaPath = sanitizedPath(path);
+    const url = `${AEM_API}/${org}/sites/${site}/media${mediaPath}`;
     const opts = {
       method: 'POST',
       body,
       headers: {
-        'content-type': findContentType(path) || 'application/octet-stream',
+        'content-type': findContentType(mediaPath) || 'application/octet-stream',
       },
     };
     const resp = await daFetch({ url, opts, fetch });
@@ -527,9 +528,11 @@ export const source = {
 
 // status: single-path only. H6 has no bulk status endpoint.
 export const status = {
-  get: withArgs(async ({ org, site, path }) => {
+  get: withArgs(async ({
+    org, site, path, opts,
+  }) => {
     const url = await getAemApiPath('status', org, site, path);
-    return daFetch({ url });
+    return daFetch({ url, opts });
   }),
 };
 
@@ -773,6 +776,23 @@ const TYPE_MAP = {
 function findContentType(path) {
   const ext = Object.keys(TYPE_MAP).find((e) => path.toLowerCase().endsWith(e));
   return TYPE_MAP[ext];
+}
+
+function sanitizeName(name) {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+// The API host rejects paths with characters other than [/a-zA-Z0-9._-] or with '..'.
+function sanitizedPath(path) {
+  const slash = path.lastIndexOf('/') + 1;
+  const [, base, ext] = path.slice(slash).match(/^(.*?)(?:\.([^.]*))?$/);
+  const extension = ext && sanitizeName(ext);
+  return `${path.slice(0, slash)}${sanitizeName(base) || 'image'}${extension ? `.${extension}` : ''}`;
 }
 
 // Rewrite relative `media_` refs (src/href/srcset) to absolute URLs against

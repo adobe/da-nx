@@ -20,7 +20,7 @@ import {
 } from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
 import { getIndexStatus } from '../indexing/index-status.js';
-import { getCanonicalMediaTimestamp } from '../core/utils.js';
+import { getCanonicalMediaTimestamp, getMediaActivity } from '../core/utils.js';
 import { getDedupeKey, canonicalizeMediaUrl } from '../core/urls.js';
 import { isIndexedExternalMediaEntry } from '../core/media.js';
 import { normalizePath } from '../indexing/parse-utils.js';
@@ -216,6 +216,8 @@ export function buildMediaIndexStructures(mediaData) {
   mediaData.forEach((item) => {
     const groupingKey = getUsageIndexKey(item);
     const existingItem = uniqueItemsMap.get(groupingKey);
+    const previousActivity = existingItem?.lastActivity;
+    const activity = getMediaActivity(item);
     if (!uniqueItemsMap.has(groupingKey) || shouldReplaceUniqueItem(existingItem, item)) {
       const merged = { ...item };
 
@@ -235,6 +237,8 @@ export function buildMediaIndexStructures(mediaData) {
     }
     const representative = uniqueItemsMap.get(groupingKey);
     representative.displayName = getOriginalDisplayName(representative);
+    representative.lastActivity = previousActivity?.timestamp >= activity.timestamp
+      ? previousActivity : activity;
 
     if (item.doc) {
       if (!usageByDoc.has(groupingKey)) {

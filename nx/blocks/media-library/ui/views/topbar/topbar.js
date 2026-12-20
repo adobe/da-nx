@@ -15,6 +15,8 @@ const ICONS = [
   `${nx}/img/icons/Smock_Folder_18_N.svg`,
   `${nx}/img/icons/Smock_FileHTML_18_N.svg`,
   `${nx}/img/icons/S2_Icon_PinOff_20_N.svg`,
+  `${nx}/img/icons/S2IconApps20N-icon.svg`,
+  `${nx2}/public/icons/S2_Icon_ListBulleted_20_N.svg`,
 ];
 
 class NxMediaTopBar extends LitElement {
@@ -37,6 +39,8 @@ class NxMediaTopBar extends LitElement {
     isProgressiveLoading: { type: Boolean },
     org: { attribute: false },
     repo: { attribute: false },
+    viewMode: { type: String },
+    viewLoading: { type: Boolean },
   };
 
   constructor() {
@@ -62,6 +66,7 @@ class NxMediaTopBar extends LitElement {
     this.isProgressiveLoading = false;
     this.org = null;
     this.repo = null;
+    this.viewMode = 'grid';
   }
 
   async connectedCallback() {
@@ -192,8 +197,9 @@ class NxMediaTopBar extends LitElement {
 
   render() {
     return html`
-      <div class="top-bar">
+      <div class="top-bar media-topbar">
 
+        <div class="search-group">
         <div class="search-container">
           <div class="search-wrapper ${this.selectedType ? 'has-icon' : ''} ${this.canPinSearch ? 'has-pin' : ''}">
             <form @submit=${this.handleFormSubmit}>
@@ -294,6 +300,29 @@ class NxMediaTopBar extends LitElement {
             ${this.resultSummary}
           </div>
         ` : ''}
+        </div>
+        ${this.renderViewControls()}
+      </div>
+    `;
+  }
+
+  renderViewControls() {
+    return html`
+      <div class="view-controls" role="group" aria-label="${getMessage('UI_MEDIA_VIEW')}">
+        ${[
+    { value: 'grid', label: 'UI_GRID_VIEW', icon: 'S2IconApps20N-icon' },
+    { value: 'list', label: 'UI_LIST_VIEW', icon: 'S2_Icon_ListBulleted_20_N' },
+  ].map(({ value, label, icon }) => html`
+          <button type="button"
+            class="view-btn ${this.viewMode === value ? 'active' : ''}"
+            aria-label="${getMessage(label)}"
+            title="${getMessage(label)}"
+            aria-pressed="${this.viewMode === value}"
+            ?disabled=${this.viewLoading}
+            @click=${() => this.dispatchEvent(new CustomEvent('view-change', { detail: { value } }))}>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#${icon}"></use></svg>
+          </button>
+        `)}
       </div>
     `;
   }
