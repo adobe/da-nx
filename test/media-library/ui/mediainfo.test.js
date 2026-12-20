@@ -24,20 +24,21 @@ describe('media info source filenames', () => {
     container.remove();
   });
 
-  it('shows multiple source filenames and their folders while metadata is loading', () => {
+  it('shows each distinct source filename once while metadata is loading', () => {
     info.media.originalPath = JSON.stringify([
       '/media/mountain.png',
+      '/.page/mountain.png',
       '/other/mountain%20copy.png',
       '/media/copies/mountain,third.png',
+      '/media/media_abc123.png',
     ]);
     render(info.renderInfoTab(), container);
 
     const items = [...container.querySelectorAll('.source-filenames li')];
     expect(items.map((item) => item.querySelector('.source-file-name').textContent))
       .to.deep.equal(['mountain.png', 'mountain copy.png', 'mountain,third.png']);
-    expect(items.map((item) => item.querySelector('.source-file-folder').textContent))
-      .to.deep.equal(['/media', '/other', '/media/copies']);
-    expect(container.textContent).to.include('Source names');
+    expect(container.querySelector('.source-file-folder')).to.equal(null);
+    expect(container.textContent).to.include('File names');
   });
 
   it('hides the list when navigating to an asset with one or no source filename', () => {
@@ -45,15 +46,21 @@ describe('media info source filenames', () => {
     render(info.renderInfoTab(), container);
     expect(container.querySelectorAll('.source-filenames li')).to.have.lengthOf(2);
 
-    [undefined, '/media/mountain.png', JSON.stringify(['/media/mountain.png'])].forEach((path) => {
+    [
+      undefined,
+      '/media/mountain.png',
+      JSON.stringify(['/media/mountain.png']),
+      JSON.stringify(['/.page-one/mountain.png', '/.page-two/mountain.png']),
+      JSON.stringify(['/media/mountain.png', '/media/media_abc123.png']),
+    ].forEach((path) => {
       info.media.originalPath = path;
       render(info.renderInfoTab(), container);
       expect(container.querySelector('.source-filenames')).to.equal(null);
-      expect(container.textContent).not.to.include('Source names');
+      expect(container.textContent).not.to.include('File names');
     });
   });
 
-  it('handles bare names, root folders, and source URLs without inventing folder paths', () => {
+  it('extracts distinct names from bare names, root paths and source URLs', () => {
     info.media.originalPath = JSON.stringify([
       'mountain.png',
       '/copy.png',
@@ -64,7 +71,6 @@ describe('media info source filenames', () => {
     const items = [...container.querySelectorAll('.source-filenames li')];
     expect(items.map((item) => item.querySelector('.source-file-name').textContent))
       .to.deep.equal(['mountain.png', 'copy.png', 'third.png']);
-    expect(items.map((item) => item.querySelector('.source-file-folder')?.textContent))
-      .to.deep.equal([undefined, '/', '/assets']);
+    expect(container.querySelector('.source-file-folder')).to.equal(null);
   });
 });

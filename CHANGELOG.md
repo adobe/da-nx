@@ -1,3 +1,39 @@
+# [1.83.0](https://github.com/adobe/da-nx/compare/v1.82.13...v1.83.0) (2026-12-18)
+
+
+### Features
+
+* **media-library:** add list view and sortable results ([#1149](https://github.com/adobe/da-nx/issues/1149)) ([027deb1](https://github.com/adobe/da-nx/commit/027deb1fa145ff7e732a69fd278c23939a0d4a7f))
+
+## [1.82.13](https://github.com/adobe/da-nx/compare/v1.82.12...v1.82.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* **api:** clean file names for hlx6 media uploads ([#1173](https://github.com/adobe/da-nx/issues/1173)) ([0d74f8b](https://github.com/adobe/da-nx/commit/0d74f8b56c5553928e6fb599463bb6f595602d10))
+* **popover:** keep Escape and picker close inside parent dialogs ([a76306c](https://github.com/adobe/da-nx/commit/a76306c752292dc42e2484c7a4ebe76533024419))
+
+## [1.82.12](https://github.com/adobe/da-nx/compare/v1.82.11...v1.82.12) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** keep earlier helix 6 image translations on overwrite and merge ([#1115](https://github.com/adobe/da-nx/issues/1115)) ([b4f0e19](https://github.com/adobe/da-nx/commit/b4f0e1903c42133707b9a0d3cb44b40286afc8ee))
+
+## [1.82.11](https://github.com/adobe/da-nx/compare/v1.82.10...v1.82.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **loc:** use the source bus on Helix 6 sites ([#1082](https://github.com/adobe/da-nx/issues/1082)) ([0b47b24](https://github.com/adobe/da-nx/commit/0b47b24d10d13921b62f3d9a78ccaeaea87fd1d3))
+
+## [1.82.10](https://github.com/adobe/da-nx/compare/v1.82.9...v1.82.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* **chat-ao:** show a notice when an MCP server can't sign in ([#1165](https://github.com/adobe/da-nx/issues/1165)) ([66e77d9](https://github.com/adobe/da-nx/commit/66e77d9798c1c4398e113cac8e0a90c1815cbfea)), closes [Adobe-AEM-Sites/aem-sites-claudebridge#573](https://github.com/Adobe-AEM-Sites/aem-sites-claudebridge/issues/573)
+
 ## [1.82.9](https://github.com/adobe/da-nx/compare/v1.82.8...v1.82.9) (2026-12-16)
 
 

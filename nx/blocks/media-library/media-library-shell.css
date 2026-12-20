@@ -3,6 +3,16 @@
   color-scheme: light dark;
 }
 
+body.nx-app.has-media-library main {
+  overflow: hidden;
+  min-height: 0;
+}
+
+body.nx-app.has-media-library main > .section,
+body.nx-app.has-media-library .nx-media-library {
+  height: 100%;
+}
+
 @media (width > 600px) {
   /* nx2 mode - prevent double scrollbars */
   body:not(.nx-app) .media-library-wrapper,
@@ -15,7 +25,4 @@
     height: 100%;
   }
 
-  body.nx-app.has-media-library main {
-    overflow: hidden;
-  }
 }
