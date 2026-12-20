@@ -70,8 +70,6 @@ class NxLocRollout extends LitElement {
 
   async handleRolloutLang(langToRollout) {
     if (this.anyMarking) return;
-    this._rolloutErrors ??= new Map();
-    this._rolloutErrors.delete(langToRollout.code);
     delete langToRollout.sync;
     this._message = { text: `Rolling out ${langToRollout.name}.` };
 
@@ -88,9 +86,7 @@ class NxLocRollout extends LitElement {
 
     const { message, errors, aborted } = await rolloutLang(rolloutConf);
     this._message = message;
-    if (errors) this._rolloutErrors.set(langToRollout.code, errors);
-    const currentErrors = [...this._rolloutErrors.values()].flat();
-    this._errors = currentErrors.length ? currentErrors : undefined;
+    this.setLangErrors(`rollout:${langToRollout.code}`, errors);
     if (aborted) return;
 
     // Replace the lang from the main list
@@ -109,6 +105,14 @@ class NxLocRollout extends LitElement {
     this.dispatchEvent(event);
   }
 
+  setLangErrors(key, errors) {
+    this._langErrors ??= new Map();
+    if (errors?.length) this._langErrors.set(key, errors);
+    else this._langErrors.delete(key);
+    const current = [...this._langErrors.values()].flat();
+    this._errors = current.length ? current : undefined;
+  }
+
   get canMarkInSync() {
     return this.project.options?.['rollout.conflict.behavior'] === 'smart-overwrite';
   }
@@ -125,7 +129,7 @@ class NxLocRollout extends LitElement {
       ...this.project, lang, actions, dryRun,
     });
     this._message = message || { text: `${lang.name}: ${syncSummary(lang.sync) || 'nothing to set'}.` };
-    this._errors = errors;
+    this.setLangErrors(`sync:${lang.code}`, errors);
   }
 
   cancelMarkInSync(lang) {
