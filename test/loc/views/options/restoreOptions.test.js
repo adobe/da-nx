@@ -94,7 +94,7 @@ describe('restoreOptions', () => {
     expect(restored['rollout.conflict.behavior']).to.equal('overwrite');
   });
 
-  it('only restores conflict behaviors and environment', () => {
+  it('leaves the source language and service to the config', () => {
     const savedOptions = {
       'source.language': { name: 'German', code: 'de', location: '/de' },
       service: { name: 'Google', env: 'prod' },
@@ -104,10 +104,77 @@ describe('restoreOptions', () => {
     expect(restored.service).to.be.undefined;
   });
 
+  it('restores the saved due date when the config offers one', () => {
+    const due = '2027-01-15T09:30:00.000Z';
+    const dueConfig = { ...config, 'translation.service.supports.duedate': 'true' };
+    const restored = utils.restoreOptions({ options, savedOptions: { 'project.due': due }, config: dueConfig });
+    expect(restored['project.due']).to.equal(due);
+  });
+
+  it('drops the saved due date when the config no longer offers one', () => {
+    const savedOptions = { 'project.due': '2027-01-15T09:30:00.000Z' };
+    const restored = utils.restoreOptions({ options, savedOptions, config });
+    expect(restored).to.not.have.property('project.due');
+  });
+
+  it('restores saved custom fields the config still offers', () => {
+    const customConfig = {
+      ...config,
+      'translation.service.custom.option.Template': 'Standard | Rush',
+      'translation.service.custom.boolean.Review': 'false',
+      'translation.service.custom.textarea.Notes': '',
+    };
+    const savedOptions = {
+      'translation.service.custom.option.Template': 'Rush',
+      'translation.service.custom.boolean.Review': 'true',
+      'translation.service.custom.textarea.Notes': 'Use the glossary.',
+    };
+    const restored = utils.restoreOptions({ options, savedOptions, config: customConfig });
+    expect(restored).to.include(savedOptions);
+  });
+
+  it('ignores saved custom fields the config no longer offers', () => {
+    const savedOptions = {
+      'translation.service.custom.option.Template': 'Legacy',
+      'translation.service.custom.input.PO': '123',
+    };
+    const restored = utils.restoreOptions({
+      options: { ...options, 'translation.service.custom.option.Template': 'Standard' },
+      savedOptions,
+      config: { ...config, 'translation.service.custom.option.Template': 'Standard | Rush' },
+    });
+    expect(restored['translation.service.custom.option.Template']).to.equal('Standard');
+    expect(restored).to.not.have.property('translation.service.custom.input.PO');
+  });
+
   it('does not change the options it was given', () => {
     const given = { ...options };
     const savedOptions = { 'rollout.conflict.behavior': 'merge' };
     utils.restoreOptions({ options: given, savedOptions, config });
     expect(given).to.deep.equal(options);
+  });
+});
+
+describe('restoreServiceOptions', () => {
+  const serviceOptions = [{ key: 'projectId' }, { key: 'workflowUid' }];
+  const savedService = {
+    name: 'Smartling', env: 'prod', projectId: 'proj-2', workflowUid: 'wf-2', jobUid: { value: 'job-1' },
+  };
+
+  it('restores only the saved connector choices for the same service and environment', () => {
+    const restored = utils.restoreServiceOptions({ serviceOptions, savedService, name: 'Smartling', env: 'prod' });
+    expect(restored).to.deep.equal({ projectId: 'proj-2', workflowUid: 'wf-2' });
+  });
+
+  it('restores nothing when the service or environment changed', () => {
+    expect(utils.restoreServiceOptions({ serviceOptions, savedService, name: 'Smartling', env: 'stage' }))
+      .to.deep.equal({});
+    expect(utils.restoreServiceOptions({ serviceOptions, savedService, name: 'GlobalLink', env: 'prod' }))
+      .to.deep.equal({});
+  });
+
+  it('restores nothing for a project without a saved service', () => {
+    expect(utils.restoreServiceOptions({ serviceOptions, savedService: undefined, name: 'Smartling', env: 'prod' }))
+      .to.deep.equal({});
   });
 });

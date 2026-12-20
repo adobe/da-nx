@@ -13,6 +13,10 @@ const translateConfig = {
       { key: 'translation.service.prod.origin', value: 'https://translate.example.com/prod' },
       { key: 'translation.service.stage.origin', value: 'https://translate.example.com/stage' },
       { key: 'rollout.conflict.behavior', value: 'overwrite, merge' },
+      { key: 'translation.service.supports.duedate', value: 'true' },
+      { key: 'translation.service.custom.option.Template', value: 'Standard | Rush' },
+      { key: 'translation.service.custom.boolean.Review', value: 'false' },
+      { key: 'translation.service.custom.textarea.Notes', value: '' },
     ],
   },
   languages: {
@@ -106,5 +110,24 @@ describe('nx-loc-options', () => {
     expect(updates.langs.map((lang) => [lang.code, lang.action])).to.deep.equal([['de', 'translate']]);
     expect(updates.langs[0].locales.map((locale) => locale.code)).to.deep.equal(['/at/de']);
     expect(updates.options['rollout.conflict.behavior']).to.equal('merge');
+  });
+
+  it('shows the saved due date and custom fields', async () => {
+    el = await renderOptions({
+      ...baseProject,
+      options: {
+        'project.due': new Date(2027, 0, 15, 9, 30).toISOString(),
+        'translation.service.custom.option.Template': 'Rush',
+        'translation.service.custom.boolean.Review': 'true',
+        'translation.service.custom.textarea.Notes': 'Use the glossary.',
+      },
+      langs: [{ name: 'German', code: 'de', location: '/de', action: 'translate' }],
+    });
+
+    const field = (selector) => el.shadowRoot.querySelector(selector);
+    expect(field('sl-input[name="project.due"]').getAttribute('value')).to.equal('2027-01-15T09:30');
+    expect(selectValue(el, 'translation.service.custom.option.Template')).to.equal('Rush');
+    expect(field('sl-checkbox[name="translation.service.custom.boolean.Review"]').hasAttribute('checked')).to.equal(true);
+    expect(field('sl-textarea[name="translation.service.custom.textarea.Notes"]').getAttribute('value')).to.equal('Use the glossary.');
   });
 });

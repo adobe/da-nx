@@ -107,6 +107,19 @@ describe('NxLocOptions - formatOptions config gate', () => {
     expect(el._langs[0].locales).to.deep.equal([{ code: '/fr-be', active: true }]);
   });
 
+  it('passes the saved service to the first connector load', async () => {
+    window.fetch = async () => new Response(JSON.stringify(VALID_SHEETS), { status: 200 });
+    const el = createOptionsEl();
+    const service = { name: 'google', env: 'prod' };
+    el.project.options = { service };
+    const loads = [];
+    el.loadConnectorServiceOptions = async (params) => { loads.push(params); };
+
+    await el.formatOptions();
+
+    expect(loads).to.deep.equal([{ savedService: service }]);
+  });
+
   it('does not carry locale toggles into the next project', async () => {
     const sheets = {
       config: { data: [{ key: 'translation.service.name', value: 'google' }] },

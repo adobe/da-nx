@@ -213,6 +213,23 @@ describe('NxLocOptions - loadConnectorServiceOptions', () => {
     expect(el._serviceOptions[0].items.map((i) => i.value)).to.include('proj-501');
   });
 
+  it('restores the saved projectId but not the connector state of the project', async () => {
+    installFetch(globalLinkHandler([
+      { projectId: 42, name: 'Marketing Site', enabled: true },
+      { projectId: 43, name: 'Other Site', enabled: true },
+    ]));
+    const el = createOptionsEl();
+
+    await el.loadConnectorServiceOptions({
+      savedService: {
+        name: 'GlobalLink', env: 'prod', projectId: '43', submissionIds: { value: '[7]' },
+      },
+    });
+
+    expect(el._options.service.projectId).to.equal('43');
+    expect(el._options.service).to.not.have.property('submissionIds');
+  });
+
   it('overrides a projectId that no longer matches any fetched project', async () => {
     installFetch(globalLinkHandler([{ projectId: 42, name: 'Marketing Site', enabled: true }]));
     const el = createOptionsEl();
