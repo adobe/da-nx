@@ -271,6 +271,35 @@ describe('nx-loc-rollout smart overwrite', () => {
     expect(checked.sync.status).to.equal('checked');
   });
 
+  it('keeps set sync point errors next to rollout errors', async () => {
+    siteConfig = OPTED_IN;
+    const english = newLang();
+    const french = { ...newLang(), code: 'fr', name: 'French', location: '/langstore/fr' };
+    const el = newRollout('smart-overwrite', english);
+    el._langs = [english, french];
+    el._sortedLangs = el._langs;
+    const listed = () => el._errors?.map(({ error }) => error) ?? [];
+
+    await el.handleRolloutLang(french);
+    sourcePage = '<body><main><div><p da-diff-added="">Pending</p></div></main></body>';
+    await el.handleMarkInSync(english, true);
+
+    expect(listed()).to.have.lengthOf(2);
+    expect(listed()[0]).to.include('/langstore/fr/');
+    expect(listed()[1]).to.include('has unmerged changes');
+
+    await el.handleRolloutLang(french);
+
+    expect(listed()).to.have.lengthOf(2);
+    expect(listed().some((error) => error.includes('has unmerged changes'))).to.be.true;
+
+    sourcePage = SOURCE;
+    await el.handleMarkInSync(english, true);
+
+    expect(listed()).to.have.lengthOf(1);
+    expect(listed()[0]).to.include('/langstore/fr/');
+  });
+
   it('marks pages even when a sheet in the project cannot be read', async () => {
     siteConfig = OPTED_IN;
     const lang = newLang();
