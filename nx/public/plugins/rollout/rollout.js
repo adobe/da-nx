@@ -2,9 +2,7 @@ import DA_SDK from '../../../utils/sdk.js';
 import { LitElement, html, nothing } from '../../deps/lit/dist/index.js';
 import getStyle from '../../utils/styles.js';
 import getSvg from '../../utils/svg.js';
-import { createCopy } from '../../loc/copy.js';
-import { DA_ORIGIN } from '../../utils/constants.js';
-import getPrefixDetails, { rolloutPrefix } from './index.js';
+import getPrefixDetails, { createRolloutCopy, rolloutPrefix } from './index.js';
 
 const ICONS = [
   'https://da.live/nx/public/icons/Smock_Close_18_N.svg',
@@ -42,10 +40,12 @@ export default class DaRollout extends LitElement {
   }
 
   async getRolloutInfo() {
-    const { org, repo, path, token } = this;
+    const { org, repo, path, daFetch } = this;
+    const details = await getPrefixDetails(org, repo, daFetch, path);
+    if (!details) return;
     const {
       currPrefix, prefixes, isLocale, smartOverwrite,
-    } = await getPrefixDetails(org, repo, token, path);
+    } = details;
     this._currPrefix = currPrefix;
     this._prefixes = prefixes;
     this._isLocale = isLocale;
@@ -183,15 +183,12 @@ export default class DaRollout extends LitElement {
 customElements.define('da-rollout', DaRollout);
 
 (async function init() {
-  const { context, token, actions } = await DA_SDK;
+  const { context, actions } = await DA_SDK;
 
   const daRollout = document.createElement('da-rollout');
-  daRollout.copy = createCopy({
-    fetch: actions.daFetch,
-    daOrigin: DA_ORIGIN,
-  });
+  daRollout.copy = createRolloutCopy(actions.daFetch);
+  daRollout.daFetch = actions.daFetch;
   daRollout.path = context.path;
-  daRollout.token = token;
   daRollout.repo = context.repo;
   daRollout.org = context.org;
   document.body.append(daRollout);
