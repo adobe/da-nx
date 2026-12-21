@@ -28,6 +28,7 @@ function createConnection(port, origin, capabilities = []) {
   let selection = null;
   // An editor that offers the choice starts in browse mode; an older one has no mode.
   let mode = capabilities.includes('mode') ? 'browse' : null;
+  let scale = 1;
   let closed = false;
 
   const post = (type, fields) => { if (!closed) port.postMessage(message(type, fields)); };
@@ -74,6 +75,7 @@ function createConnection(port, origin, capabilities = []) {
       selectionListeners.forEach((callback) => callback(selection));
     } else if (data.type === TYPES.MODE && mode !== null) {
       mode = data.select ? 'select' : 'browse';
+      scale = Number.isFinite(data.scale) && data.scale > 0 ? data.scale : 1;
       modeListeners.forEach((callback) => callback(mode));
     }
   });
@@ -92,6 +94,8 @@ function createConnection(port, origin, capabilities = []) {
     get selection() { return selection; },
     /** 'select' while the author clicks to edit, 'browse' otherwise; null for older editors. */
     get mode() { return mode; },
+    /** The scale the editor draws the page at; 1 when it isn't shrunk or the editor doesn't say. */
+    get scale() { return scale; },
 
     /**
      * Calls `callback(data, record)` for each record of `path` (every record without a path),

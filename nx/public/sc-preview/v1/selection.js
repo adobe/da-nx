@@ -90,7 +90,7 @@ export function wireSelection(preview, { root, mode }) {
       const label = fieldLabel(hoverEl, hoverEl.getAttribute(ATTR.POINTER));
       items.push({ el: hoverEl, kind: 'hover', label });
     }
-    overlay.draw(items);
+    overlay.draw(items, { scale: preview.scale || 1 });
   };
 
   const highlight = ({ scroll = false } = {}) => {

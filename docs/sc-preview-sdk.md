@@ -47,7 +47,7 @@ preview?.enableSelection();            // root defaults to document.body
 - Without a framework, set the attributes directly: `data-sc-path="/roasts/decaf"`, `data-sc-pointer="/name"`. A field outside any `data-sc-path` element belongs to the record being edited, so a page showing one record only needs `sc.field()`.
 - **Inspect.** The editor has an Inspect switch (select mode in the protocol). While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), every tagged field gets a soft box so the author sees what can be clicked, and the one under the pointer gets a solid box with the field's name (`data-sc-label` on the element, or a name made from its pointer: `/tastingNotes/1` → "Tasting notes 2"). While it's off, the site works as usual.
 - **Following the editor.** The field the author is on gets a ring and is scrolled to. When no element shows that exact field, its nearest tagged parent gets it (`/tastingNotes/3` → `/tastingNotes`). The ring is put back after every render, so frameworks need no extra hook.
-- **Styling.** The SDK draws the highlights in its own click-through layer (`<sc-preview-overlay>`, a shadow root above the page), so the site's CSS can't clip or restyle them and they never shift the layout. They default to an editing blue (`#3b63fb`) that stands apart from most brand palettes, so they don't read as part of the page. Pick a color with at least 3:1 contrast against the page if you change it. Change the colors with `--sc-preview-hover`, `--sc-preview-selected` and `--sc-preview-inspectable` (both default to the hover color) and the gap around an element with `--sc-preview-offset`. For extra effects of your own, style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]`.
+- **Styling.** The SDK draws the highlights in its own click-through layer (`<sc-preview-overlay>`, a shadow root above the page), so the site's CSS can't clip or restyle them and they never shift the layout. When the editor shrinks the page to fit a device screen, it tells the SDK the scale (`host.setScale()`), and the edges and labels keep the same size on screen. They default to an editing blue (`#3b63fb`) that stands apart from most brand palettes, so they don't read as part of the page. Pick a color with at least 3:1 contrast against the page if you change it. Change the colors with `--sc-preview-hover`, `--sc-preview-selected` and `--sc-preview-inspectable` (both default to the hover color) and the gap around an element with `--sc-preview-offset`. For extra effects of your own, style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]`.
 - `enableSelection()` returns a function that turns it off and removes everything it added. Lower level, `preview.select({ path, pointer })` and `preview.onSelection(callback)` are still there for sites that draw their own.
 
 ## Host: framing a website
@@ -65,6 +65,7 @@ const host = createPreviewHost({
 host.sendRecord({ path, schema, data });   // after every change; only the latest matters
 host.sendSelection({ path, pointer });
 host.setSelectMode(true);                  // clicks on the page select fields
+host.setScale(0.5);                        // the page is drawn at half size
 host.destroy();
 ```
 

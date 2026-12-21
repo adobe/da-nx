@@ -51,6 +51,7 @@ export function createPreviewHost({
   let selection = null;
   let ackedRev = 0;
   let selectMode = false;
+  let scale = 1;
   let selectable = false;
   let helloAt = 0;
   let helloTimer;
@@ -134,7 +135,7 @@ export function createPreviewHost({
     else setStatus(STATUS.LIVE);
     sendLatestRecord();
     if (selection) send(TYPES.SELECTION, selection);
-    send(TYPES.MODE, { select: selectMode });
+    send(TYPES.MODE, { select: selectMode, scale });
   };
 
   win.addEventListener('message', onWindowMessage);
@@ -162,7 +163,18 @@ export function createPreviewHost({
     /** While on, a click on a tagged element selects its field and the page doesn't react. */
     setSelectMode(on) {
       selectMode = !!on;
-      send(TYPES.MODE, { select: selectMode });
+      send(TYPES.MODE, { select: selectMode, scale });
+    },
+
+    /**
+     * The scale the page is drawn at (0.4 for a large screen shrunk to fit), so the page can keep
+     * its highlights and labels readable.
+     */
+    setScale(value) {
+      const next = Number.isFinite(value) && value > 0 ? value : 1;
+      if (next === scale) return;
+      scale = next;
+      send(TYPES.MODE, { select: selectMode, scale });
     },
 
     destroy() {
