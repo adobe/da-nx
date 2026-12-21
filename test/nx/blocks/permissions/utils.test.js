@@ -4,6 +4,7 @@ import { AEM_API, DA_ADMIN, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
 import {
   approveUser,
   clearRequests,
+  combineUsers,
   getAemConfig,
   getDaUsers,
   removeUser,
@@ -180,6 +181,22 @@ describe('permissions utils', () => {
       expected.admin.role.author = [];
       expect(JSON.parse(posted(urls.access).body)).to.deep.equal(expected);
       expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('removes a user who has a row in the request sheet', async () => {
+      const config = access();
+      config.admin.role.publish = ['user@example.com'];
+      mockFetch({
+        hlx6: true,
+        docs: {
+          [urls.requests]: sheet({ ...REQUESTER, 'Role Request': '' }),
+          [urls.access]: config,
+        },
+      });
+      const { users } = await getAemConfig(path);
+      const { aemUsers } = combineUsers(await getDaUsers(path), users);
+      await removeUser(path, aemUsers.find((user) => user.email === 'user@example.com'));
+      expect(JSON.parse(posted(urls.access).body)).to.deep.equal(access());
     });
   });
 
