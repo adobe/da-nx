@@ -19,50 +19,49 @@ const STYLES = `
     --c-hover: var(--sc-preview-hover, #3b63fb);
     --c-inspect: var(--sc-preview-inspectable, var(--c-hover));
     --c-selected: var(--sc-preview-selected, var(--c-hover));
-    /* Undoes the editor shrinking the page, so edges and labels keep their size on screen. */
-    --z: 1;
   }
   .box {
     position: absolute;
     top: 0;
     left: 0;
     box-sizing: border-box;
-    border-radius: calc(6px * var(--z));
+    border-radius: 6px;
   }
   .inspectable {
-    border: calc(1px * var(--z)) solid color-mix(in srgb, var(--c-inspect) 40%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c-inspect) 40%, transparent);
     background: color-mix(in srgb, var(--c-inspect) 5%, transparent);
   }
   .inspectable.group {
     background: none;
   }
   .selected {
-    border: calc(2px * var(--z)) solid var(--c-selected);
-    box-shadow: 0 0 0 calc(4px * var(--z)) color-mix(in srgb, var(--c-selected) 22%, transparent);
+    border: 2px solid var(--c-selected);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-selected) 22%, transparent);
   }
   .hover {
-    border: calc(2px * var(--z)) solid var(--c-hover);
+    border: 2px solid var(--c-hover);
     background: color-mix(in srgb, var(--c-hover) 10%, transparent);
   }
+  /* Scales with the screen, so it stays readable on a large kiosk as well as a phone. */
   .label {
     position: absolute;
-    left: calc(-2px * var(--z));
-    bottom: calc(100% + 6px * var(--z));
-    max-width: calc(320px * var(--z));
+    left: -2px;
+    bottom: calc(100% + 6px);
+    max-width: min(320px, 80vw);
     overflow: hidden;
     padding: 0.35em 0.6em;
-    border-radius: calc(6px * var(--z));
+    border-radius: 6px;
     background: var(--c-hover);
     color: #fff;
-    font: 600 calc(12px * var(--z))/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font: 600 clamp(13px, 1.6vmin, 20px)/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
     letter-spacing: 0.01em;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .label.inside {
     bottom: auto;
-    top: calc(6px * var(--z));
-    left: calc(6px * var(--z));
+    top: 6px;
+    left: 6px;
   }
 `;
 
@@ -87,8 +86,7 @@ export function fieldLabel(el, pointer) {
  * Creates the layer in `doc`. `draw(items)` replaces what it shows; each item is
  * `{ el, kind: 'inspectable'|'hover'|'selected', group?, label? }`; a group (a field holding other
  * fields) gets only an edge, so nested tints don't stack. Positions follow the elements
- * through scrolling, resizing and re-renders until `destroy()`. `scale` is how much the editor
- * shrinks the page; edges and labels grow by its inverse to keep their size on screen.
+ * through scrolling, resizing and re-renders until `destroy()`.
  */
 export function createOverlay(doc, { offset = 4 } = {}) {
   const win = doc.defaultView;
@@ -100,7 +98,6 @@ export function createOverlay(doc, { offset = 4 } = {}) {
   doc.documentElement.append(host);
 
   let items = [];
-  let zoom = 1;
   let frame = 0;
   const pool = [];
 
@@ -112,9 +109,8 @@ export function createOverlay(doc, { offset = 4 } = {}) {
       if (!el.isConnected) return;
       const rect = el.getBoundingClientRect();
       if (!rect.width && !rect.height) return;
-      const gap = offset * zoom;
-      if (rect.bottom < -gap || rect.top > height + gap) return;
-      if (rect.right < -gap || rect.left > width + gap) return;
+      if (rect.bottom < -offset || rect.top > height + offset) return;
+      if (rect.right < -offset || rect.left > width + offset) return;
       let box = pool[used];
       if (!box) {
         box = doc.createElement('div');
@@ -124,15 +120,15 @@ export function createOverlay(doc, { offset = 4 } = {}) {
       used += 1;
       box.className = `box ${kind}${group ? ' group' : ''}`;
       box.hidden = false;
-      const x = Math.round(rect.left - gap);
-      const y = Math.round(rect.top - gap);
+      const x = Math.round(rect.left - offset);
+      const y = Math.round(rect.top - offset);
       box.style.transform = `translate(${x}px, ${y}px)`;
-      box.style.width = `${Math.round(rect.width + gap * 2)}px`;
-      box.style.height = `${Math.round(rect.height + gap * 2)}px`;
+      box.style.width = `${Math.round(rect.width + offset * 2)}px`;
+      box.style.height = `${Math.round(rect.height + offset * 2)}px`;
       box.replaceChildren();
       if (label) {
         const chip = doc.createElement('span');
-        chip.className = y < 40 * zoom ? 'label inside' : 'label';
+        chip.className = y < 40 ? 'label inside' : 'label';
         chip.textContent = label;
         box.append(chip);
       }
@@ -151,10 +147,8 @@ export function createOverlay(doc, { offset = 4 } = {}) {
 
   return {
     host,
-    draw(next, { scale = 1 } = {}) {
+    draw(next) {
       items = next;
-      zoom = 1 / scale;
-      host.style.setProperty('--z', String(zoom));
       schedule();
     },
     refresh: schedule,

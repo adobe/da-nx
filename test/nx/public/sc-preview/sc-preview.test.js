@@ -318,21 +318,6 @@ describe('sc-preview host and app', () => {
       await until(() => boxes('inspectable').length === 0 && boxes('hover').length === 0);
     });
 
-    it('keeps labels readable when the editor shrinks the page', async () => {
-      await page();
-      app.enableSelection({ root: doc.body });
-      host.setSelectMode(true);
-      await until(() => app.mode === 'select');
-      $('h1').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
-      const label = () => $('sc-preview-overlay').shadowRoot.querySelector('.hover .label');
-      await until(() => label());
-      const size = () => parseFloat(frame.contentWindow.getComputedStyle(label()).fontSize);
-      const normal = size();
-      host.setScale(0.5);
-      await until(() => app.scale === 0.5);
-      expect(size()).to.equal(normal * 2);
-    });
-
     it('undoes everything when turned off', async () => {
       await page();
       const off = app.enableSelection({ root: doc.body });
