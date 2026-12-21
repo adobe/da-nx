@@ -29,13 +29,13 @@ const within = (root, selector) => [
 
 export function trackFragments(root) {
   pending.clear();
-  within(root, '.fragment[data-block-index]').forEach((block) => {
-    const href = block.querySelector('a')?.getAttribute('href') || block.textContent.trim();
-    queue(href, block.getAttribute('data-block-index'));
-  });
-  root.querySelectorAll('[data-prose-index] a[href*="/fragments/"]').forEach((a) => {
-    if (a.closest('[data-block-index]')) return;
-    queue(a.getAttribute('href'), a.closest('[data-prose-index]').getAttribute('data-prose-index'));
+  within(root, '.fragment[data-block-index], [data-prose-index] a[href*="/fragments/"]').forEach((el) => {
+    if (el.matches('.fragment')) {
+      const href = el.querySelector('a')?.getAttribute('href') || el.textContent.trim();
+      queue(href, el.getAttribute('data-block-index'));
+    } else if (!el.closest('[data-block-index]')) {
+      queue(el.getAttribute('href'), el.closest('[data-prose-index]').getAttribute('data-prose-index'));
+    }
   });
 }
 

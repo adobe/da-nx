@@ -83,6 +83,12 @@ describe('fragment fetch tagging', () => {
     expect(await indicesOf('/fragments/nested.plain.html')).to.deep.equal(['2']);
   });
 
+  it('keeps document order across bare links and fragment blocks', async () => {
+    trackFragments(mainOf('<div><p data-prose-index="2"><a href="/fragments/promo">a</a></p><div class="fragment" data-block-index="30"><div><div><a href="/fragments/promo">b</a></div></div></div></div>'));
+    expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal(['2']);
+    expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal(['30']);
+  });
+
   it('tracks the document main for loaders that reload the whole page', async () => {
     const doc = document.implementation.createHTMLDocument();
     doc.body.innerHTML = '<main><div><p data-prose-index="7"><a href="/fragments/promo">p</a></p></div></main>';
