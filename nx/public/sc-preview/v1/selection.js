@@ -43,16 +43,15 @@ const INSPECT = `[${ATTR.MODE}="select"] [${ATTR.POINTER}]`;
 const STYLES = `
   ${INSPECT} {
     cursor: pointer;
-    outline: 1px dashed var(--sc-preview-inspectable,
-      color-mix(in srgb, var(--sc-preview-hover, #1473e6) 60%, transparent));
+    outline: 1px dashed var(--sc-preview-inspectable, var(--sc-preview-hover, #3b63fb));
     outline-offset: var(--sc-preview-offset, 4px);
   }
   [${ATTR.HOVER}], ${INSPECT}[${ATTR.HOVER}] {
-    outline: 2px solid var(--sc-preview-hover, #1473e6);
+    outline: 2px solid var(--sc-preview-hover, #3b63fb);
     outline-offset: var(--sc-preview-offset, 4px);
   }
   [${ATTR.SELECTED}], ${INSPECT}[${ATTR.SELECTED}] {
-    outline: 3px solid var(--sc-preview-selected, #1473e6);
+    outline: 3px solid var(--sc-preview-selected, #3b63fb);
     outline-offset: var(--sc-preview-offset, 4px);
   }
 `;
