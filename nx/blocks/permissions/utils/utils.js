@@ -38,8 +38,11 @@ async function formatOrgUsers(resp) {
   return json;
 }
 
-async function formatAccess(resp) {
+async function formatAccess(resp, path) {
   const json = await resp.json();
+
+  // The API leaves everything out for users who may not read the roles.
+  if (!Object.keys(json).length) return handleError(403, path);
 
   const roles = json.admin?.role || {};
 
@@ -143,7 +146,7 @@ export async function getAemConfig(suppliedPath) {
   const { org, site } = pathToDetails(suppliedPath);
   const resp = site ? await fetchAemSite(org, site) : await fetchAemOrg(org);
   if (!resp.ok) return handleError(resp.status, suppliedPath);
-  if (site) return formatAccess(resp);
+  if (site) return formatAccess(resp, suppliedPath);
   return formatOrgUsers(resp);
 }
 
@@ -208,6 +211,15 @@ export async function clearRequests(path, user) {
   return saveRequests({ org, site, json });
 }
 
+async function saveAndClear(path, user, href, json, method) {
+  const resp = await saveToAem(href, json, method);
+
+  // Make sure existing requests are cleared out.
+  if (resp.ok) await clearRequests(path, user);
+
+  return resp;
+}
+
 async function approveSiteUser(org, site, path, user) {
   // Fetch a fresh copy of permissions
   const resp = site ? await fetchAemSite(org, site) : fetchAemOrg(org);
@@ -243,10 +255,7 @@ async function approveSiteUser(org, site, path, user) {
     }
   });
 
-  // Make sure existing requests are cleared out.
-  await clearRequests(path, user);
-
-  return saveToAem(await getAccessHref(org, site), json);
+  return saveAndClear(path, user, await getAccessHref(org, site), json);
 }
 
 async function approveOrgUser(org, path, user) {
@@ -259,9 +268,7 @@ async function approveOrgUser(org, path, user) {
   const json = { email, roles: approvedRoles };
   if (aemId) json.id = aemId;
 
-  await clearRequests(path, user);
-
-  return saveToAem(aemHref, json);
+  return saveAndClear(path, user, aemHref, json);
 }
 
 export async function approveUser(path, user) {
@@ -283,17 +290,13 @@ async function removeSiteUser(org, site, path, user) {
     json.admin.role[key] = roleUsers.filter((roleUser) => roleUser !== user.email);
   });
 
-  // Make sure existing requests are cleared out.
-  await clearRequests(path, user);
-
-  return saveToAem(await getAccessHref(org, site), json);
+  return saveAndClear(path, user, await getAccessHref(org, site), json);
 }
 
 async function removeOrgUser(org, path, user) {
   const aemHref = `${AEM_ORIGIN}/config/${org}/users/${user.aemId}.json`;
 
-  await clearRequests(path, user);
-  return saveToAem(aemHref, null, 'DELETE');
+  return saveAndClear(path, user, aemHref, null, 'DELETE');
 }
 
 export async function removeUser(path, user) {
