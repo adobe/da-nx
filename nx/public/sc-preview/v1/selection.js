@@ -190,6 +190,20 @@ export function wireSelection(preview, { root, mode, editing }) {
     preview.select({ path, pointer });
   };
 
+  // Escape clears the selection: an edit in place goes back to its text, and the editor selects
+  // the whole record, its state when nothing is selected. The focus stays on the page.
+  const onKey = (event) => {
+    if (event.key !== 'Escape' || !inspecting()) return;
+    if (inline?.element) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      inline.cancel();
+    }
+    const { selection } = preview;
+    if (!selection?.path || !selection.pointer) return;
+    preview.select({ path: selection.path, pointer: '', focus: false });
+  };
+
   const onOver = (event) => {
     if (!inspecting()) return;
     const field = fieldAt(event.target);
@@ -214,6 +228,7 @@ export function wireSelection(preview, { root, mode, editing }) {
 
   win.addEventListener('pointerdown', onPress, true);
   win.addEventListener('click', onClick, true);
+  win.addEventListener('keydown', onKey, true);
   root.addEventListener('pointerover', onOver);
   root.addEventListener('pointerleave', onLeave);
   const offSelection = preview.onSelection(() => highlight({ scroll: true }));
@@ -225,6 +240,7 @@ export function wireSelection(preview, { root, mode, editing }) {
     observer.disconnect();
     win.removeEventListener('pointerdown', onPress, true);
     win.removeEventListener('click', onClick, true);
+    win.removeEventListener('keydown', onKey, true);
     root.removeEventListener('pointerover', onOver);
     root.removeEventListener('pointerleave', onLeave);
     offSelection();

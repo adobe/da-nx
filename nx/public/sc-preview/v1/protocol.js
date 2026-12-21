@@ -20,6 +20,7 @@
  * Every message is { protocol: 'sc-preview', v: 1, type, ...fields }.
  * `path` is site relative and extensionless (/roasts/decaf). `pointer` is a JSON pointer
  * into `data` (/tastingNotes/0), not into the stored document.
+ * An empty `pointer` is the whole record: selecting it clears the selection (Escape on the page).
  */
 
 export const PROTOCOL = 'sc-preview';

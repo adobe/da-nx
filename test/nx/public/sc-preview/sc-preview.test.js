@@ -348,22 +348,32 @@ describe('sc-preview host and app', () => {
       doc = frame.contentDocument;
       doc.body.innerHTML = `
         <h1 data-sc-pointer="/name">Morning</h1>
+        <h2 data-sc-pointer="/origin">Brazil</h2>
         <p data-sc-pointer="/price">€12.00</p>`;
       edits = [];
       renders = [];
+      let data = { name: 'Morning', origin: 'Brazil', price: 12 };
       start({
+        // Like the editor: a selection made on the page comes back as the editor's selection.
+        onSelect: (selection) => {
+          selected.push(selection);
+          host.sendSelection({ path: selection.path, pointer: selection.pointer });
+        },
         onEdit: (edit) => {
           edits.push(edit);
-          host.sendRecord({ path: '/roasts/a', data: { name: edit.value, price: 12 } });
+          data = { ...data, [edit.pointer.slice(1)]: edit.value };
+          host.sendRecord({ path: '/roasts/a', data });
         },
       });
       app = await connectInFrame();
       const text = $('h1').firstChild;
-      app.onRecord((data) => {
-        renders.push(data.name);
-        text.nodeValue = data.name;
+      const originText = $('h2').firstChild;
+      app.onRecord((record) => {
+        renders.push(record.name);
+        text.nodeValue = record.name;
+        originText.nodeValue = record.origin;
       });
-      host.sendRecord({ path: '/roasts/a', data: { name: 'Morning', price: 12 } });
+      host.sendRecord({ path: '/roasts/a', data });
       await until(() => renders.length === 1);
       app.enableSelection({ root: doc.body });
       await until(() => host.editable);
@@ -451,6 +461,53 @@ describe('sc-preview host and app', () => {
       }));
       await wait(30);
       expect(selected.length).to.equal(2);
+    });
+
+    it('keeps the first edit, reverts the one in progress and clears the selection on Escape', async () => {
+      await page();
+      const h1 = $('h1');
+      const h2 = $('h2');
+      h1.click();
+      type(h1, 'Evening');
+      // Moving to another text field ends the first edit and sends it.
+      h2.click();
+      await until(() => edits.length === 1);
+      expect(edits[0]).to.deep.equal({ path: '/roasts/a', pointer: '/name', value: 'Evening' });
+      expect(h2.getAttribute('contenteditable')).to.equal('plaintext-only');
+      type(h2, 'Kenya');
+      await until(() => edits.length === 2);
+      key(h2, 'Escape');
+      await until(() => edits.length === 3);
+      expect(edits[2]).to.deep.equal({ path: '/roasts/a', pointer: '/origin', value: 'Brazil' });
+      await wait(30);
+      expect(h1.textContent).to.equal('Evening');
+      expect(h2.textContent).to.equal('Brazil');
+      expect(h2.hasAttribute('contenteditable')).to.equal(false);
+      expect(selected.at(-1)).to.deep.equal({ path: '/roasts/a', pointer: '', focus: false });
+      await until(() => !doc.querySelector('[data-sc-selected]'));
+    });
+
+    it('clears the selection on Escape when no text is being edited', async () => {
+      await page();
+      const h1 = $('h1');
+      h1.click();
+      type(h1, 'Evening');
+      $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerdown', {
+        bubbles: true, button: 0,
+      }));
+      h1.blur();
+      await until(() => edits.length === 1);
+      await until(() => $('p').hasAttribute('data-sc-selected'));
+      key(doc.body, 'Escape');
+      await until(() => selected.at(-1).pointer === '');
+      expect(selected.at(-1)).to.deep.equal({ path: '/roasts/a', pointer: '', focus: false });
+      await until(() => !$('p').hasAttribute('data-sc-selected'));
+      expect(edits.length).to.equal(1);
+      expect(h1.textContent).to.equal('Evening');
+      const count = selected.length;
+      key(doc.body, 'Escape');
+      await wait(30);
+      expect(selected.length).to.equal(count);
     });
 
     it('stops editing when the editor leaves edit mode', async () => {

@@ -74,6 +74,13 @@ export function createInlineEditor(doc, editing) {
 
   let end;
 
+  // Puts the text back as it was when the edit started, then finishes the edit.
+  const cancel = () => {
+    if (!active) return;
+    active.el.textContent = active.start;
+    end();
+  };
+
   const onInput = () => {
     clearTimeout(active.timer);
     const current = active;
@@ -97,8 +104,7 @@ export function createInlineEditor(doc, editing) {
       end();
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      active.el.textContent = active.start;
-      end();
+      cancel();
     }
   };
 
@@ -184,6 +190,8 @@ export function createInlineEditor(doc, editing) {
     },
 
     end,
+
+    cancel,
 
     destroy() {
       end({ settle: false });
