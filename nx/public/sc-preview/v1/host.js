@@ -4,6 +4,7 @@
  *
  *   const host = createPreviewHost({ frame, origin: new URL(url).origin, onStatus, onSelect });
  *   host.sendRecord({ path, schema, data });   // after every change, unsaved included
+ *   host.setSelectMode(true);                  // clicks on the page select fields
  *   host.destroy();
  */
 import {
@@ -25,7 +26,7 @@ export const STATUS = Object.freeze({
   NOT_LISTENING: 'not-listening',
 });
 
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select']);
+const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode']);
 
 /**
  * @param {object} options
@@ -33,12 +34,15 @@ const CAPABILITIES = Object.freeze(['record', 'selection', 'select']);
  * @param {string} options.origin The website's exact origin; nothing is sent anywhere else.
  * @param {(selection: {path: string, pointer: string}) => void} [options.onSelect]
  * @param {(status: string) => void} [options.onStatus]
+ * @param {(selectable: boolean) => void} [options.onSelectable] Whether the page has turned on
+ *   click to edit; false again when it reloads, until it does so again.
  * @param {number} [options.helloTimeout]
  * @param {number} [options.lagAfter]
  * @param {Window} [options.win] The host's window (tests).
  */
 export function createPreviewHost({
-  frame, origin, onSelect, onStatus, helloTimeout = 4000, lagAfter = 1000, win = window,
+  frame, origin, onSelect, onStatus, onSelectable, helloTimeout = 4000, lagAfter = 1000,
+  win = window,
 }) {
   let port = null;
   let status = '';
@@ -46,6 +50,8 @@ export function createPreviewHost({
   let record = null;
   let selection = null;
   let ackedRev = 0;
+  let selectMode = false;
+  let selectable = false;
   let helloAt = 0;
   let helloTimer;
   let lagTimer;
@@ -57,6 +63,12 @@ export function createPreviewHost({
   };
 
   const send = (type, fields) => port?.postMessage(message(type, fields));
+
+  const setSelectable = (next) => {
+    if (next === selectable) return;
+    selectable = next;
+    onSelectable?.(selectable);
+  };
 
   const stopLagTimer = () => {
     clearTimeout(lagTimer);
@@ -85,6 +97,8 @@ export function createPreviewHost({
       }
     } else if (data.type === TYPES.SELECT) {
       onSelect?.({ path: normalizePath(data.path), pointer: data.pointer || '' });
+    } else if (data.type === TYPES.SELECTABLE) {
+      setSelectable(true);
     }
   };
 
@@ -108,6 +122,7 @@ export function createPreviewHost({
     helloAt = Date.now();
     clearTimeout(helloTimer);
     ackedRev = 0;
+    setSelectable(false);
     frame.contentWindow.postMessage(
       message(TYPES.WELCOME, { capabilities: CAPABILITIES }),
       origin,
@@ -119,6 +134,7 @@ export function createPreviewHost({
     else setStatus(STATUS.LIVE);
     sendLatestRecord();
     if (selection) send(TYPES.SELECTION, selection);
+    send(TYPES.MODE, { select: selectMode });
   };
 
   win.addEventListener('message', onWindowMessage);
@@ -127,6 +143,8 @@ export function createPreviewHost({
 
   return {
     get status() { return status; },
+    /** Whether the page has turned on click to edit. */
+    get selectable() { return selectable; },
 
     /** Sends the edited record; only the latest one matters, so call it after every change. */
     sendRecord({ path, schema = '', data }) {
@@ -139,6 +157,12 @@ export function createPreviewHost({
     sendSelection({ path, pointer }) {
       selection = { path: normalizePath(path), pointer: pointer || '' };
       send(TYPES.SELECTION, selection);
+    },
+
+    /** While on, a click on a tagged element selects its field and the page doesn't react. */
+    setSelectMode(on) {
+      selectMode = !!on;
+      send(TYPES.MODE, { select: selectMode });
     },
 
     destroy() {

@@ -11,17 +11,23 @@
 import {
   TYPES, isMessage, isTrustedOrigin, message, normalizePath,
 } from './protocol.js';
+import { wireSelection } from './selection.js';
 
 export { normalizePath } from './protocol.js';
+export { sc, closestPointer } from './selection.js';
 
 export const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select']);
+const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode']);
 
-function createConnection(port, origin) {
+function createConnection(port, origin, capabilities = []) {
   const recordListeners = new Set();
   const selectionListeners = new Set();
+  const modeListeners = new Set();
+  const unwires = new Set();
   let record = null;
   let selection = null;
+  // An editor that offers the choice starts in browse mode; an older one has no mode.
+  let mode = capabilities.includes('mode') ? 'browse' : null;
   let closed = false;
 
   const post = (type, fields) => { if (!closed) port.postMessage(message(type, fields)); };
@@ -66,6 +72,9 @@ function createConnection(port, origin) {
     } else if (data.type === TYPES.SELECTION) {
       selection = { path: normalizePath(data.path), pointer: data.pointer || '' };
       selectionListeners.forEach((callback) => callback(selection));
+    } else if (data.type === TYPES.MODE && mode !== null) {
+      mode = data.select ? 'select' : 'browse';
+      modeListeners.forEach((callback) => callback(mode));
     }
   });
   port.start();
@@ -81,6 +90,8 @@ function createConnection(port, origin) {
     /** The latest record, or null before the first one. */
     get record() { return record; },
     get selection() { return selection; },
+    /** 'select' while the author clicks to edit, 'browse' otherwise; null for older editors. */
+    get mode() { return mode; },
 
     /**
      * Calls `callback(data, record)` for each record of `path` (every record without a path),
@@ -109,6 +120,28 @@ function createConnection(port, origin) {
     },
 
     /**
+     * Click to edit for the elements tagged with `sc.record()` and `sc.field()` under `root`:
+     * a click selects the field in the editor, and the field the author is on is outlined and
+     * scrolled to, again after every render. While the editor is in select mode, clicks on
+     * tagged elements don't reach the site. Returns a function that turns it off.
+     */
+    enableSelection({ root = document.body } = {}) {
+      const connection = this;
+      const unwire = wireSelection(connection, {
+        root,
+        mode: {
+          get: () => mode,
+          subscribe: (callback) => subscribe(modeListeners, callback),
+        },
+      });
+      unwires.add(unwire);
+      post(TYPES.SELECTABLE);
+      return () => {
+        if (unwires.delete(unwire)) unwire();
+      };
+    },
+
+    /**
      * Returns `items` with the edited record merged into the item it replaces, for lists
      * the site fetched itself (an index, a search, a feed). Other items are left as they are.
      */
@@ -124,8 +157,11 @@ function createConnection(port, origin) {
 
     close() {
       closed = true;
+      unwires.forEach((unwire) => unwire());
+      unwires.clear();
       recordListeners.clear();
       selectionListeners.clear();
+      modeListeners.clear();
       port.close();
     },
   };
@@ -150,7 +186,8 @@ export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } 
       if (!isTrustedOrigin(event.origin, hosts) || !event.ports?.[0]) return;
       win.removeEventListener('message', onMessage);
       clearTimeout(timer);
-      resolve(createConnection(event.ports[0], event.origin));
+      const capabilities = Array.isArray(event.data.capabilities) ? event.data.capabilities : [];
+      resolve(createConnection(event.ports[0], event.origin, capabilities));
     };
     win.addEventListener('message', onMessage);
     timer = setTimeout(() => {

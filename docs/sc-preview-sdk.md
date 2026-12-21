@@ -4,6 +4,7 @@ Shows a structured content record on the customer's own website while it is bein
 
 - `nx/public/sc-preview/v1/index.js`: the website side, `connect()`.
 - `nx/public/sc-preview/v1/host.js`: the editor side, `createPreviewHost()`.
+- `nx/public/sc-preview/v1/selection.js`: click to edit, used through `preview.enableSelection()`.
 - `nx/public/sc-preview/v1/protocol.js`: the message shapes both sides share.
 
 The `v1` in the path is the protocol version. A breaking change gets a new folder, so a website never breaks because the editor moved on.
@@ -24,10 +25,30 @@ if (window.parent !== window) {
 - No query parameter. The website asks its parent with a `hello`; only an editor on a trusted origin answers. Without an answer, `connect()` resolves `null` after 3 s and nothing changes.
 - `onRecord(path, callback)` gets the record's `data` (the document without its metadata). The editor learns the edit is shown once the callback, or the promise it returns, resolves. Throw or reject when the record could not be shown; a record no callback takes is not reported as shown either.
 - Lists the website fetched itself (an index, a search, a feed) take the edit with `preview.overlay(items)`: the item whose `path` matches is merged with the edited data. Pass `{ pathOf, merge }` for other item shapes.
-- `preview.select({ path, pointer })` tells the editor the author clicked the element showing that field; `preview.onSelection(callback)` reports the field the author is on. Pointers point into `data` (`/tastingNotes/0`).
 - The website needs `frame-ancestors` to allow the editor, and `script-src` to allow this file, if it sends those CSP directives.
 
 `connect({ hosts })` takes the origins allowed to preview the site: exact strings or RegExps. The default is `https://da.live`. An extension that frames the website from its own origin needs that origin in the list.
+
+## Website: click to edit
+
+The site says which element shows which field; the SDK does the rest.
+
+```jsx
+import { connect, sc } from SDK;
+
+const preview = await connect();
+preview?.enableSelection();            // root defaults to document.body
+
+<article {...sc.record(path)}>         // data-sc-path: the element showing a record
+  <h1 {...sc.field('/name')}>{name}</h1>   // data-sc-pointer: a JSON pointer into its data
+</article>
+```
+
+- Without a framework, set the attributes directly: `data-sc-path="/roasts/decaf"`, `data-sc-pointer="/name"`. A field outside any `data-sc-path` element belongs to the record being edited, so a page showing one record only needs `sc.field()`.
+- **Select mode.** The editor has a Select toggle. While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), and the field under the pointer is outlined. While it's off, the site works as usual.
+- **Following the editor.** The field the author is on is outlined and scrolled to. When no element shows that exact field, its nearest tagged parent is outlined (`/tastingNotes/3` → `/tastingNotes`). The outline is put back after every render, so frameworks need no extra hook.
+- **Styling.** Restyle with `--sc-preview-selected`, `--sc-preview-hover` and `--sc-preview-offset`, or style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]` directly.
+- `enableSelection()` returns a function that turns it off and removes everything it added. Lower level, `preview.select({ path, pointer })` and `preview.onSelection(callback)` are still there for sites that draw their own.
 
 ## Host: framing a website
 
@@ -39,9 +60,11 @@ const host = createPreviewHost({
   origin: new URL(frame.src).origin,  // nothing is sent to any other origin
   onStatus: (status) => {},           // connecting, live, lagging, not-listening
   onSelect: ({ path, pointer }) => {},
+  onSelectable: (selectable) => {},   // the page turned on click to edit: show a Select toggle
 });
 host.sendRecord({ path, schema, data });   // after every change; only the latest matters
 host.sendSelection({ path, pointer });
+host.setSelectMode(true);                  // clicks on the page select fields
 host.destroy();
 ```
 
@@ -65,10 +88,12 @@ sequenceDiagram
   H->>W: port: record { rev, path, schema, data }
   W-->>H: port: ack { rev }
   H->>W: port: selection { path, pointer }
+  W-->>H: port: selectable {} (enableSelection)
+  H->>W: port: mode { select }
   W-->>H: port: select { path, pointer }
 ```
 
-Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries nothing. Content travels only on the port, which the host hands to the exact origin it framed. A new hello means the page reloaded: the host opens a new port and resends the latest record and selection. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
+Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries nothing. Content travels only on the port, which the host hands to the exact origin it framed. A new hello means the page reloaded: the host opens a new port and resends the latest record, selection and mode. A page whose editor doesn't send a mode (an older one) selects on click without blocking the site. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
 
 ## Tests
 

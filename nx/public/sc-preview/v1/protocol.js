@@ -12,6 +12,8 @@
  *   host -> app  (port)          selection { path, pointer }
  *   app  -> host (port)          ack       { rev }
  *   app  -> host (port)          select    { path, pointer }
+ *   host -> app  (port)          mode      { select }          clicks select fields, or not
+ *   app  -> host (port)          selectable {}                 the page tags its fields
  *
  * Every message is { protocol: 'sc-preview', v: 1, type, ...fields }.
  * `path` is site relative and extensionless (/roasts/decaf). `pointer` is a JSON pointer
@@ -28,6 +30,8 @@ export const TYPES = Object.freeze({
   SELECTION: 'selection',
   ACK: 'ack',
   SELECT: 'select',
+  MODE: 'mode',
+  SELECTABLE: 'selectable',
 });
 
 export function message(type, fields = {}) {

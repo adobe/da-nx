@@ -4,6 +4,7 @@ import { createPreviewHost, STATUS } from '../../../../nx/public/sc-preview/v1/h
 import {
   isMessage, isTrustedOrigin, message, normalizePath,
 } from '../../../../nx/public/sc-preview/v1/protocol.js';
+import { closestPointer, sc } from '../../../../nx/public/sc-preview/v1/selection.js';
 
 const { origin } = window.location;
 const wait = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -34,6 +35,18 @@ describe('sc-preview protocol', () => {
     expect(isMessage(message('hello'), 'hello')).to.equal(true);
     expect(isMessage({ ...message('hello'), v: 2 })).to.equal(false);
     expect(isMessage({ ready: true })).to.equal(false);
+  });
+
+  it('finds the element showing a pointer, or its nearest parent field', () => {
+    const available = ['/name', '/notes', '/notes/1'];
+    expect(closestPointer(available, '/notes/1')).to.equal('/notes/1');
+    expect(closestPointer(available, '/notes/3')).to.equal('/notes');
+    expect(closestPointer(available, '/names')).to.equal(null);
+  });
+
+  it('tags elements with attributes', () => {
+    expect(sc.record('/roasts/decaf')).to.deep.equal({ 'data-sc-path': '/roasts/decaf' });
+    expect(sc.field('/name')).to.deep.equal({ 'data-sc-pointer': '/name' });
   });
 });
 
@@ -205,5 +218,98 @@ describe('sc-preview host and app', () => {
     const items = [{ path: '/roasts/a', name: 'A' }, { path: '/roasts/b.json', name: 'B' }];
     expect(app.overlay(items).map((item) => item.name)).to.deep.equal(['A', 'B edited']);
     expect(items[1].name).to.equal('B');
+  });
+
+  describe('click to edit', () => {
+    let doc;
+    let siteClicks;
+
+    const page = async () => {
+      doc = frame.contentDocument;
+      doc.body.innerHTML = `
+        <article data-sc-path="/roasts/a">
+          <h1 data-sc-pointer="/name">A</h1>
+          <ul data-sc-pointer="/notes"><li data-sc-pointer="/notes/0">Nutty</li></ul>
+        </article>
+        <p data-sc-pointer="/price">12</p>`;
+      siteClicks = 0;
+      doc.body.addEventListener('click', () => { siteClicks += 1; });
+      start();
+      app = await connectInFrame();
+      host.sendRecord({ path: '/roasts/b', data: {} });
+      await until(() => app.record);
+    };
+    const $ = (selector) => doc.querySelector(selector);
+
+    it('reports the page selectable and selects only in select mode', async () => {
+      const selectable = [];
+      await page();
+      host.destroy();
+      start({ onSelectable: (value) => selectable.push(value) });
+      app.close();
+      app = await connectInFrame();
+      host.sendRecord({ path: '/roasts/b', data: {} });
+      await until(() => app.record);
+      expect(app.mode).to.equal('browse');
+      app.enableSelection({ root: doc.body });
+      await until(() => host.selectable);
+      expect(selectable).to.deep.equal([true]);
+
+      $('h1').click();
+      await wait(20);
+      expect(selected).to.deep.equal([]);
+      expect(siteClicks).to.equal(1);
+
+      host.setSelectMode(true);
+      await until(() => app.mode === 'select');
+      expect(doc.documentElement.dataset.scMode).to.equal('select');
+      $('li').click();
+      await until(() => selected.length === 1);
+      expect(selected[0]).to.deep.equal({ path: '/roasts/a', pointer: '/notes/0' });
+      expect(siteClicks).to.equal(1);
+
+      // A field outside any record element belongs to the record being edited.
+      $('p').click();
+      await until(() => selected.length === 2);
+      expect(selected[1]).to.deep.equal({ path: '/roasts/b', pointer: '/price' });
+    });
+
+    it('outlines the selected field, its parent as a fallback, and again after renders', async () => {
+      await page();
+      app.enableSelection({ root: doc.body });
+      host.sendSelection({ path: '/roasts/a', pointer: '/notes/0' });
+      await until(() => $('li').hasAttribute('data-sc-selected'));
+
+      host.sendSelection({ path: '/roasts/a', pointer: '/notes/4' });
+      await until(() => $('ul').hasAttribute('data-sc-selected'));
+      expect($('li').hasAttribute('data-sc-selected')).to.equal(false);
+
+      $('ul').innerHTML = '<li>Fresh</li>';
+      $('h1').replaceWith(Object.assign(doc.createElement('h1'), { textContent: 'A2' }));
+      host.sendSelection({ path: '/roasts/a', pointer: '/name' });
+      await wait(20);
+      expect(doc.querySelectorAll('[data-sc-selected]').length).to.equal(0);
+      const title = doc.createElement('h2');
+      title.dataset.scPointer = '/name';
+      $('article').append(title);
+      await until(() => title.hasAttribute('data-sc-selected'));
+    });
+
+    it('undoes everything when turned off', async () => {
+      await page();
+      const off = app.enableSelection({ root: doc.body });
+      host.setSelectMode(true);
+      host.sendSelection({ path: '/roasts/a', pointer: '/name' });
+      await until(() => $('h1').hasAttribute('data-sc-selected'));
+      const sheets = doc.adoptedStyleSheets.length;
+      off();
+      expect($('h1').hasAttribute('data-sc-selected')).to.equal(false);
+      expect(doc.documentElement.hasAttribute('data-sc-mode')).to.equal(false);
+      expect(doc.adoptedStyleSheets.length).to.equal(sheets - 1);
+      $('h1').click();
+      await wait(20);
+      expect(selected).to.deep.equal([]);
+      expect(siteClicks).to.equal(1);
+    });
   });
 });
