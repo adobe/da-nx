@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  decodeDisplayName, getOriginalPaths, mergeOriginalPaths,
+  decodeDisplayName, getOriginalPaths, mergeOriginalPaths, getOriginalFilenames,
 } from '../../../nx/blocks/media-library/core/files.js';
 
 describe('files', () => {
@@ -9,6 +9,17 @@ describe('files', () => {
     const merged = mergeOriginalPaths('/media/test,final.png', '/other/test.png', '/media/test,final.png');
     expect(getOriginalPaths(merged)).to.deep.equal(['/media/test,final.png', '/other/test.png']);
     expect(() => getOriginalPaths('["/media/test.png",null]')).to.throw('Invalid media original paths');
+  });
+
+  it('deduplicates decoded filenames without dropping their stored source paths', () => {
+    const paths = [
+      '/.page-one/hero%20image.png',
+      '/.page-two/hero image.png',
+      '/media/banner.png',
+    ];
+    const originalPath = JSON.stringify(paths);
+    expect(getOriginalFilenames(originalPath)).to.deep.equal(['hero image.png', 'banner.png']);
+    expect(getOriginalPaths(originalPath)).to.deep.equal(paths);
   });
 
   describe('decodeDisplayName', () => {

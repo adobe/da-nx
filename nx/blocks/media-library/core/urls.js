@@ -257,10 +257,16 @@ export function isInternalToSite(urlString, org, repo) {
 export function canonicalizeMediaUrl(mediaUrl, org, repo) {
   if (!mediaUrl) return '';
 
-  const preferPreview = isPreviewPreferredForMediaUrl(mediaUrl);
+  const siteOrigin = org && repo ? `https://main--${repo}--${org}${Domains.AEM_PAGE}` : '';
+  const embedded = siteOrigin && mediaUrl.startsWith(siteOrigin)
+    ? mediaUrl.slice(siteOrigin.length) : '';
+  // Older indexes prepended the site origin to absolute fragment links.
+  const sourceHref = /^https?:?\/\//.test(embedded)
+    ? embedded.replace(/^(https?)(\/\/)/, '$1:$2') : mediaUrl;
+  const preferPreview = isPreviewPreferredForMediaUrl(sourceHref);
 
   try {
-    const url = new URL(mediaUrl);
+    const url = new URL(sourceHref);
 
     if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
       const previewHostUrl = getMediaHashRuntimeHostUrl(org, repo, true);
