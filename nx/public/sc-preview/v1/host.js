@@ -27,8 +27,6 @@ export const STATUS = Object.freeze({
   NOT_LISTENING: 'not-listening',
 });
 
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
-
 /** What a click on a tagged element does: nothing special, select its field, or edit it. */
 const MODES = Object.freeze(['browse', 'select', 'edit']);
 
@@ -59,7 +57,6 @@ export function createPreviewHost({
   let ackedRev = 0;
   let mode = 'browse';
   let selectable = false;
-  let pageCapabilities = [];
   let helloTimer;
   let lagTimer;
 
@@ -106,7 +103,6 @@ export function createPreviewHost({
   const disconnect = () => {
     port?.close();
     port = null;
-    pageCapabilities = [];
     ackedRev = 0;
     stopLagTimer();
     setSelectable(false);
@@ -145,10 +141,9 @@ export function createPreviewHost({
 
   const onWindowMessage = (event) => {
     if (event.source !== frame.contentWindow || event.origin !== origin) return;
-    if (!isMessage(event.data, TYPES.HELLO)) return;
+    if (!isMessage(event.data, TYPES.HELLO) || typeof event.data.id !== 'string') return;
     // A new hello is a new document (the page reloaded or navigated): start a fresh channel.
     port?.close();
-    pageCapabilities = Array.isArray(event.data.capabilities) ? event.data.capabilities : [];
     const channel = new MessageChannel();
     port = channel.port1;
     port.addEventListener('message', onPortMessage);
@@ -157,10 +152,7 @@ export function createPreviewHost({
     ackedRev = 0;
     setSelectable(false);
     frame.contentWindow.postMessage(
-      message(TYPES.WELCOME, {
-        capabilities: CAPABILITIES,
-        ...(typeof event.data.id === 'string' && { id: event.data.id }),
-      }),
+      message(TYPES.WELCOME, { id: event.data.id }),
       origin,
       [channel.port2],
     );
@@ -181,8 +173,6 @@ export function createPreviewHost({
     get status() { return status; },
     /** Whether the page has turned on click to edit. */
     get selectable() { return selectable; },
-    /** Whether the page can also edit its text in place (edit mode). */
-    get editable() { return selectable && pageCapabilities.includes('edit'); },
     get mode() { return mode; },
 
     /** Sends the edited record; only the latest one matters, so call it after every change. */

@@ -52,13 +52,12 @@ const STYLES = `
 /**
  * Wires click to edit for `root`. `mode` is the editor's choice: 'select' (clicks select fields
  * and the site doesn't react to them), 'edit' (the same, but a text field is edited in place),
- * 'browse' (the site works as usual) or null for an editor without the choice (clicks select
- * fields and the site reacts too).
+ * or 'browse' (the site works as usual).
  *
  * @param {object} preview The connection: `select`, `selection`, `record`, `onSelection`.
  * @param {object} options
  * @param {Element} options.root
- * @param {{ get: () => string|null, subscribe: (cb: () => void) => () => void }} options.mode
+ * @param {{ get: () => string, subscribe: (cb: () => void) => () => void }} options.mode
  * @param {object} [options.editing] `hold` and `send`, for edit mode (see editing.js).
  * @returns {() => void} Undoes everything.
  */
@@ -84,7 +83,7 @@ export function wireSelection(preview, { root, mode, editing }) {
 
   const clear = (attr) => root.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
 
-  const inspecting = () => mode.get() === 'select' || mode.get() === 'edit';
+  const inspecting = () => mode.get() !== 'browse';
   const inline = editing ? createInlineEditor(doc, editing) : null;
 
   // Only the open record's own text fields: the editor writes to the open document.
@@ -142,10 +141,9 @@ export function wireSelection(preview, { root, mode, editing }) {
 
   const applyMode = () => {
     const current = mode.get();
-    if (current) doc.documentElement.setAttribute(ATTR.MODE, current);
-    else doc.documentElement.removeAttribute(ATTR.MODE);
+    doc.documentElement.setAttribute(ATTR.MODE, current);
     if (current !== 'edit') inline?.end();
-    if (current !== 'select' && current !== 'edit') {
+    if (current === 'browse') {
       clear(ATTR.HOVER);
       clear(ATTR.EDITABLE);
     }
@@ -166,18 +164,15 @@ export function wireSelection(preview, { root, mode, editing }) {
   // Capture on the window runs before the site's own handlers (frameworks listen lower down).
   const onClick = (event) => {
     const field = fieldAt(event.target);
-    const current = mode.get();
-    if (!field || current === 'browse') return;
+    if (!field || !inspecting()) return;
     if (inline?.element && inline.element.contains(event.target)) {
       // Clicks place the caret; inside a link they must not follow it.
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
     }
-    if (current === 'select' || current === 'edit') {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
     const path = pathOf(field);
     const pointer = field.getAttribute(ATTR.POINTER);
     // Editing stays on the page: the editor shows the field without taking the focus.

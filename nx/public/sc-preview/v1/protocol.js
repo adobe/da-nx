@@ -6,8 +6,8 @@
  * overlays that record on the content it fetched itself. Both ends import this file, so the
  * message shapes live in one place.
  *
- *   app  -> host (window, '*')   hello   { id, capabilities }    carries no data
- *   host -> app  (window, exact) welcome { id, capabilities }    + a MessagePort; echoes the
+ *   app  -> host (window, '*')   hello   { id }                  carries no data
+ *   host -> app  (window, exact) welcome { id }                  + a MessagePort; echoes the
  *                                         hello's id, so each connect takes its own welcome
  *   host -> app  (port)          record    { rev, path, schema, data }
  *   host -> app  (port)          selection { path, pointer }

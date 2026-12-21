@@ -3,7 +3,7 @@
  *
  *   import { connect } from 'https://da.live/nx/public/sc-preview/v1/index.js';
  *   const preview = await connect();          // null outside the editor: behave as in production
- *   preview?.onRecord('/roasts/decaf', (data) => render(data));
+ *   preview?.onRecord((data) => render(data), { path: '/roasts/decaf' });
  *
  * `connect` only says hello to a framing parent and waits for a welcome from a trusted host.
  * Nothing is read from the URL and nothing changes when the site is not framed by the editor.
@@ -17,9 +17,8 @@ export { normalizePath } from './protocol.js';
 export { sc, closestPointer } from './selection.js';
 
 const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
 
-function createConnection(port, origin, capabilities = [], win = window) {
+function createConnection(port, origin, win = window) {
   const recordListeners = new Set();
   const selectionListeners = new Set();
   const modeListeners = new Set();
@@ -29,8 +28,7 @@ function createConnection(port, origin, capabilities = [], win = window) {
   const holds = new Set();
   let held = null;
   let selection = null;
-  // An editor that offers the choice starts in browse mode; an older one has no mode.
-  let mode = capabilities.includes('mode') ? 'browse' : null;
+  let mode = 'browse';
   let closed = false;
 
   const post = (type, fields) => { if (!closed) port.postMessage(message(type, fields)); };
@@ -94,8 +92,8 @@ function createConnection(port, origin, capabilities = [], win = window) {
     } else if (data.type === TYPES.SELECTION) {
       selection = { path: normalizePath(data.path), pointer: data.pointer || '' };
       selectionListeners.forEach((callback) => callback(selection));
-    } else if (data.type === TYPES.MODE && mode !== null) {
-      if (data.edit && capabilities.includes('edit')) mode = 'edit';
+    } else if (data.type === TYPES.MODE) {
+      if (data.edit) mode = 'edit';
       else mode = data.select ? 'select' : 'browse';
       modeListeners.forEach((callback) => callback(mode));
     }
@@ -119,20 +117,21 @@ function createConnection(port, origin, capabilities = [], win = window) {
     get selection() { return selection; },
     /**
      * 'select' while the author clicks to go to fields, 'edit' while they also edit text on the
-     * page, 'browse' otherwise; null for older editors.
+     * page, 'browse' otherwise.
      */
     get mode() { return mode; },
 
     /**
-     * Calls `callback(data, record)` for each record of `path` (every record without a path),
-     * now if one has arrived already. The host learns the record is shown once the callback,
-     * or the promise it returns, resolves; throw or reject when the record could not be shown.
-     * Returns an unsubscribe function.
+     * Calls `callback(data, record)` for each record, now if one has arrived already. With
+     * `path`, only for the records of that document: the others don't count as shown. The host
+     * learns the record is shown once the callback, or the promise it returns, resolves; throw
+     * or reject when the record could not be shown. Returns an unsubscribe function.
      */
-    onRecord(path, callback) {
-      const listener = typeof path === 'function'
-        ? { path: '', callback: path }
-        : { path: normalizePath(path), callback };
+    onRecord(callback, { path = '' } = {}) {
+      if (typeof callback !== 'function') {
+        throw new TypeError('sc-preview: onRecord(callback, { path }) needs a callback.');
+      }
+      const listener = { path: normalizePath(path), callback };
       if (record) {
         Promise.resolve().then(() => recordListeners.has(listener) && show(record, [listener]));
       }
@@ -232,7 +231,7 @@ export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } 
     let timer;
     const onMessage = (event) => {
       if (event.source !== win.parent || !isMessage(event.data, TYPES.WELCOME)) return;
-      if (event.data.id !== undefined && event.data.id !== id) return;
+      if (event.data.id !== id) return;
       if (!isTrustedOrigin(event.origin, hosts)) {
         // eslint-disable-next-line no-console
         console.warn(`sc-preview: ignored a welcome from ${event.origin}, which is not in hosts.`);
@@ -241,8 +240,7 @@ export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } 
       if (!event.ports?.[0]) return;
       win.removeEventListener('message', onMessage);
       clearTimeout(timer);
-      const capabilities = Array.isArray(event.data.capabilities) ? event.data.capabilities : [];
-      resolve(createConnection(event.ports[0], event.origin, capabilities, win));
+      resolve(createConnection(event.ports[0], event.origin, win));
     };
     win.addEventListener('message', onMessage);
     timer = setTimeout(() => {
@@ -250,6 +248,6 @@ export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } 
       resolve(null);
     }, timeout);
     // The hello carries no data, so it can go to any parent; only the welcome is checked.
-    win.parent.postMessage(message(TYPES.HELLO, { id, capabilities: CAPABILITIES }), '*');
+    win.parent.postMessage(message(TYPES.HELLO, { id }), '*');
   });
 }

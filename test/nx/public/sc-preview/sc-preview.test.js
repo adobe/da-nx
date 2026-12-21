@@ -2,7 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import { connect } from '../../../../nx/public/sc-preview/v1/index.js';
 import { createPreviewHost, STATUS } from '../../../../nx/public/sc-preview/v1/host.js';
 import {
-  isMessage, isTrustedOrigin, message, normalizePath,
+  isMessage, isTrustedOrigin, message, normalizePath, TYPES,
 } from '../../../../nx/public/sc-preview/v1/protocol.js';
 import { closestPointer, sc } from '../../../../nx/public/sc-preview/v1/selection.js';
 import { createInlineEditor } from '../../../../nx/public/sc-preview/v1/editing.js';
@@ -108,8 +108,8 @@ describe('sc-preview host and app', () => {
     expect(app.origin).to.equal(origin);
 
     const seen = [];
-    app.onRecord('/roasts/decaf', (data) => seen.push(data.name));
-    app.onRecord('/roasts/other', () => seen.push('wrong'));
+    app.onRecord((data) => seen.push(data.name), { path: '/roasts/decaf' });
+    app.onRecord(() => seen.push('wrong'), { path: '/roasts/other' });
     await until(() => seen.length === 1);
     expect(seen).to.deep.equal(['Decaf']);
 
@@ -137,6 +137,24 @@ describe('sc-preview host and app', () => {
     host.sendRecord({ path: '/a', data: { name: 'A' } });
     await until(() => seen.length === 1);
     await until(() => host.status === STATUS.LIVE);
+  });
+
+  it('answers only a hello with an id, and takes only the welcome with its own id', async () => {
+    start({ helloTimeout: 100 });
+    const welcomes = [];
+    frame.contentWindow.addEventListener('message', (event) => welcomes.push(event.data));
+    // Sent from the frame's realm, so the host sees the frame as the sender.
+    frame.contentWindow.Function('hello', 'parent.postMessage(hello, "*")')(message(TYPES.HELLO));
+    await wait(50);
+    expect(welcomes).to.deep.equal([]);
+    host.destroy();
+    host = null;
+
+    // A welcome without the hello's id is not for this page.
+    const pending = connectInFrame({ timeout: 150 });
+    const { port2 } = new MessageChannel();
+    frame.contentWindow.postMessage(message(TYPES.WELCOME), origin, [port2]);
+    expect(await pending).to.equal(null);
   });
 
   it('ignores hellos from other origins', async () => {
@@ -183,19 +201,25 @@ describe('sc-preview host and app', () => {
   it('does not ack a record no listener showed or a render that failed', async () => {
     start({ lagAfter: 30 });
     app = await connectInFrame();
-    app.onRecord('/other', () => {});
+    app.onRecord(() => {}, { path: '/other' });
     host.sendRecord({ path: '/a', data: {} });
     await until(() => host.status === STATUS.LAGGING);
 
-    const off = app.onRecord('/a', () => Promise.reject(new Error('render failed')));
+    const off = app.onRecord(() => Promise.reject(new Error('render failed')), { path: '/a' });
     host.sendRecord({ path: '/a', data: {} });
     await wait(60);
     expect(host.status).to.equal(STATUS.LAGGING);
 
     off();
-    app.onRecord('/a', () => {});
+    app.onRecord(() => {}, { path: '/a' });
     host.sendRecord({ path: '/a', data: {} });
     await until(() => host.status === STATUS.LIVE);
+  });
+
+  it('needs a callback first, with the path as an option', async () => {
+    start();
+    app = await connectInFrame();
+    expect(() => app.onRecord('/a', () => {})).to.throw('needs a callback');
   });
 
   it('relays selection both ways', async () => {
@@ -247,7 +271,6 @@ describe('sc-preview host and app', () => {
     frame.contentWindow.dispatchEvent(new Event('pagehide'));
     await until(() => host.status === STATUS.CONNECTING);
     expect(host.selectable).to.equal(false);
-    expect(host.editable).to.equal(false);
     // A slow next page: the wait for its hello counts from its load event.
     await wait(40);
     frame.dispatchEvent(new Event('load'));
@@ -424,7 +447,7 @@ describe('sc-preview host and app', () => {
       host.sendRecord({ path: '/roasts/a', data });
       await until(() => renders.length === 1);
       app.enableSelection({ root: doc.body });
-      await until(() => host.editable);
+      await until(() => host.selectable);
       host.setMode('edit');
       await until(() => app.mode === 'edit');
     };

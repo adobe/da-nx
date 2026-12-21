@@ -21,14 +21,14 @@ if (window.parent !== window) {
   const { connect } = await import(SDK);
   const preview = await connect({ hosts: HOSTS });
   // The DA document this page shows, e.g. '/roasts/decaf'.
-  preview?.onRecord(documentPath, (data) => render(data));
+  preview?.onRecord((data) => render(data), { path: documentPath });
 }
 ```
 
 Run it in a module script (`<script type="module">`): it uses top-level `await`.
 
 - No query parameter. The website asks its parent with a `hello` and accepts the answer only from an origin in `hosts`. Without an accepted answer, `connect()` resolves `null` after 3 s and nothing changes.
-- `onRecord(path, callback)` gets the record's `data` (the document without its metadata). `path` is the DA document path, site relative and without `.json`: the same value the preview extension puts into the page URL. It is often not `location.pathname`; a page that passes another path never gets a record and the editor keeps saying "Connecting…". Pass only the callback, `onRecord((data, record) => …)`, to take every record; `record.path` says which. The editor learns the edit is shown once the callback, or the promise it returns, resolves. Throw or reject when the record could not be shown; a record no callback takes is not reported as shown either.
+- `onRecord(callback, { path })` gets the record's `data` (the document without its metadata). `path` is the DA document path, site relative and without `.json`: the same value the preview extension puts into the page URL. It is often not `location.pathname`; a page that passes another path never gets a record and the editor keeps saying "Connecting…". Leave out `path`, `onRecord((data, record) => …)`, to take every record, for a page that shows the edited document in several places; `record.path` says which. With `path`, a record of another document doesn't reach the callback, so it is not reported as shown. The editor learns the edit is shown once the callback, or the promise it returns, resolves. Throw or reject when the record could not be shown; a record no callback takes is not reported as shown either.
 - Lists the website fetched itself (an index, a search, a feed) take the edit with `preview.overlay(items)`: the item whose `path` matches is merged with the edited data. Pass `{ pathOf, merge }` for other item shapes.
 - If the website sends CSP headers, `frame-ancestors` must allow every page above it: `https://da.live` and the preview extension's origin. `script-src` must allow this file.
 
@@ -75,11 +75,11 @@ const host = createPreviewHost({
 });
 host.sendRecord({ path, schema, data });   // after every change; only the latest matters
 host.sendSelection({ path, pointer });
-host.setMode('select');                    // 'browse', 'select' or 'edit' (when host.editable)
+host.setMode('select');                    // 'browse', 'select' or 'edit'
 host.destroy();
 ```
 
-`host.selectable` says the page turned on click to edit; `host.editable` says it can also edit text in place. `onSelect` gets `focus: false` when the author starts editing that field on the page: show the field, but leave the focus on the page. Apply `onEdit` as the author's own input, for example with the editor's `setValue` action, and only for the document that is open. The SDK's pointers point into the record's `data` (`/name`); the form's pointers start at the document (`/data/name`). Add `/data` before you pass a pointer from `onSelect` or `onEdit` to `setValue` or `setSelection`, and remove it before you pass the form's selection to `sendSelection`.
+`host.selectable` says the page turned on click to edit, so it can select fields and edit text in place. `onSelect` gets `focus: false` when the author starts editing that field on the page: show the field, but leave the focus on the page. Apply `onEdit` as the author's own input, for example with the editor's `setValue` action, and only for the document that is open. The SDK's pointers point into the record's `data` (`/name`); the form's pointers start at the document (`/data/name`). Add `/data` before you pass a pointer from `onSelect` or `onEdit` to `setValue` or `setSelection`, and remove it before you pass the form's selection to `sendSelection`.
 
 | Status | Meaning |
 |---|---|
@@ -94,9 +94,9 @@ host.destroy();
 sequenceDiagram
   participant W as Website (index.js)
   participant H as Host (host.js)
-  W->>H: window: hello { id, capabilities } (to the parent, no content)
+  W->>H: window: hello { id } (to the parent, no content)
   H->>H: sender is the frame, origin is the website's
-  H->>W: window: welcome { id, capabilities } + MessagePort (to the exact origin)
+  H->>W: window: welcome { id } + MessagePort (to the exact origin)
   W->>W: sender is the parent, origin is trusted
   H->>W: port: record { rev, path, schema, data }
   W-->>H: port: ack { rev }
@@ -108,7 +108,7 @@ sequenceDiagram
   W-->>H: port: bye {} (the page goes away or closes the connection)
 ```
 
-Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries only a random id and the SDK's capabilities; the welcome echoes the id, so the page ignores a welcome meant for an earlier hello. Content travels only on the port, which the host hands to the exact origin it framed. The page says `bye` on its port when it goes away (reload, navigation) or closes the connection: the host closes the port, turns click to edit off and waits for a new hello. Only these two messages change the connection; the frame's `load` event only restarts the wait for a hello when no page is connected. On a new hello the host opens a new port and resends the latest record, selection and mode. The host takes an edit only in edit mode, and the page enters edit mode only if both sides list the `edit` capability in hello and welcome. A page whose editor doesn't send a mode (an older one) selects on click without blocking the site. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
+Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries only a random id; the welcome echoes the id, so the page ignores a welcome meant for an earlier hello. The host ignores a hello without an id, and the page ignores a welcome without its id. Content travels only on the port, which the host hands to the exact origin it framed. The page says `bye` on its port when it goes away (reload, navigation) or closes the connection: the host closes the port, turns click to edit off and waits for a new hello. Only these two messages change the connection; the frame's `load` event only restarts the wait for a hello when no page is connected. On a new hello the host opens a new port and resends the latest record, selection and mode. The host takes an edit only in edit mode. The SDK and the host change together in da-nx, so they don't negotiate features; a breaking change gets a new protocol folder. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
 
 ## Tests
 
