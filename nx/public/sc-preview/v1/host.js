@@ -12,9 +12,10 @@ import {
 
 /**
  * Status, as reported to `onStatus`:
- * - connecting:    waiting for the framed page to say hello
+ * - connecting:    waiting for the framed page to say hello, then for it to show a record
  * - live:          the page has shown the latest record
- * - lagging:       the page has not confirmed the latest record within `lagAfter` ms
+ * - lagging:       the page has not shown the latest record within `lagAfter` ms of the oldest
+ *                  record it has not shown yet
  * - not-listening: no hello within `helloTimeout` ms; the page shows its own content only
  */
 export const STATUS = Object.freeze({
@@ -57,11 +58,19 @@ export function createPreviewHost({
 
   const send = (type, fields) => port?.postMessage(message(type, fields));
 
+  const stopLagTimer = () => {
+    clearTimeout(lagTimer);
+    lagTimer = null;
+  };
+
+  // Measured from the oldest record not shown yet: a fast stream of edits must not keep
+  // restarting it, or a page that falls behind would never be reported as lagging.
   const sendLatestRecord = () => {
     if (!record) return;
-    clearTimeout(lagTimer);
     send(TYPES.RECORD, record);
+    if (lagTimer) return;
     lagTimer = setTimeout(() => {
+      lagTimer = null;
       if (ackedRev < record.rev) setStatus(STATUS.LAGGING);
     }, lagAfter);
   };
@@ -71,7 +80,7 @@ export function createPreviewHost({
     if (data.type === TYPES.ACK && Number.isInteger(data.rev)) {
       ackedRev = Math.max(ackedRev, data.rev);
       if (!record || ackedRev >= record.rev) {
-        clearTimeout(lagTimer);
+        stopLagTimer();
         setStatus(STATUS.LIVE);
       }
     } else if (data.type === TYPES.SELECT) {
@@ -104,7 +113,10 @@ export function createPreviewHost({
       origin,
       [channel.port2],
     );
-    setStatus(STATUS.LIVE);
+    stopLagTimer();
+    // Live only once the page confirms it shows the record, not when it merely connects.
+    if (record) setStatus(STATUS.CONNECTING);
+    else setStatus(STATUS.LIVE);
     sendLatestRecord();
     if (selection) send(TYPES.SELECTION, selection);
   };
@@ -133,7 +145,7 @@ export function createPreviewHost({
       win.removeEventListener('message', onWindowMessage);
       frame.removeEventListener('load', waitForHello);
       clearTimeout(helloTimer);
-      clearTimeout(lagTimer);
+      stopLagTimer();
       port?.close();
       port = null;
     },

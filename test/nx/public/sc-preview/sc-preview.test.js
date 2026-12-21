@@ -129,6 +129,47 @@ describe('sc-preview host and app', () => {
     await until(() => host.status === STATUS.LIVE);
   });
 
+  it('is live only once the page shows the record, not when it connects', async () => {
+    start({ lagAfter: 50 });
+    host.sendRecord({ path: '/a', data: { n: 1 } });
+    app = await connectInFrame();
+    await wait(10);
+    expect(host.status).to.equal(STATUS.CONNECTING);
+    expect(statuses).to.not.include(STATUS.LIVE);
+    app.onRecord(() => {});
+    await until(() => host.status === STATUS.LIVE);
+  });
+
+  it('reports lagging while edits keep arriving faster than the page shows them', async () => {
+    start({ lagAfter: 40 });
+    app = await connectInFrame();
+    app.onRecord(() => new Promise(() => {}));
+    const timer = setInterval(() => host.sendRecord({ path: '/a', data: {} }), 10);
+    try {
+      await until(() => host.status === STATUS.LAGGING);
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  it('does not ack a record no listener showed or a render that failed', async () => {
+    start({ lagAfter: 30 });
+    app = await connectInFrame();
+    app.onRecord('/other', () => {});
+    host.sendRecord({ path: '/a', data: {} });
+    await until(() => host.status === STATUS.LAGGING);
+
+    const off = app.onRecord('/a', () => Promise.reject(new Error('render failed')));
+    host.sendRecord({ path: '/a', data: {} });
+    await wait(60);
+    expect(host.status).to.equal(STATUS.LAGGING);
+
+    off();
+    app.onRecord('/a', () => {});
+    host.sendRecord({ path: '/a', data: {} });
+    await until(() => host.status === STATUS.LIVE);
+  });
+
   it('relays selection both ways', async () => {
     start();
     app = await connectInFrame();

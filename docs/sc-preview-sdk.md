@@ -22,7 +22,7 @@ if (window.parent !== window) {
 ```
 
 - No query parameter. The website asks its parent with a `hello`; only an editor on a trusted origin answers. Without an answer, `connect()` resolves `null` after 3 s and nothing changes.
-- `onRecord(path, callback)` gets the record's `data` (the document without its metadata). The editor learns the edit is shown once the callback, or the promise it returns, settles.
+- `onRecord(path, callback)` gets the record's `data` (the document without its metadata). The editor learns the edit is shown once the callback, or the promise it returns, resolves. Throw or reject when the record could not be shown; a record no callback takes is not reported as shown either.
 - Lists the website fetched itself (an index, a search, a feed) take the edit with `preview.overlay(items)`: the item whose `path` matches is merged with the edited data. Pass `{ pathOf, merge }` for other item shapes.
 - `preview.select({ path, pointer })` tells the editor the author clicked the element showing that field; `preview.onSelection(callback)` reports the field the author is on. Pointers point into `data` (`/tastingNotes/0`).
 - The website needs `frame-ancestors` to allow the editor, and `script-src` to allow this file, if it sends those CSP directives.
@@ -47,9 +47,9 @@ host.destroy();
 
 | Status | Meaning |
 |---|---|
-| `connecting` | Waiting for the framed page to say hello. |
+| `connecting` | Waiting for the framed page to say hello, then for it to show the latest record. |
 | `live` | The page has shown the latest record. |
-| `lagging` | The page has not confirmed the latest record within a second. |
+| `lagging` | The page has not shown an edit within a second of it being sent, even while newer edits keep arriving. |
 | `not-listening` | No hello within 4 s: the page shows its own, last previewed content. |
 
 ## Protocol

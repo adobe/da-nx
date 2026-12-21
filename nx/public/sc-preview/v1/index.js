@@ -28,23 +28,30 @@ function createConnection(port, origin) {
 
   const matches = (filter, path) => !filter || filter === path;
 
-  const deliver = (listener, current) => {
-    if (!current || !matches(listener.path, current.path)) return undefined;
-    return listener.callback(current.data, current);
+  /**
+   * Gives `current` to the listeners of its path. The host learns the record is shown only when
+   * a listener took it and every one of them succeeded: no listener, or a failed render, is not
+   * an edit on screen.
+   */
+  const show = async (current, listeners) => {
+    const results = listeners
+      .filter((listener) => matches(listener.path, current.path))
+      .map((listener) => {
+        try {
+          return Promise.resolve(listener.callback(current.data, current));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      });
+    if (!results.length) return;
+    const settled = await Promise.allSettled(results);
+    // A newer record may have arrived while this one rendered; acking it again is harmless.
+    if (settled.every(({ status }) => status === 'fulfilled')) post(TYPES.ACK, { rev: current.rev });
   };
 
-  const onRecordMessage = async (current) => {
+  const onRecordMessage = (current) => {
     record = current;
-    const results = [...recordListeners].map((listener) => {
-      try {
-        return deliver(listener, current);
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    });
-    await Promise.allSettled(results);
-    // A newer record may have arrived while this one rendered; acking it again is harmless.
-    post(TYPES.ACK, { rev: current.rev });
+    show(current, [...recordListeners]);
   };
 
   port.addEventListener('message', ({ data }) => {
@@ -78,14 +85,15 @@ function createConnection(port, origin) {
     /**
      * Calls `callback(data, record)` for each record of `path` (every record without a path),
      * now if one has arrived already. The host learns the record is shown once the callback,
-     * or the promise it returns, settles. Returns an unsubscribe function.
+     * or the promise it returns, resolves; throw or reject when the record could not be shown.
+     * Returns an unsubscribe function.
      */
     onRecord(path, callback) {
       const listener = typeof path === 'function'
         ? { path: '', callback: path }
         : { path: normalizePath(path), callback };
       if (record) {
-        Promise.resolve().then(() => recordListeners.has(listener) && deliver(listener, record));
+        Promise.resolve().then(() => recordListeners.has(listener) && show(record, [listener]));
       }
       return subscribe(recordListeners, listener);
     },
