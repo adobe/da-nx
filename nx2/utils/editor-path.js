@@ -9,24 +9,99 @@ export const EDITOR = Object.freeze({
   SHEET: 'sheet',
 });
 
+const WILDCARD = '*';
+const GLOBSTAR = '**';
+
+const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const toUndefinedIfEmpty = (str) => str?.trim() || undefined;
+
 /**
- * Returns the editor that the `editor.path` rules assign to a path. A rule value is
- * `<path prefix>=<editor URL>`. The longest matching prefix wins.
+ * @typedef {{ pattern: string, editor?: string, icon?: string, label?: string }} EditorPathRule
+ */
+
+/**
+ * Parses an `editor.path` rule value: `<path pattern>=<editor URL>|<icon URL>|<label>`.
+ * The icon and label are optional; a label may itself contain `|`.
+ * @param {string} value The rule value.
+ * @returns {EditorPathRule|undefined} `undefined` when the value has no `=`.
+ */
+export function parseEditorPathRule(value) {
+  if (typeof value !== 'string') return undefined;
+  const separator = value.indexOf('=');
+  if (separator < 0) return undefined;
+  const [editor, icon, ...label] = value.slice(separator + 1).split('|');
+  return {
+    pattern: value.slice(0, separator).trim(),
+    editor: toUndefinedIfEmpty(editor),
+    icon: toUndefinedIfEmpty(icon),
+    label: toUndefinedIfEmpty(label.join('|')),
+  };
+}
+
+const toSegmentSource = (segment) => (segment === WILDCARD
+  ? '[^/]+'
+  : segment.split(WILDCARD).map(escapeRegExp).join('[^/]*'));
+
+const compilePattern = (pattern) => {
+  if (!pattern.includes(WILDCARD)) {
+    return {
+      test: (path) => path.startsWith(pattern),
+      literalLength: pattern.length,
+      globstars: 0,
+      wildcards: 0,
+    };
+  }
+  const segments = pattern.split('/')
+    .map((segment) => (segment === GLOBSTAR ? segment : segment.replace(/\*+/g, WILDCARD)))
+    .filter((segment, i, all) => !(segment === GLOBSTAR && all[i - 1] === GLOBSTAR));
+  const source = segments
+    .map((segment, i) => (segment === GLOBSTAR
+      ? '(?:/[^/]+)*'
+      : `${i ? '/' : ''}${toSegmentSource(segment)}`))
+    .join('');
+  const regex = new RegExp(`^${source}$`);
+  const literal = segments.filter((segment) => segment !== GLOBSTAR).join('/');
+  return {
+    test: (path) => regex.test(path),
+    literalLength: literal.replaceAll(WILDCARD, '').length,
+    globstars: segments.filter((segment) => segment === GLOBSTAR).length,
+    wildcards: (literal.match(/\*/g) || []).length,
+  };
+};
+
+const bySpecificity = (a, b) => b.literalLength - a.literalLength
+  || a.globstars - b.globstars
+  || a.wildcards - b.wildcards
+  || a.index - b.index;
+
+/**
+ * Compiles `editor.path` rule values once into a resolver for many paths. See `docs/editor-path.md`
+ * for the pattern syntax and precedence.
+ * @param {string[]} [editorConfs] The `editor.path` rule values, highest priority first.
+ * @returns {(path: string) => (EditorPathRule|undefined)} Resolves a full `/org/site/...` path
+ *   to its winning rule, or `undefined` when no rule matches.
+ */
+export function compileEditorPathRules(editorConfs) {
+  const rules = (Array.isArray(editorConfs) ? editorConfs : [])
+    .map(parseEditorPathRule)
+    .filter(Boolean)
+    .map((rule, index) => ({ rule: Object.freeze(rule), index, ...compilePattern(rule.pattern) }))
+    .sort(bySpecificity);
+  return (path) => (typeof path === 'string'
+    ? rules.find(({ test }) => test(path))?.rule
+    : undefined);
+}
+
+/**
+ * Returns the editor that the `editor.path` rules assign to a path.
  * @param {string} path The full `/org/site/...` path.
  * @param {string[]} [editorConfs] The `editor.path` rule values.
- * @param {string} [defaultEditor] The editor to use when no rule matches.
+ * @param {string} [defaultEditor] The editor to use when no rule matches or the rule has no editor.
  * @returns {string|undefined}
  */
 export function getConfiguredEditor(path, editorConfs, defaultEditor) {
-  const matchedConfs = (editorConfs || []).filter(
-    (conf) => path.startsWith(conf.split('=')[0]),
-  );
-  if (matchedConfs.length === 0) return defaultEditor;
-
-  const matchedConf = matchedConfs.sort(
-    (a, b) => b.split('=')[0].length - a.split('=')[0].length,
-  )[0];
-  return matchedConf.split('=')[1];
+  return compileEditorPathRules(editorConfs)(path)?.editor ?? defaultEditor;
 }
 
 /**

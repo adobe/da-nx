@@ -2,7 +2,8 @@ import { expect } from '@esm-bundle/chai';
 import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 import { installFetch, restoreFetch } from '../mocks/fetch.js';
 import {
-  EDITOR, getConfiguredEditor, getEditorName, toEditorName,
+  EDITOR, compileEditorPathRules, getConfiguredEditor, getEditorName, parseEditorPathRule,
+  toEditorName,
 } from '../../../nx2/utils/editor-path.js';
 
 // fetchDaConfigs caches configs per org/site, so every test uses a fresh pair.
@@ -25,6 +26,127 @@ describe('getConfiguredEditor', () => {
   it('returns the default editor when no prefix matches', () => {
     expect(getConfiguredEditor('/org/other/doc', ['/org/site=/form#'], '/edit#')).to.equal('/edit#');
     expect(getConfiguredEditor('/org/site/doc', undefined, '/edit#')).to.equal('/edit#');
+  });
+
+  it('keeps the legacy literal prefix match and the first rule on a tie', () => {
+    expect(getConfiguredEditor('/org/site/formsx/doc', ['/org/site/forms=/form#'])).to.equal('/form#');
+    expect(getConfiguredEditor('/org/site/doc', ['/org/site=/a#', '/org/site=/b#'])).to.equal('/a#');
+  });
+
+  it('returns only the editor URL of a rule with an icon and label', () => {
+    expect(getConfiguredEditor('/org/site/doc', ['/org/site=/form#|/icons/a.svg#x|Product'])).to.equal('/form#');
+  });
+
+  it('returns the default editor when the winning rule has no editor', () => {
+    expect(getConfiguredEditor('/org/site/doc', ['/org/site=|/icons/a.svg#x'], '/edit#')).to.equal('/edit#');
+  });
+});
+
+describe('parseEditorPathRule', () => {
+  it('parses the pattern, editor, icon and label', () => {
+    expect(parseEditorPathRule(' /org/site/** = https://x.com/e#?a=b | /i.svg#s | A | B ')).to.deep.equal({
+      pattern: '/org/site/**', editor: 'https://x.com/e#?a=b', icon: '/i.svg#s', label: 'A | B',
+    });
+  });
+
+  it('leaves missing fields undefined', () => {
+    expect(parseEditorPathRule('/org=/form#')).to.deep.equal({
+      pattern: '/org', editor: '/form#', icon: undefined, label: undefined,
+    });
+    expect(parseEditorPathRule('/org=/form#||Label')).to.include({ icon: undefined, label: 'Label' });
+  });
+
+  it('returns undefined for a value without "="', () => {
+    expect(parseEditorPathRule('/org/site')).to.equal(undefined);
+    expect(parseEditorPathRule(undefined)).to.equal(undefined);
+  });
+});
+
+describe('compileEditorPathRules', () => {
+  const editorOf = (confs, path) => compileEditorPathRules(confs)(path)?.editor;
+
+  it('matches * within one segment, zero or more characters', () => {
+    const confs = ['/org/site/forms/contact*=/form#'];
+    expect(editorOf(confs, '/org/site/forms/contact')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/forms/contact-us.html')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/forms/contact-us/doc')).to.equal(undefined);
+    expect(editorOf(['/org/*/forms=/form#'], '/org/site/forms')).to.equal('/form#');
+    expect(editorOf(['/org/*/forms=/form#'], '/org/a/b/forms')).to.equal(undefined);
+  });
+
+  it('requires one segment for a trailing /*', () => {
+    const confs = ['/org/site/forms/*=/form#'];
+    expect(editorOf(confs, '/org/site/forms/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/forms')).to.equal(undefined);
+    expect(editorOf(confs, '/org/site/forms/')).to.equal(undefined);
+    expect(editorOf(confs, '/org/site/forms/a/doc')).to.equal(undefined);
+  });
+
+  it('matches zero or more segments with **, including the path itself', () => {
+    const confs = ['/org/site/forms/**=/form#'];
+    expect(editorOf(confs, '/org/site/forms')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/forms/a/b/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/formsx')).to.equal(undefined);
+    const mid = ['/org/**/forms/*=/form#'];
+    expect(editorOf(mid, '/org/forms/doc')).to.equal('/form#');
+    expect(editorOf(mid, '/org/a/b/forms/doc')).to.equal('/form#');
+    expect(editorOf(mid, '/org/a/forms')).to.equal(undefined);
+  });
+
+  it('treats ** inside a segment as *', () => {
+    expect(editorOf(['/org/a**b=/form#'], '/org/axyb')).to.equal('/form#');
+    expect(editorOf(['/org/a**b=/form#'], '/org/ax/yb')).to.equal(undefined);
+  });
+
+  it('matches regex characters in patterns literally', () => {
+    const confs = ['/org/site/(a|b).+/*=/form#'];
+    expect(editorOf(confs, '/org/site/(a|b).+/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/org/site/a/doc')).to.equal(undefined);
+    expect(editorOf(['/org/s.te/*=/form#'], '/org/site/doc')).to.equal(undefined);
+  });
+
+  it('picks the most specific rule regardless of order', () => {
+    const confs = [
+      '/org/site/**=/a#',
+      '/org/site=/b#',
+      '/org/site/*/forms/**=/c#',
+      '/org/site/en/forms/**=/d#',
+      '/org/site/en/forms/*=/e#',
+      '/org/site/en/forms/contact*=/f#',
+      '/org/site/en/forms/contact-us=/g#',
+    ];
+    const resolve = compileEditorPathRules(confs);
+    expect(resolve('/org/site/de/doc').editor).to.equal('/b#');
+    expect(resolve('/org/site/de/forms/a/doc').editor).to.equal('/c#');
+    expect(resolve('/org/site/en/forms/a/doc').editor).to.equal('/d#');
+    expect(resolve('/org/site/en/forms/doc').editor).to.equal('/e#');
+    expect(resolve('/org/site/en/forms/contact-form').editor).to.equal('/f#');
+    expect(resolve('/org/site/en/forms/contact-us').editor).to.equal('/g#');
+  });
+
+  it('prefers fewer ** and then fewer * at equal literal length', () => {
+    const resolve = compileEditorPathRules(['/o/**/a/**=/x#', '/o/*/a/**=/y#']);
+    expect(resolve('/o/s/a/doc').editor).to.equal('/y#');
+    expect(compileEditorPathRules(['/o/*x*/a=/x#', '/o/*x/a=/y#'])('/o/zx/a').editor).to.equal('/y#');
+  });
+
+  it('prefers a longer literal part over fewer wildcards', () => {
+    const resolve = compileEditorPathRules(['/o/*/a/**=/x#', '/o/*/a/*=/y#']);
+    expect(resolve('/o/s/a/doc').editor).to.equal('/y#');
+  });
+
+  it('returns the winning rule with its pattern, icon and label', () => {
+    const resolve = compileEditorPathRules(['/org/site/products/**=/form#|/icons/p.svg#product|Product']);
+    expect(resolve('/org/site/products/shoe')).to.deep.equal({
+      pattern: '/org/site/products/**', editor: '/form#', icon: '/icons/p.svg#product', label: 'Product',
+    });
+    expect(resolve('/org/site/docs/a')).to.equal(undefined);
+    expect(resolve(undefined)).to.equal(undefined);
+  });
+
+  it('ignores invalid rule values and missing configs', () => {
+    expect(compileEditorPathRules(['/org/site', null, '/org=/edit#'])('/org/site/doc').editor).to.equal('/edit#');
+    expect(compileEditorPathRules(undefined)('/org/site')).to.equal(undefined);
   });
 });
 
