@@ -17,7 +17,6 @@ const STYLES = `
     z-index: 2147483647;
     contain: strict;
     --c-hover: var(--sc-preview-hover, #3b63fb);
-    --c-inspect: var(--sc-preview-inspectable, var(--c-hover));
     --c-selected: var(--sc-preview-selected, var(--c-hover));
   }
   .box {
@@ -26,13 +25,6 @@ const STYLES = `
     left: 0;
     box-sizing: border-box;
     border-radius: 6px;
-  }
-  .inspectable {
-    border: 1px solid color-mix(in srgb, var(--c-inspect) 40%, transparent);
-    background: color-mix(in srgb, var(--c-inspect) 5%, transparent);
-  }
-  .inspectable.group {
-    background: none;
   }
   .selected {
     border: 2px solid var(--c-selected);
@@ -84,8 +76,7 @@ export function fieldLabel(el, pointer) {
 
 /**
  * Creates the layer in `doc`. `draw(items)` replaces what it shows; each item is
- * `{ el, kind: 'inspectable'|'hover'|'selected', group?, label? }`; a group (a field holding other
- * fields) gets only an edge, so nested tints don't stack. Positions follow the elements
+ * `{ el, kind: 'hover'|'selected', label? }`. Positions follow the elements
  * through scrolling, resizing and re-renders until `destroy()`.
  */
 export function createOverlay(doc, { offset = 4 } = {}) {
@@ -105,7 +96,7 @@ export function createOverlay(doc, { offset = 4 } = {}) {
     frame = 0;
     const { innerWidth: width, innerHeight: height } = win;
     let used = 0;
-    items.forEach(({ el, kind, group, label }) => {
+    items.forEach(({ el, kind, label }) => {
       if (!el.isConnected) return;
       const rect = el.getBoundingClientRect();
       if (!rect.width && !rect.height) return;
@@ -118,7 +109,7 @@ export function createOverlay(doc, { offset = 4 } = {}) {
         shadow.append(box);
       }
       used += 1;
-      box.className = `box ${kind}${group ? ' group' : ''}`;
+      box.className = `box ${kind}`;
       box.hidden = false;
       const x = Math.round(rect.left - offset);
       const y = Math.round(rect.top - offset);

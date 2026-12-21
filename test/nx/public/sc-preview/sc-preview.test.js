@@ -295,27 +295,25 @@ describe('sc-preview host and app', () => {
       await until(() => title.hasAttribute('data-sc-selected'));
     });
 
-    it('shows what can be inspected, then the field under the pointer', async () => {
+    it('marks only the field under the pointer while inspecting', async () => {
       await page();
       app.enableSelection({ root: doc.body });
       const layer = () => $('sc-preview-overlay').shadowRoot;
       const boxes = (kind) => [...layer().querySelectorAll(`.box.${kind}:not([hidden])`)];
-      await wait(50);
-      expect(boxes('inspectable')).to.have.length(0);
-
       host.setSelectMode(true);
-      await until(() => boxes('inspectable').length === 4);
+      await wait(50);
+      expect(layer().querySelectorAll('.box:not([hidden])')).to.have.length(0);
 
       $('h1').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
       await until(() => boxes('hover').length === 1);
-      expect(boxes('inspectable')).to.have.length(3);
+      expect(layer().querySelectorAll('.box:not([hidden])')).to.have.length(1);
       expect(boxes('hover')[0].textContent).to.equal('Name');
 
       $('li').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
       await until(() => boxes('hover')[0]?.textContent === 'Notes 1');
 
       host.setSelectMode(false);
-      await until(() => boxes('inspectable').length === 0 && boxes('hover').length === 0);
+      await until(() => boxes('hover').length === 0);
     });
 
     it('undoes everything when turned off', async () => {

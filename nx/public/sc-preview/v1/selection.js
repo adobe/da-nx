@@ -94,8 +94,8 @@ export function wireSelection(preview, { root, mode, editing }) {
   const canEdit = (el) => !!inline && mode.get() === 'edit'
     && !el.querySelector(`[${ATTR.POINTER}]`) && isEditable(el, editValue(el));
 
-  // While inspecting, every field gets a soft box so the author sees what can be clicked; the
-  // selected field gets a ring and the one under the pointer a solid box with its name.
+  // The selected field gets a ring and, while inspecting, the one under the pointer a solid box
+  // with its name. Other fields stay unmarked, so the page looks like itself.
   // The field being edited keeps the solid box and its name, whatever is under the pointer.
   const redraw = () => {
     const editingEl = inline?.element;
@@ -105,8 +105,6 @@ export function wireSelection(preview, { root, mode, editing }) {
     if (inspecting()) {
       root.querySelectorAll(`[${ATTR.POINTER}]`).forEach((el) => {
         el.toggleAttribute(ATTR.EDITABLE, canEdit(el));
-        if (el === selectedEl || el === hoverEl) return;
-        items.push({ el, kind: 'inspectable', group: !!el.querySelector(`[${ATTR.POINTER}]`) });
       });
     }
     if (selectedEl && selectedEl !== hoverEl) items.push({ el: selectedEl, kind: 'selected' });
