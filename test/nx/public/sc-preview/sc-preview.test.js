@@ -431,6 +431,28 @@ describe('sc-preview host and app', () => {
       expect(selected[1]).to.deep.equal({ path: '/roasts/a', pointer: '/price' });
     });
 
+    it('selects a field pressed while editing, even when no click follows', async () => {
+      await page();
+      const h1 = $('h1');
+      h1.click();
+      await until(() => selected.length === 1);
+      // The press ends the edit, the site re-renders the pressed element, and no click arrives.
+      $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerdown', {
+        bubbles: true, button: 0,
+      }));
+      await until(() => selected.length === 2);
+      expect(selected[1]).to.deep.equal({ path: '/roasts/a', pointer: '/price', focus: false });
+      // Other buttons and presses on the text being edited don't select.
+      $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerdown', {
+        bubbles: true, button: 2,
+      }));
+      h1.dispatchEvent(new frame.contentWindow.PointerEvent('pointerdown', {
+        bubbles: true, button: 0,
+      }));
+      await wait(30);
+      expect(selected.length).to.equal(2);
+    });
+
     it('stops editing when the editor leaves edit mode', async () => {
       await page();
       const h1 = $('h1');

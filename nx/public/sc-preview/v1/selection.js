@@ -147,6 +147,17 @@ export function wireSelection(preview, { root, mode, editing }) {
     redraw();
   };
 
+  // A press outside the text being edited ends the edit, and the site renders the records held
+  // during it. That can replace the pressed element before the release, and then the browser
+  // fires no click. The press selects the field, so the editor follows even without the click.
+  const onPress = (event) => {
+    if (event.button !== 0 || !inline?.element || inline.element.contains(event.target)) return;
+    const field = fieldAt(event.target);
+    if (!field || !inspecting()) return;
+    const pointer = field.getAttribute(ATTR.POINTER);
+    preview.select({ path: pathOf(field), pointer, focus: false });
+  };
+
   // Capture on the window runs before the site's own handlers (frameworks listen lower down).
   const onClick = (event) => {
     const field = fieldAt(event.target);
@@ -201,6 +212,7 @@ export function wireSelection(preview, { root, mode, editing }) {
     childList: true, subtree: true, attributes: true, attributeFilter: [ATTR.PATH, ATTR.POINTER],
   });
 
+  win.addEventListener('pointerdown', onPress, true);
   win.addEventListener('click', onClick, true);
   root.addEventListener('pointerover', onOver);
   root.addEventListener('pointerleave', onLeave);
@@ -211,6 +223,7 @@ export function wireSelection(preview, { root, mode, editing }) {
 
   return () => {
     observer.disconnect();
+    win.removeEventListener('pointerdown', onPress, true);
     win.removeEventListener('click', onClick, true);
     root.removeEventListener('pointerover', onOver);
     root.removeEventListener('pointerleave', onLeave);
