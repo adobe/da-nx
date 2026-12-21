@@ -39,6 +39,8 @@ function handleSdkResponse({ port, action, details }) {
 export function createHostActions({ port, capabilities = {} }) {
   const documentSubscribers = new Set();
   const turnSubscribers = new Set();
+  const dataSubscribers = new Set();
+  let lastData;
   let lastHtml;
   let lastBlockIndex;
   let lastEditable;
@@ -67,6 +69,53 @@ export function createHostActions({ port, capabilities = {} }) {
       }
     });
   };
+
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  // `json` is the whole structured content document, `{ metadata, data }`, or null.
+  const isLiveData = (data) => data?.action === 'liveData'
+    && typeof data.path === 'string'
+    && (data.json === null || (isObject(data.json) && isObject(data.json.data)));
+
+  const notifyData = ({ callback }) => {
+    try {
+      callback(lastData);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Live data subscriber failed:', error);
+    }
+  };
+
+  const isDataSelection = (selection) => selection === null
+    || (isObject(selection) && (selection.pointer === null || typeof selection.pointer === 'string'));
+
+  const onDataMessage = ({ data }) => {
+    if (!isLiveData(data)) return;
+    lastData = {
+      path: data.path,
+      json: data.json,
+      ...(isDataSelection(data.selection) && {
+        selection: data.selection && { pointer: data.selection.pointer },
+      }),
+      ...(data.source === 'self' && { source: 'self' }),
+    };
+    dataSubscribers.forEach(notifyData);
+  };
+
+  // Field actions of the structured content editor; `path`, when given, must be the open document.
+  const fieldRequest = (action, pointer, details) => {
+    if (typeof pointer !== 'string' || !pointer.startsWith('/data')) {
+      throw new TypeError('invalid-pointer');
+    }
+    if (capabilities[action] !== 1) {
+      return Promise.resolve({
+        ok: false,
+        error: 'unsupported',
+        message: `${action} needs the structured content editor`,
+      });
+    }
+    return handleSdkResponse({ port, action, details: { pointer, ...details } });
+  };
+  const withPath = (options) => (options?.path === undefined ? {} : { path: options.path });
 
   const onTurnMessage = ({ data }) => {
     if (data?.action !== 'chatTurnCompleted'
@@ -109,6 +158,44 @@ export function createHostActions({ port, capabilities = {} }) {
         }
       };
     },
+    subscribeLiveData: (callback) => {
+      if (typeof callback !== 'function') throw new TypeError('callback must be a function');
+      if (capabilities.liveData !== 1) {
+        throw new Error('Live data is not supported by this host');
+      }
+      const subscriber = { callback };
+      if (!dataSubscribers.size) {
+        port.addEventListener('message', onDataMessage);
+        try {
+          port.start();
+          port.postMessage({ action: 'subscribeLiveData' });
+        } catch (error) {
+          port.removeEventListener('message', onDataMessage);
+          throw error;
+        }
+      }
+      dataSubscribers.add(subscriber);
+      if (lastData) notifyData(subscriber);
+      return () => {
+        if (!dataSubscribers.delete(subscriber) || dataSubscribers.size) return;
+        port.removeEventListener('message', onDataMessage);
+        lastData = undefined;
+        try {
+          port.postMessage({ action: 'unsubscribeLiveData' });
+        } catch {
+          // The host may already have closed the port.
+        }
+      };
+    },
+    setSelection: (pointer, options) => fieldRequest('setSelection', pointer, {
+      ...withPath(options),
+      ...(options?.focus === false && { focus: false }),
+    }),
+    setValue: (pointer, value, options = {}) => fieldRequest('setValue', pointer, {
+      value: value === undefined ? null : value,
+      ...('expected' in options && { expected: options.expected === undefined ? null : options.expected }),
+      ...withPath(options),
+    }),
     makeDraggable: async (options) => {
       const { makeDraggable } = await import('./sdk/drag.js');
       return makeDraggable({

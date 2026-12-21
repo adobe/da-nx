@@ -242,6 +242,46 @@ external images. They do not apply the site preview's image URL rewriting.
 Extensions can round-trip unchanged images without reconstructing their origin.
 These notifications are not `sdkResponse` replies and have no `requestId`; they do not settle pending `getSelection()`, replacement or `saveDocument()` calls. `getSelection()` remains a one-shot request for selected HTML, independent of this live-document stream.
 
+## Live data subscriptions
+
+Structured content editors advertising `capabilities.liveData === 1` (the DA Live form editor's tool panel extensions) expose `actions.subscribeLiveData(callback)`. Check both the capability and the method before calling; unsupported hosts throw without subscribing.
+
+```js
+const unsubscribe = actions.subscribeLiveData(({ path, json }) => {
+  // Render a preview from json.data, unsaved edits included.
+  // The schema is json.metadata.schemaName.
+});
+// When the extension no longer needs updates:
+unsubscribe();
+```
+
+The callback receives `{ path, json }`: `path` is the site-relative document path without its extension, and `json` is the whole document, `{ metadata, data }`, the same shape as its stored and published `.json`. The schema is `json.metadata.schemaName`. `json` is `null` while no document is loaded. Updates include unsaved edits and are debounced by the host; an unchanged document is not resent. They are not save, preview or publish acknowledgements.
+
+The first subscriber sends `{ action: 'subscribeLiveData' }` over the transferred MessagePort. The host replies at once with `{ action: 'liveData', path, json }` and sends another after each change. Messages with another shape are ignored. Later subscribers immediately receive the latest data, if any. The last unsubscribe removes the SDK listener, sends `{ action: 'unsubscribeLiveData' }` and discards the cached data; repeated unsubscribe calls are safe. Callback failures are logged without interrupting other subscribers.
+
+Each update may also carry `selection` and `source`. `selection` is `{ pointer }`, the JSON pointer of the field the author selected (for example `/data/hero/title`), or `null` when nothing is selected; it is absent on hosts that don't report it. `source: 'self'` marks the update caused by this extension's own `setValue`, so an extension can skip re-rendering what it just wrote.
+
+## Structured content field actions
+
+Structured content editors also advertise `capabilities.setSelection === 1` and `capabilities.setValue === 1`. Pointers are JSON pointers under `/data`; any other pointer throws a `TypeError`. Hosts without the capability resolve `{ ok: false, error: 'unsupported', message }` without posting.
+
+```js
+// Select a field, scroll it into view in the editor and focus it.
+await actions.setSelection('/data/hero/title');
+
+// Select and show it, but leave the focus where it is (the author types in the extension).
+await actions.setSelection('/data/hero/title', { focus: false });
+
+// Write a leaf field. `expected` is optional: the write is refused with
+// `conflict` when the field no longer holds that value.
+const result = await actions.setValue('/data/hero/title', 'New title', { expected: 'Old title' });
+if (!result.ok && result.error === 'conflict') {
+  // result.value is the field's current value.
+}
+```
+
+Both accept `path`; when it is not the open document they resolve `{ ok: false, error: 'not-open' }`. They resolve `{ ok: true }` or `{ ok: false, error }`, where `error` is `not-open`, `not-found` (no such field), `invalid`, `unsupported` (not a leaf field), `readonly` or `conflict`. `setValue` writes strings, numbers, integers, booleans, enum values and assets (`{ src, alt? }`); `null` clears the field. A write is an unsaved edit like the author's typing: the editor saves it as usual, and any pending typing in that field is applied first. Both use `sdkResponse` replies and time out after 15 seconds.
+
 ## Chat turn subscriptions
 
 Canvas and fullscreen nx2 hosts advertising `capabilities.chatTurnCompleted === 1` expose
@@ -279,7 +319,7 @@ They are independent of live-document subscriptions and request/response calls.
 
 After 15 seconds without a reply, the SDK returns `{ ok: false, error: 'timeout' }` (`getSelection()` rejects with `timeout`). The host may still complete the operation. Timeout does not cancel it, and the SDK does not retry. Do not automatically retry a mutation or continue work that needed a successful response. Request IDs correlate replies; they do not prevent duplicate execution.
 
-The SDK and EW deploy independently. The `liveDocument`, `sendHTMLReplace`,
+The SDK and EW deploy independently. The `liveDocument`, `liveData`, `sendHTMLReplace`,
 `chatTurnCompleted` and `dragDrop` capabilities are advertised in the ready handshake;
 other actions do not negotiate
 host support. An action's presence does not prove EW support. Unsupported commands
