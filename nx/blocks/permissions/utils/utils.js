@@ -9,6 +9,8 @@ const AEM_ROLES = ['admin', 'basic_author', 'basic_publish', 'author', 'publish'
 // Helix 6 has no basic roles, so approving one would grant nothing.
 const HLX6_ROLES = { basic_author: 'author', basic_publish: 'publish' };
 
+const REQUESTS_PATH = '/.da/aem-permission-requests.json';
+
 function pathToDetails(path) {
   const [, org, site] = path.split('/');
   return { org, site };
@@ -55,8 +57,6 @@ async function formatAccess(resp) {
   }, []);
   return { users };
 }
-
-const REQUESTS_PATH = '/.da/aem-permission-requests.json';
 
 function fetchRequests({ org, site }) {
   if (site) return source.get({ org, site, path: REQUESTS_PATH });
@@ -273,8 +273,6 @@ export async function approveUser(path, user) {
 }
 
 async function removeSiteUser(org, site, path, user) {
-  const userId = user.id || user.email;
-
   // Fetch a fresh copy of permissions
   const resp = await fetchAemSite(org, site);
   if (!resp.ok) return handleError(resp.status, path);
@@ -282,7 +280,7 @@ async function removeSiteUser(org, site, path, user) {
 
   Object.keys(json.admin.role).forEach((key) => {
     const roleUsers = json.admin.role[key];
-    json.admin.role[key] = roleUsers.filter((roleUserId) => roleUserId !== userId);
+    json.admin.role[key] = roleUsers.filter((roleUser) => roleUser !== user.email);
   });
 
   // Make sure existing requests are cleared out.
