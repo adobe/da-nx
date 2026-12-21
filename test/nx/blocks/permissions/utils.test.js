@@ -51,13 +51,14 @@ describe('permissions utils', () => {
   let origFetch;
   let calls;
 
-  const mockFetch = ({ hlx6 = false, docs = {} }) => {
+  const mockFetch = ({ hlx6 = false, docs = {}, denied = [] }) => {
     window.fetch = async (url, opts = {}) => {
       const href = url.toString();
       calls.push({ href, method: opts.method || 'GET', body: opts.body });
       if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
         return new Response('', { headers: hlx6 ? { 'x-api-upgrade-available': 'true' } : {} });
       }
+      if (opts.method === 'POST' && denied.includes(href)) return new Response('', { status: 403 });
       if (opts.method === 'POST') return new Response('{}', { status: 201 });
       if (!docs[href]) return new Response('', { status: 404 });
       return new Response(JSON.stringify(docs[href]));
@@ -155,6 +156,29 @@ describe('permissions utils', () => {
       expect(JSON.parse(posted(urls.access).body)).to.deep.equal(expected);
       expect(JSON.parse(posted(urls.requests).body)).to.deep.equal(sheet({ ...REQUESTER, 'Role Request': '' }, other));
       expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('reports roles the user may not read', async () => {
+      mockFetch({ hlx6: true, docs: { [urls.access]: {} } });
+      const result = await getAemConfig(path);
+      expect(result).to.deep.equal({
+        error: true, status: 403, message: `Not authorized to view permissions for ${path}.`,
+      });
+    });
+
+    it('keeps the request when the roles are not saved', async () => {
+      mockFetch({
+        hlx6: true,
+        docs: {
+          [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'admin' }),
+          [urls.access]: access(),
+        },
+        denied: [urls.access],
+      });
+      const [user] = await getDaUsers(path);
+      const resp = await approveUser(path, user);
+      expect(resp.status).to.equal(403);
+      expect(posted(urls.requests)).to.equal(undefined);
     });
 
     it('takes the view role away', async () => {
