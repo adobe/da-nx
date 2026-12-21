@@ -103,6 +103,7 @@ class NxMediaSidebar extends LitElement {
 
   renderDataPanel() {
     const isNoRefsActive = this._appState.selectedFilterType === 'noReferences';
+    const isMultipleNamesActive = this._appState.selectedFilterType === 'multipleFileNames';
 
     return html`
       <div class="data-panel">
@@ -113,6 +114,14 @@ class NxMediaSidebar extends LitElement {
           aria-pressed="${isNoRefsActive}"
         >
           No References
+        </button>
+        <button
+          class="report-btn ${isMultipleNamesActive ? 'active' : ''}"
+          @click=${() => this.handleReportFilter('multipleFileNames')}
+          title="${getMessage('UI_SHOW_MULTIPLE_FILE_NAMES')}"
+          aria-pressed="${isMultipleNamesActive}"
+        >
+          ${getMessage('UI_MULTIPLE_FILE_NAMES')}
         </button>
         <button
           class="export-btn"

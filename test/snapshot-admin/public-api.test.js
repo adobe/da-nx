@@ -127,6 +127,42 @@ describe('Public snapshot API', () => {
     expect(result.status).to.equal('success');
     expect(get.calledOnceWithExactly('/org/site/data.json')).to.equal(true);
     expect(fetch.args[0][0]).to.equal(`${DA}/source/org/site/.snapshots/s1/data.json`);
+    expect(fetch.args[0][1].method).to.equal('POST');
+    expect(fetch.args[0][1].body).to.be.instanceOf(FormData);
+  });
+
+  it('writes non-HTML copies through source.save when the source provides one', async () => {
+    const get = sinon.stub().resolves(new Response('{}', { headers: { 'content-type': 'application/json' } }));
+    const save = sinon.stub().resolves(new Response('', { status: 201 }));
+    const api = create(async () => new Response('', { status: 500 }), { source: { get, save } });
+    const result = await api.copyPage({ name: 's1', path: '/data.json', direction: 'fork' });
+    expect(result.status).to.equal('success');
+    expect(save.calledOnce).to.equal(true);
+    const args = save.firstCall.args[0];
+    expect(args.org).to.equal('org');
+    expect(args.site).to.equal('site');
+    expect(args.path).to.equal('/.snapshots/s1/data.json');
+    expect(args.body).to.be.instanceOf(Blob);
+    expect(fetch.args).to.deep.equal([]);
+  });
+
+  it('writes promote copies through source.save with the main path as destination', async () => {
+    const get = sinon.stub().resolves(new Response('{}', { headers: { 'content-type': 'application/json' } }));
+    const save = sinon.stub().resolves(new Response('', { status: 201 }));
+    const api = create(async () => new Response('', { status: 500 }), { source: { get, save } });
+    const result = await api.copyPage({ name: 's1', path: '/data.json', direction: 'promote' });
+    expect(result.status).to.equal('success');
+    expect(get.calledOnceWithExactly('/org/site/.snapshots/s1/data.json')).to.equal(true);
+    expect(save.firstCall.args[0].path).to.equal('/data.json');
+    expect(fetch.args).to.deep.equal([]);
+  });
+
+  it('reports an error when source.save fails', async () => {
+    const get = sinon.stub().resolves(new Response('{}', { headers: { 'content-type': 'application/json' } }));
+    const save = sinon.stub().resolves(new Response('', { status: 500 }));
+    const api = create(async () => new Response('', { status: 201 }), { source: { get, save } });
+    const result = await api.copyPage({ name: 's1', path: '/data.json', direction: 'fork' });
+    expect(result.status).to.equal('error');
   });
 
   it('rejects invalid single-page copies without any request', async () => {

@@ -1,11 +1,75 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
-import { toExternalMediaEntry, toLinkedContentEntry } from '../../../nx/blocks/media-library/indexing/parse.js';
+import { getLinkedContentPath, toExternalMediaEntry, toLinkedContentEntry } from '../../../nx/blocks/media-library/indexing/parse.js';
 import { processLinkedContent } from '../../../nx/blocks/media-library/indexing/worker/linked-content.js';
 import { processLinkedContent as processMainLinkedContent } from '../../../nx/blocks/media-library/indexing/linked-content.js';
 
+const MALFORMED_FRAGMENT_URLS = [
+  'https://main--site--org.aem.page:99999/fragments/x',
+  'https://[/fragments/x',
+];
+
 describe('verified linked references', () => {
+  it('preserves absolute fragment links instead of prepending the site origin', () => {
+    [
+      'https://da.live/#/adobe/blog/fragments/audiences',
+      'https://external.example/fragments/card?lang=en#details',
+      '//external.example/fragments/card',
+    ].forEach((path) => {
+      const entry = toLinkedContentEntry(path, '/docs/source.md', { timestamp: 1 }, 'adobe', 'blog');
+      expect(entry.url).to.equal(path.startsWith('//') ? `https:${path}` : path);
+    });
+    expect(toLinkedContentEntry('/fragments/card.html', '', { timestamp: 1 }, 'adobe', 'blog').url)
+      .to.equal('https://main--blog--adobe.aem.page/fragments/card');
+  });
+
+  it('retains malformed fragment URLs when creating entries and logs the invalid input', () => {
+    const errorStub = sinon.stub(console, 'error');
+    try {
+      MALFORMED_FRAGMENT_URLS.forEach((path) => {
+        const entry = toLinkedContentEntry(path, '/docs/source.md', { timestamp: 1 }, 'adobe', 'blog');
+        expect(entry.url).to.equal(path);
+      });
+      expect(errorStub.calledWithMatch('[MediaLibrary] LINKED_CONTENT_URL_INVALID')).to.equal(true);
+    } finally {
+      errorStub.restore();
+    }
+  });
+
+  it('retains malformed fragment paths when looking up existing entries', () => {
+    MALFORMED_FRAGMENT_URLS.forEach((path) => {
+      expect(getLinkedContentPath({ hash: path, url: path })).to.equal(path);
+    });
+  });
+
   [['worker', processLinkedContent], ['main', processMainLinkedContent]].forEach(([mode, process]) => {
+    it(`${mode}: continues indexing valid links alongside malformed links on repeated builds`, async () => {
+      const paths = [...MALFORMED_FRAGMENT_URLS, '/fragments/valid.html'];
+      const index = [];
+      const usage = {
+        images: new Map(),
+        videos: new Map(),
+        svgs: new Map(),
+        pdfs: new Map(),
+        fragments: new Map(paths.map((path) => [path, ['/docs/source.md']])),
+        externalMedia: new Map(),
+        successfulPages: new Set(['/docs/source.md']),
+      };
+      const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+      try {
+        const reconcile = () => process(index, [], [], 'adobe', 'blog', 'main', () => {}, () => {}, usage);
+        await reconcile();
+        await reconcile();
+        expect(index).to.have.length(paths.length);
+        expect(index.map((entry) => entry.url)).to.have.members([
+          ...MALFORMED_FRAGMENT_URLS, 'https://main--blog--adobe.aem.page/fragments/valid',
+        ]);
+        expect(index.every((entry) => entry.doc === '/docs/source.md')).to.equal(true);
+      } finally {
+        fetchStub.restore();
+      }
+    });
+
     it(`${mode}: reconciles reused media from verified pages and retains unreferenced assets`, async () => {
       const index = [
         { hash: 'abc', url: 'https://main--blog--adobe.aem.live/media_abc.png', doc: '/docs/a.md', type: 'image', operation: 'reuse' },

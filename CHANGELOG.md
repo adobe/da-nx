@@ -1,3 +1,10 @@
+# [1.83.0](https://github.com/adobe/da-nx/compare/v1.82.13...v1.83.0) (2026-12-18)
+
+
+### Features
+
+* **media-library:** add list view and sortable results ([#1149](https://github.com/adobe/da-nx/issues/1149)) ([027deb1](https://github.com/adobe/da-nx/commit/027deb1fa145ff7e732a69fd278c23939a0d4a7f))
+
 ## [1.82.13](https://github.com/adobe/da-nx/compare/v1.82.12...v1.82.13) (2026-12-18)
 
 
