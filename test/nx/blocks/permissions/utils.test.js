@@ -156,6 +156,14 @@ describe('permissions utils', () => {
       expect(hosts()).to.deep.equal([AEM_API]);
     });
 
+    it('takes the view role away', async () => {
+      const config = access();
+      config.admin.role.view = ['*@example.com', 'user@example.com'];
+      mockFetch({ hlx6: true, docs: { [urls.access]: config } });
+      await approveUser(path, { email: 'user@example.com', roles: [] });
+      expect(JSON.parse(posted(urls.access).body).admin.role.view).to.deep.equal(['*@example.com']);
+    });
+
     it('denies a request without changing roles', async () => {
       mockFetch({ hlx6: true, docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) } });
       const resp = await clearRequests(path, { id: 'uid-1' });
