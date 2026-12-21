@@ -13,6 +13,18 @@ import {
 } from '../../../nx/blocks/media-library/core/urls.js';
 
 describe('urls', () => {
+  it('repairs previously indexed origin-prefixed absolute links without altering valid paths', () => {
+    const target = 'https://da.live/#/adobe/blog/fragments/audiences';
+    const origin = 'https://main--blog--adobe.aem.page';
+    [target, target.replace('https:', 'https')].forEach((embedded) => {
+      const repaired = canonicalizeMediaUrl(`${origin}${embedded}`, 'adobe', 'blog');
+      expect(repaired).to.equal(target);
+      expect(canonicalizeMediaUrl(repaired, 'adobe', 'blog')).to.equal(target);
+    });
+    const valid = `${origin}/fragments/https//example`;
+    expect(canonicalizeMediaUrl(valid, 'adobe', 'blog')).to.equal(valid);
+  });
+
   describe('initialized media preview host', () => {
     beforeEach(() => clearMediaHashRuntimeHost());
     afterEach(() => clearMediaHashRuntimeHost());
