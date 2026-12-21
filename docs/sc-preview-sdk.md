@@ -45,7 +45,7 @@ preview?.enableSelection();            // root defaults to document.body
 ```
 
 - Without a framework, set the attributes directly: `data-sc-path="/roasts/decaf"`, `data-sc-pointer="/name"`. A field outside any `data-sc-path` element belongs to the record being edited, so a page showing one record only needs `sc.field()`.
-- **Select mode.** The editor has a Select toggle. While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), and the field under the pointer is outlined. While it's off, the site works as usual.
+- **Inspect.** The editor has an Inspect switch (select mode in the protocol). While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), and the field under the pointer is outlined. While it's off, the site works as usual.
 - **Following the editor.** The field the author is on is outlined and scrolled to. When no element shows that exact field, its nearest tagged parent is outlined (`/tastingNotes/3` → `/tastingNotes`). The outline is put back after every render, so frameworks need no extra hook.
 - **Styling.** Restyle with `--sc-preview-selected`, `--sc-preview-hover` and `--sc-preview-offset`, or style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]` directly.
 - `enableSelection()` returns a function that turns it off and removes everything it added. Lower level, `preview.select({ path, pointer })` and `preview.onSelection(callback)` are still there for sites that draw their own.
@@ -60,7 +60,7 @@ const host = createPreviewHost({
   origin: new URL(frame.src).origin,  // nothing is sent to any other origin
   onStatus: (status) => {},           // connecting, live, lagging, not-listening
   onSelect: ({ path, pointer }) => {},
-  onSelectable: (selectable) => {},   // the page turned on click to edit: show a Select toggle
+  onSelectable: (selectable) => {},   // the page turned on click to edit: show the Inspect switch
 });
 host.sendRecord({ path, schema, data });   // after every change; only the latest matters
 host.sendSelection({ path, pointer });
