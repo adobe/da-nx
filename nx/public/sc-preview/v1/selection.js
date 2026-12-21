@@ -36,14 +36,22 @@ export function closestPointer(available, pointer) {
   return best;
 }
 
-// Colors are custom properties so a site can match its own palette.
+// Colors are custom properties so a site can match its own palette. While inspecting, every
+// tagged field shows a faint dashed outline, so the author sees what can be clicked; the one
+// under the pointer turns solid, and the selected field is the thickest.
+const INSPECT = `[${ATTR.MODE}="select"] [${ATTR.POINTER}]`;
 const STYLES = `
-  [${ATTR.MODE}="select"] [${ATTR.POINTER}] { cursor: pointer; }
-  [${ATTR.HOVER}] {
-    outline: 2px dashed var(--sc-preview-hover, #1473e6);
+  ${INSPECT} {
+    cursor: pointer;
+    outline: 1px dashed var(--sc-preview-inspectable,
+      color-mix(in srgb, var(--sc-preview-hover, #1473e6) 60%, transparent));
     outline-offset: var(--sc-preview-offset, 4px);
   }
-  [${ATTR.SELECTED}] {
+  [${ATTR.HOVER}], ${INSPECT}[${ATTR.HOVER}] {
+    outline: 2px solid var(--sc-preview-hover, #1473e6);
+    outline-offset: var(--sc-preview-offset, 4px);
+  }
+  [${ATTR.SELECTED}], ${INSPECT}[${ATTR.SELECTED}] {
     outline: 3px solid var(--sc-preview-selected, #1473e6);
     outline-offset: var(--sc-preview-offset, 4px);
   }

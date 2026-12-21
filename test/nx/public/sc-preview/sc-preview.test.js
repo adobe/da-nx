@@ -295,6 +295,27 @@ describe('sc-preview host and app', () => {
       await until(() => title.hasAttribute('data-sc-selected'));
     });
 
+    it('shows what can be inspected, then the field under the pointer', async () => {
+      await page();
+      app.enableSelection({ root: doc.body });
+      const outline = (el) => {
+        const style = frame.contentWindow.getComputedStyle(el);
+        return style.outlineStyle === 'none' ? 'none' : `${style.outlineStyle} ${style.outlineWidth}`;
+      };
+      expect(outline($('h1'))).to.equal('none');
+
+      host.setSelectMode(true);
+      await until(() => app.mode === 'select');
+      expect(outline($('h1'))).to.equal('dashed 1px');
+      expect(outline($('p'))).to.equal('dashed 1px');
+      expect(outline($('article'))).to.equal('none');
+
+      $('h1').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
+      expect(outline($('h1'))).to.equal('solid 2px');
+      $('h1').setAttribute('data-sc-selected', '');
+      expect(outline($('h1'))).to.equal('solid 3px');
+    });
+
     it('undoes everything when turned off', async () => {
       await page();
       const off = app.enableSelection({ root: doc.body });

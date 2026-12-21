@@ -45,9 +45,9 @@ preview?.enableSelection();            // root defaults to document.body
 ```
 
 - Without a framework, set the attributes directly: `data-sc-path="/roasts/decaf"`, `data-sc-pointer="/name"`. A field outside any `data-sc-path` element belongs to the record being edited, so a page showing one record only needs `sc.field()`.
-- **Inspect.** The editor has an Inspect switch (select mode in the protocol). While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), and the field under the pointer is outlined. While it's off, the site works as usual.
+- **Inspect.** The editor has an Inspect switch (select mode in the protocol). While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), every tagged field shows a faint dashed outline so the author sees what can be clicked, and the one under the pointer turns solid. While it's off, the site works as usual.
 - **Following the editor.** The field the author is on is outlined and scrolled to. When no element shows that exact field, its nearest tagged parent is outlined (`/tastingNotes/3` → `/tastingNotes`). The outline is put back after every render, so frameworks need no extra hook.
-- **Styling.** Restyle with `--sc-preview-selected`, `--sc-preview-hover` and `--sc-preview-offset`, or style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]` directly.
+- **Styling.** Restyle with `--sc-preview-selected`, `--sc-preview-hover`, `--sc-preview-inspectable` (defaults to the hover color, lighter) and `--sc-preview-offset`, or style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]` directly.
 - `enableSelection()` returns a function that turns it off and removes everything it added. Lower level, `preview.select({ path, pointer })` and `preview.onSelection(callback)` are still there for sites that draw their own.
 
 ## Host: framing a website
