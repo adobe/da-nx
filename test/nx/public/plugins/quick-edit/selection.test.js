@@ -356,6 +356,24 @@ describe('quick-edit selection gestures', () => {
     expect(posted.some((m) => m.type === 'node-select' && m.payload?.node === null)).to.equal(false);
   });
 
+  it('reports a change of selected data inside the selected block, including clearing it', () => {
+    const block = document.querySelector('[data-block-index="60"]');
+    const item = document.createElement('div');
+    item.setAttribute('data-editor-select-data', 'item-1');
+    block.append(item);
+    const nodeSelects = () => posted.filter((m) => m.type === 'node-select')
+      .map((m) => m.payload.node.blockSelectedData ?? null);
+    const press = (el) => {
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      setSelectedNode({ anchorType: 'table', proseIndex: 60 });
+    };
+    press(item);
+    press(item);
+    press(block);
+    press(block);
+    expect(nodeSelects()).to.deep.equal(['item-1', null]);
+  });
+
   it('does not clear on a text click (the caret round-trip handles it)', () => {
     setSelectedNode({ anchorType: 'table', proseIndex: 50 });
     const text = document.createElement('p');

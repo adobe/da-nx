@@ -104,6 +104,8 @@ function resolveSelectionElement(node, root) {
 }
 
 let currentSelectedNode = null;
+// The block and data of the last block NODE_SELECT, to tell when a click in it changes the data.
+let sentBlockSelection = null;
 
 function isSelectedBlock(block) {
   if (currentSelectedNode?.anchorType !== 'table') return false;
@@ -116,6 +118,9 @@ export function getSelectedNode() {
 
 export function setSelectedNode(node, root = document, { scrollIntoView = false } = {}) {
   currentSelectedNode = node;
+  if (node?.anchorType !== 'table' || node.proseIndex !== sentBlockSelection?.proseIndex) {
+    sentBlockSelection = null;
+  }
   clearSelectionOverlay(root);
   if (!node) return;
   const element = resolveSelectionElement(node, root);
@@ -211,8 +216,12 @@ export function setupNodeSelection(ctx) {
       if (itemEl && block.contains(itemEl)) {
         node.blockSelectedData = itemEl.dataset.editorSelectData;
       }
+      const data = node.blockSelectedData ?? null;
+      const sentData = sentBlockSelection?.proseIndex === node.proseIndex
+        ? sentBlockSelection.data : null;
       if (currentSelectedNode?.anchorType === 'table'
-        && currentSelectedNode.proseIndex === node.proseIndex && !node.blockSelectedData) return;
+        && currentSelectedNode.proseIndex === node.proseIndex && data === sentData) return;
+      sentBlockSelection = { proseIndex: node.proseIndex, data };
       blurActiveEditor();
       clearHoverPill();
       activeCtx?.port?.postMessage({ type: MESSAGE_TYPES.NODE_SELECT, payload: { node } });
