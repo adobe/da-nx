@@ -4,7 +4,7 @@ import {
 } from '../../../../nx2/utils/api.js';
 
 // See: https://www.aem.live/docs/authentication-setup-authoring
-const AEM_ROLES = ['admin', 'basic_author', 'basic_publish', 'author', 'publish', 'develop', 'config', 'config_admin'];
+const AEM_ROLES = ['admin', 'basic_author', 'basic_publish', 'author', 'publish', 'develop', 'config', 'config_admin', 'view'];
 
 // Helix 6 has no basic roles, so approving one would grant nothing.
 const HLX6_ROLES = { basic_author: 'author', basic_publish: 'publish' };
