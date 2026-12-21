@@ -48,6 +48,7 @@ preview?.enableSelection();            // root defaults to document.body
 - **Inspect.** The editor has an Inspect switch (select mode in the protocol). While it's on, a click on a tagged element selects that field in the form and doesn't reach the site (links don't navigate, buttons don't fire), every tagged field gets a soft box so the author sees what can be clicked, and the one under the pointer gets a solid box with the field's name (`data-sc-label` on the element, or a name made from its pointer: `/tastingNotes/1` → "Tasting notes 2"). While it's off, the site works as usual.
 - **Following the editor.** The field the author is on gets a ring and is scrolled to. When no element shows that exact field, its nearest tagged parent gets it (`/tastingNotes/3` → `/tastingNotes`). The ring is put back after every render, so frameworks need no extra hook.
 - **Styling.** The SDK draws the highlights in its own click-through layer (`<sc-preview-overlay>`, a shadow root above the page), so the site's CSS can't clip or restyle them and they never shift the layout. They default to an editing blue (`#3b63fb`) that stands apart from most brand palettes, so they don't read as part of the page. Pick a color with at least 3:1 contrast against the page if you change it. Change the colors with `--sc-preview-hover`, `--sc-preview-selected` and `--sc-preview-inspectable` (both default to the hover color) and the gap around an element with `--sc-preview-offset`. For extra effects of your own, style `[data-sc-selected]`, `[data-sc-hover]` and `[data-sc-mode="select"]`.
+- **Edit.** The editor also has an Edit switch (edit mode). It works like Inspect, and a click on an element that shows a text field as is, with nothing else inside it, makes the text editable on the page. What the author types goes to the form after a short pause, and is saved like any edit there. Enter or a click elsewhere finishes; Escape puts the text back. Only single-line plain text is edited this way: a field shown formatted (a price, a date) or with markup is selected instead, as in Inspect, and so is a field of another record than the open one. Set `data-sc-edit="false"` on an element to keep it out. While the author types, edits coming back from the editor wait, so a render can't move the caret; when they finish, the element gets its own text node back and the latest record renders as usual, so the site's renderer stays in charge.
 - `enableSelection()` returns a function that turns it off and removes everything it added. Lower level, `preview.select({ path, pointer })` and `preview.onSelection(callback)` are still there for sites that draw their own.
 
 ## Host: framing a website
@@ -61,12 +62,15 @@ const host = createPreviewHost({
   onStatus: (status) => {},           // connecting, live, lagging, not-listening
   onSelect: ({ path, pointer }) => {},
   onSelectable: (selectable) => {},   // the page turned on click to edit: show the Inspect switch
+  onEdit: ({ path, pointer, value }) => {}, // text typed on the page, in edit mode
 });
 host.sendRecord({ path, schema, data });   // after every change; only the latest matters
 host.sendSelection({ path, pointer });
-host.setSelectMode(true);                  // clicks on the page select fields
+host.setMode('select');                    // 'browse', 'select' or 'edit' (when host.editable)
 host.destroy();
 ```
+
+`host.selectable` says the page turned on click to edit; `host.editable` says it can also edit text in place. `setSelectMode(on)` is the older form of `setMode('select')`. Apply `onEdit` as the author's own input, for example with the editor's `setValue` action, and only for the document that is open.
 
 | Status | Meaning |
 |---|---|
@@ -81,7 +85,7 @@ host.destroy();
 sequenceDiagram
   participant W as Website (index.js)
   participant H as Host (host.js)
-  W->>H: window: hello (to the parent, carries no data)
+  W->>H: window: hello { capabilities } (to the parent, no content)
   H->>H: sender is the frame, origin is the website's
   H->>W: window: welcome + MessagePort (to the exact origin)
   W->>W: sender is the parent, origin is trusted
@@ -89,11 +93,12 @@ sequenceDiagram
   W-->>H: port: ack { rev }
   H->>W: port: selection { path, pointer }
   W-->>H: port: selectable {} (enableSelection)
-  H->>W: port: mode { select }
+  H->>W: port: mode { select, edit }
   W-->>H: port: select { path, pointer }
+  W-->>H: port: edit { path, pointer, value } (edit mode)
 ```
 
-Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries nothing. Content travels only on the port, which the host hands to the exact origin it framed. A new hello means the page reloaded: the host opens a new port and resends the latest record, selection and mode. A page whose editor doesn't send a mode (an older one) selects on click without blocking the site. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
+Every message is `{ protocol: 'sc-preview', v: 1, type, ...fields }`; anything else is ignored. `path` is site relative and extensionless. The hello is the only message sent to `'*'`, and it carries only the SDK's capabilities. Content travels only on the port, which the host hands to the exact origin it framed. A new hello means the page reloaded: the host opens a new port and resends the latest record, selection and mode. The host takes an edit only in edit mode, and the page enters edit mode only if both sides list the `edit` capability in hello and welcome. A page whose editor doesn't send a mode (an older one) selects on click without blocking the site. No token ever crosses the boundary: the website renders what it is sent and fetches the rest as it does in production.
 
 ## Tests
 

@@ -17,7 +17,7 @@ export { normalizePath } from './protocol.js';
 export { sc, closestPointer } from './selection.js';
 
 export const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode']);
+const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
 
 function createConnection(port, origin, capabilities = []) {
   const recordListeners = new Set();
@@ -25,6 +25,9 @@ function createConnection(port, origin, capabilities = []) {
   const modeListeners = new Set();
   const unwires = new Set();
   let record = null;
+  // While the author types on the page, records wait here (see `hold`).
+  const holds = new Set();
+  let held = null;
   let selection = null;
   // An editor that offers the choice starts in browse mode; an older one has no mode.
   let mode = capabilities.includes('mode') ? 'browse' : null;
@@ -57,7 +60,26 @@ function createConnection(port, origin, capabilities = []) {
 
   const onRecordMessage = (current) => {
     record = current;
+    if (holds.size) {
+      // The page already shows what the author typed; a render now would move their caret.
+      held = current;
+      post(TYPES.ACK, { rev: current.rev });
+      holds.forEach((onHeld) => onHeld(current));
+      return;
+    }
     show(current, [...recordListeners]);
+  };
+
+  /** Stops rendering records until the returned function is called; `onHeld` sees each one. */
+  const hold = (onHeld) => {
+    const entry = (current) => onHeld(current);
+    holds.add(entry);
+    return () => {
+      if (!holds.delete(entry) || holds.size || !held) return;
+      const next = held;
+      held = null;
+      onRecordMessage(next);
+    };
   };
 
   port.addEventListener('message', ({ data }) => {
@@ -73,7 +95,8 @@ function createConnection(port, origin, capabilities = []) {
       selection = { path: normalizePath(data.path), pointer: data.pointer || '' };
       selectionListeners.forEach((callback) => callback(selection));
     } else if (data.type === TYPES.MODE && mode !== null) {
-      mode = data.select ? 'select' : 'browse';
+      if (data.edit && capabilities.includes('edit')) mode = 'edit';
+      else mode = data.select ? 'select' : 'browse';
       modeListeners.forEach((callback) => callback(mode));
     }
   });
@@ -90,7 +113,10 @@ function createConnection(port, origin, capabilities = []) {
     /** The latest record, or null before the first one. */
     get record() { return record; },
     get selection() { return selection; },
-    /** 'select' while the author clicks to edit, 'browse' otherwise; null for older editors. */
+    /**
+     * 'select' while the author clicks to go to fields, 'edit' while they also edit text on the
+     * page, 'browse' otherwise; null for older editors.
+     */
     get mode() { return mode; },
 
     /**
@@ -133,6 +159,12 @@ function createConnection(port, origin, capabilities = []) {
           get: () => mode,
           subscribe: (callback) => subscribe(modeListeners, callback),
         },
+        editing: {
+          hold,
+          send: ({ path, pointer, value }) => post(TYPES.EDIT, {
+            path: normalizePath(path), pointer, value,
+          }),
+        },
       });
       unwires.add(unwire);
       post(TYPES.SELECTABLE);
@@ -162,6 +194,7 @@ function createConnection(port, origin, capabilities = []) {
       recordListeners.clear();
       selectionListeners.clear();
       modeListeners.clear();
+      holds.clear();
       port.close();
     },
   };

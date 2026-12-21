@@ -336,4 +336,109 @@ describe('sc-preview host and app', () => {
       expect(siteClicks).to.equal(1);
     });
   });
+
+  describe('edit in place', () => {
+    let doc;
+    let edits;
+    let renders;
+    const $ = (selector) => doc.querySelector(selector);
+
+    // A page that renders the open record like a framework: it updates its own text nodes.
+    const page = async () => {
+      doc = frame.contentDocument;
+      doc.body.innerHTML = `
+        <h1 data-sc-pointer="/name">Morning</h1>
+        <p data-sc-pointer="/price">€12.00</p>`;
+      edits = [];
+      renders = [];
+      start({
+        onEdit: (edit) => {
+          edits.push(edit);
+          host.sendRecord({ path: '/roasts/a', data: { name: edit.value, price: 12 } });
+        },
+      });
+      app = await connectInFrame();
+      const text = $('h1').firstChild;
+      app.onRecord((data) => {
+        renders.push(data.name);
+        text.nodeValue = data.name;
+      });
+      host.sendRecord({ path: '/roasts/a', data: { name: 'Morning', price: 12 } });
+      await until(() => renders.length === 1);
+      app.enableSelection({ root: doc.body });
+      await until(() => host.editable);
+      host.setMode('edit');
+      await until(() => app.mode === 'edit');
+    };
+
+    const type = (el, text) => {
+      el.firstChild.nodeValue = text;
+      el.dispatchEvent(new frame.contentWindow.InputEvent('input', { bubbles: true }));
+    };
+    const key = (el, name) => el.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', {
+      key: name, bubbles: true, cancelable: true,
+    }));
+
+    it('edits a text field on the page and keeps the page renderer in charge', async () => {
+      await page();
+      const h1 = $('h1');
+      const text = h1.firstChild;
+      expect(h1.hasAttribute('data-sc-editable')).to.equal(true);
+      h1.click();
+      expect(h1.getAttribute('contenteditable')).to.equal('plaintext-only');
+      expect(selected).to.deep.equal([]);
+      // The field being edited keeps its name, even with the pointer on another field.
+      const hover = () => [...$('sc-preview-overlay').shadowRoot
+        .querySelectorAll('.box.hover:not([hidden])')];
+      $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
+      await until(() => hover().length === 1);
+      expect(hover()[0].textContent).to.equal('Name');
+
+      type(h1, 'Evening ');
+      await until(() => edits.length === 1);
+      expect(edits[0]).to.deep.equal({ path: '/roasts/a', pointer: '/name', value: 'Evening' });
+      // The record comes back while the author types: it waits, but is acknowledged.
+      await wait(30);
+      expect(renders).to.deep.equal(['Morning']);
+      expect(statuses.at(-1)).to.equal('live');
+
+      key(h1, 'Enter');
+      await until(() => renders.length === 2);
+      expect(renders[1]).to.equal('Evening');
+      expect(h1.hasAttribute('contenteditable')).to.equal(false);
+      expect(h1.firstChild).to.equal(text);
+      expect(text.nodeValue).to.equal('Evening');
+    });
+
+    it('reverts on Escape and only edits fields shown as is', async () => {
+      await page();
+      const h1 = $('h1');
+      h1.click();
+      type(h1, 'Oops');
+      key(h1, 'Escape');
+      await wait(30);
+      expect(edits).to.deep.equal([]);
+      expect(h1.textContent).to.equal('Morning');
+      expect(h1.hasAttribute('contenteditable')).to.equal(false);
+
+      const price = $('p');
+      expect(price.hasAttribute('data-sc-editable')).to.equal(false);
+      price.click();
+      expect(price.hasAttribute('contenteditable')).to.equal(false);
+      await until(() => selected.length === 1);
+      expect(selected[0]).to.deep.equal({ path: '/roasts/a', pointer: '/price' });
+    });
+
+    it('stops editing when the editor leaves edit mode', async () => {
+      await page();
+      const h1 = $('h1');
+      h1.click();
+      host.setMode('select');
+      await until(() => app.mode === 'select');
+      expect(h1.hasAttribute('contenteditable')).to.equal(false);
+      expect(h1.hasAttribute('data-sc-editable')).to.equal(false);
+      h1.click();
+      await until(() => selected.length === 1);
+    });
+  });
 });

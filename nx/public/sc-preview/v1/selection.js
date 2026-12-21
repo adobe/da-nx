@@ -5,10 +5,12 @@
  *   <article data-sc-path="/roasts/decaf">       the element showing a record
  *     <h1 data-sc-pointer="/name">Decaf</h1>     an element showing one of its fields
  *
- * A field outside any `data-sc-path` element belongs to the record being edited.
+ * A field outside any `data-sc-path` element belongs to the record being edited. In edit mode, a
+ * field that shows its text as is can also be edited in place (see editing.js).
  */
 import { normalizePath } from './protocol.js';
 import { createOverlay, fieldLabel } from './overlay.js';
+import { createInlineEditor, isEditable, valueAt } from './editing.js';
 
 export const ATTR = Object.freeze({
   PATH: 'data-sc-path',
@@ -16,6 +18,7 @@ export const ATTR = Object.freeze({
   SELECTED: 'data-sc-selected',
   HOVER: 'data-sc-hover',
   MODE: 'data-sc-mode',
+  EDITABLE: 'data-sc-editable',
 });
 
 /**
@@ -37,21 +40,27 @@ export function closestPointer(available, pointer) {
   return best;
 }
 
-// The highlights are drawn by the overlay; the page itself only gets the pointer cursor.
-const STYLES = `[${ATTR.MODE}="select"] [${ATTR.POINTER}] { cursor: pointer; }`;
+// The highlights are drawn by the overlay; the page itself only gets the cursors.
+const STYLES = `
+  :is([${ATTR.MODE}="select"], [${ATTR.MODE}="edit"]) [${ATTR.POINTER}] { cursor: pointer; }
+  [${ATTR.MODE}="edit"] [${ATTR.EDITABLE}], [data-sc-editing] { cursor: text; }
+  [data-sc-editing] { outline: none; }
+`;
 
 /**
  * Wires click to edit for `root`. `mode` is the editor's choice: 'select' (clicks select fields
- * and the site doesn't react to them), 'browse' (the site works as usual) or null for an editor
- * without the choice (clicks select fields and the site reacts too).
+ * and the site doesn't react to them), 'edit' (the same, but a text field is edited in place),
+ * 'browse' (the site works as usual) or null for an editor without the choice (clicks select
+ * fields and the site reacts too).
  *
  * @param {object} preview The connection: `select`, `selection`, `record`, `onSelection`.
  * @param {object} options
  * @param {Element} options.root
  * @param {{ get: () => string|null, subscribe: (cb: () => void) => () => void }} options.mode
+ * @param {object} [options.editing] `hold` and `send`, for edit mode (see editing.js).
  * @returns {() => void} Undoes everything.
  */
-export function wireSelection(preview, { root, mode }) {
+export function wireSelection(preview, { root, mode, editing }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   const sheet = new win.CSSStyleSheet();
@@ -73,14 +82,29 @@ export function wireSelection(preview, { root, mode }) {
 
   const clear = (attr) => root.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
 
+  const inspecting = () => mode.get() === 'select' || mode.get() === 'edit';
+  const inline = editing ? createInlineEditor(doc, editing) : null;
+
+  // Only the open record's own text fields: the editor writes to the open document.
+  const editValue = (el) => {
+    const { record } = preview;
+    if (!record || pathOf(el) !== record.path) return undefined;
+    return valueAt(record.data, el.getAttribute(ATTR.POINTER));
+  };
+  const canEdit = (el) => !!inline && mode.get() === 'edit'
+    && !el.querySelector(`[${ATTR.POINTER}]`) && isEditable(el, editValue(el));
+
   // While inspecting, every field gets a soft box so the author sees what can be clicked; the
   // selected field gets a ring and the one under the pointer a solid box with its name.
+  // The field being edited keeps the solid box and its name, whatever is under the pointer.
   const redraw = () => {
-    const selectedEl = root.querySelector(`[${ATTR.SELECTED}]`);
-    const hoverEl = root.querySelector(`[${ATTR.HOVER}]`);
+    const editingEl = inline?.element;
+    const selectedEl = editingEl ? null : root.querySelector(`[${ATTR.SELECTED}]`);
+    const hoverEl = editingEl || root.querySelector(`[${ATTR.HOVER}]`);
     const items = [];
-    if (mode.get() === 'select') {
+    if (inspecting()) {
       root.querySelectorAll(`[${ATTR.POINTER}]`).forEach((el) => {
+        el.toggleAttribute(ATTR.EDITABLE, canEdit(el));
         if (el === selectedEl || el === hoverEl) return;
         items.push({ el, kind: 'inspectable', group: !!el.querySelector(`[${ATTR.POINTER}]`) });
       });
@@ -115,7 +139,11 @@ export function wireSelection(preview, { root, mode }) {
     const current = mode.get();
     if (current) doc.documentElement.setAttribute(ATTR.MODE, current);
     else doc.documentElement.removeAttribute(ATTR.MODE);
-    if (current !== 'select') clear(ATTR.HOVER);
+    if (current !== 'edit') inline?.end();
+    if (current !== 'select' && current !== 'edit') {
+      clear(ATTR.HOVER);
+      clear(ATTR.EDITABLE);
+    }
     redraw();
   };
 
@@ -124,15 +152,34 @@ export function wireSelection(preview, { root, mode }) {
     const field = fieldAt(event.target);
     const current = mode.get();
     if (!field || current === 'browse') return;
-    if (current === 'select') {
+    if (inline?.element && inline.element.contains(event.target)) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (current === 'select' || current === 'edit') {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
-    preview.select({ path: pathOf(field), pointer: field.getAttribute(ATTR.POINTER) });
+    const path = pathOf(field);
+    const pointer = field.getAttribute(ATTR.POINTER);
+    // Editing stays on the page: selecting the field would move the focus to the form.
+    if (canEdit(field)) {
+      inline.start(field, {
+        path,
+        pointer,
+        value: editValue(field),
+        point: { x: event.clientX, y: event.clientY },
+        onEnd: redraw,
+      });
+      clear(ATTR.HOVER);
+      redraw();
+      return;
+    }
+    preview.select({ path, pointer });
   };
 
   const onOver = (event) => {
-    if (mode.get() !== 'select') return;
+    if (!inspecting()) return;
     const field = fieldAt(event.target);
     if (field?.hasAttribute(ATTR.HOVER)) return;
     clear(ATTR.HOVER);
@@ -145,7 +192,10 @@ export function wireSelection(preview, { root, mode }) {
   };
 
   // The site re-renders on every edit: highlight the selected field again, without scrolling.
-  const observer = new win.MutationObserver(() => highlight());
+  const observer = new win.MutationObserver(() => {
+    if (inline?.element && !inline.element.isConnected) inline.end({ settle: false });
+    highlight();
+  });
   observer.observe(root, {
     childList: true, subtree: true, attributes: true, attributeFilter: [ATTR.PATH, ATTR.POINTER],
   });
@@ -165,8 +215,10 @@ export function wireSelection(preview, { root, mode }) {
     root.removeEventListener('pointerleave', onLeave);
     offSelection();
     offMode();
+    inline?.destroy();
     clear(ATTR.SELECTED);
     clear(ATTR.HOVER);
+    clear(ATTR.EDITABLE);
     doc.documentElement.removeAttribute(ATTR.MODE);
     doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
     overlay.destroy();

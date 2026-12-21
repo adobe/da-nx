@@ -4,7 +4,8 @@
  *
  *   const host = createPreviewHost({ frame, origin: new URL(url).origin, onStatus, onSelect });
  *   host.sendRecord({ path, schema, data });   // after every change, unsaved included
- *   host.setSelectMode(true);                  // clicks on the page select fields
+ *   host.setMode('select');                    // clicks on the page select fields
+ *   host.setMode('edit');                      // ... or edit their text in place
  *   host.destroy();
  */
 import {
@@ -26,13 +27,18 @@ export const STATUS = Object.freeze({
   NOT_LISTENING: 'not-listening',
 });
 
-const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode']);
+const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
+
+/** What a click on a tagged element does: nothing special, select its field, or edit it. */
+export const MODES = Object.freeze(['browse', 'select', 'edit']);
 
 /**
  * @param {object} options
  * @param {HTMLIFrameElement} options.frame The iframe showing the website.
  * @param {string} options.origin The website's exact origin; nothing is sent anywhere else.
  * @param {(selection: {path: string, pointer: string}) => void} [options.onSelect]
+ * @param {(edit: {path: string, pointer: string, value: string}) => void} [options.onEdit]
+ *   Text the author typed on the page, in edit mode; apply it as the author's input.
  * @param {(status: string) => void} [options.onStatus]
  * @param {(selectable: boolean) => void} [options.onSelectable] Whether the page has turned on
  *   click to edit; false again when it reloads, until it does so again.
@@ -41,7 +47,7 @@ const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode']);
  * @param {Window} [options.win] The host's window (tests).
  */
 export function createPreviewHost({
-  frame, origin, onSelect, onStatus, onSelectable, helloTimeout = 4000, lagAfter = 1000,
+  frame, origin, onSelect, onEdit, onStatus, onSelectable, helloTimeout = 4000, lagAfter = 1000,
   win = window,
 }) {
   let port = null;
@@ -50,8 +56,9 @@ export function createPreviewHost({
   let record = null;
   let selection = null;
   let ackedRev = 0;
-  let selectMode = false;
+  let mode = 'browse';
   let selectable = false;
+  let pageCapabilities = [];
   let helloAt = 0;
   let helloTimer;
   let lagTimer;
@@ -63,6 +70,7 @@ export function createPreviewHost({
   };
 
   const send = (type, fields) => port?.postMessage(message(type, fields));
+  const sendMode = () => send(TYPES.MODE, { select: mode !== 'browse', edit: mode === 'edit' });
 
   const setSelectable = (next) => {
     if (next === selectable) return;
@@ -99,6 +107,9 @@ export function createPreviewHost({
       onSelect?.({ path: normalizePath(data.path), pointer: data.pointer || '' });
     } else if (data.type === TYPES.SELECTABLE) {
       setSelectable(true);
+    } else if (data.type === TYPES.EDIT && mode === 'edit'
+      && typeof data.pointer === 'string' && typeof data.value === 'string') {
+      onEdit?.({ path: normalizePath(data.path), pointer: data.pointer, value: data.value });
     }
   };
 
@@ -115,6 +126,7 @@ export function createPreviewHost({
     if (!isMessage(event.data, TYPES.HELLO)) return;
     // A new hello is a new document (the page reloaded or navigated): start a fresh channel.
     port?.close();
+    pageCapabilities = Array.isArray(event.data.capabilities) ? event.data.capabilities : [];
     const channel = new MessageChannel();
     port = channel.port1;
     port.addEventListener('message', onPortMessage);
@@ -134,7 +146,7 @@ export function createPreviewHost({
     else setStatus(STATUS.LIVE);
     sendLatestRecord();
     if (selection) send(TYPES.SELECTION, selection);
-    send(TYPES.MODE, { select: selectMode });
+    sendMode();
   };
 
   win.addEventListener('message', onWindowMessage);
@@ -145,6 +157,9 @@ export function createPreviewHost({
     get status() { return status; },
     /** Whether the page has turned on click to edit. */
     get selectable() { return selectable; },
+    /** Whether the page can also edit its text in place (edit mode). */
+    get editable() { return selectable && pageCapabilities.includes('edit'); },
+    get mode() { return mode; },
 
     /** Sends the edited record; only the latest one matters, so call it after every change. */
     sendRecord({ path, schema = '', data }) {
@@ -159,10 +174,19 @@ export function createPreviewHost({
       send(TYPES.SELECTION, selection);
     },
 
-    /** While on, a click on a tagged element selects its field and the page doesn't react. */
+    /**
+     * 'select': a click on a tagged element selects its field and the page doesn't react.
+     * 'edit': the same, and a click on a text field edits it in place (see `onEdit`).
+     * 'browse': the page works as usual.
+     */
+    setMode(next) {
+      mode = MODES.includes(next) ? next : 'browse';
+      sendMode();
+    },
+
+    /** Same as `setMode(on ? 'select' : 'browse')`. */
     setSelectMode(on) {
-      selectMode = !!on;
-      send(TYPES.MODE, { select: selectMode });
+      this.setMode(on ? 'select' : 'browse');
     },
 
     destroy() {
