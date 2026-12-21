@@ -187,7 +187,10 @@ export function createHostActions({ port, capabilities = {} }) {
         }
       };
     },
-    setSelection: (pointer, options) => fieldRequest('setSelection', pointer, withPath(options)),
+    setSelection: (pointer, options) => fieldRequest('setSelection', pointer, {
+      ...withPath(options),
+      ...(options?.focus === false && { focus: false }),
+    }),
     setValue: (pointer, value, options = {}) => fieldRequest('setValue', pointer, {
       value: value === undefined ? null : value,
       ...('expected' in options && { expected: options.expected === undefined ? null : options.expected }),

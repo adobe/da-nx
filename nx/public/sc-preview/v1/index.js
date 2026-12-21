@@ -140,9 +140,16 @@ function createConnection(port, origin, capabilities = []) {
       return subscribe(selectionListeners, callback);
     },
 
-    /** Tells the editor the author clicked the element showing `pointer` of `path`. */
-    select({ path, pointer }) {
-      post(TYPES.SELECT, { path: normalizePath(path), pointer: pointer || '' });
+    /**
+     * Tells the editor the author clicked the element showing `pointer` of `path`. With
+     * `focus: false` the editor shows the field without moving the focus away from the page.
+     */
+    select({ path, pointer, focus }) {
+      post(TYPES.SELECT, {
+        path: normalizePath(path),
+        pointer: pointer || '',
+        ...(focus === false && { focus: false }),
+      });
     },
 
     /**

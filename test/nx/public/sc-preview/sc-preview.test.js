@@ -386,7 +386,9 @@ describe('sc-preview host and app', () => {
       expect(h1.hasAttribute('data-sc-editable')).to.equal(true);
       h1.click();
       expect(h1.getAttribute('contenteditable')).to.equal('plaintext-only');
-      expect(selected).to.deep.equal([]);
+      // The form shows the field, but the focus stays on the page.
+      await until(() => selected.length === 1);
+      expect(selected[0]).to.deep.equal({ path: '/roasts/a', pointer: '/name', focus: false });
       // The field being edited keeps its name, even with the pointer on another field.
       const hover = () => [...$('sc-preview-overlay').shadowRoot
         .querySelectorAll('.box.hover:not([hidden])')];
@@ -425,8 +427,8 @@ describe('sc-preview host and app', () => {
       expect(price.hasAttribute('data-sc-editable')).to.equal(false);
       price.click();
       expect(price.hasAttribute('contenteditable')).to.equal(false);
-      await until(() => selected.length === 1);
-      expect(selected[0]).to.deep.equal({ path: '/roasts/a', pointer: '/price' });
+      await until(() => selected.length === 2);
+      expect(selected[1]).to.deep.equal({ path: '/roasts/a', pointer: '/price' });
     });
 
     it('stops editing when the editor leaves edit mode', async () => {

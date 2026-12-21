@@ -11,7 +11,8 @@
  *   host -> app  (port)          record    { rev, path, schema, data }
  *   host -> app  (port)          selection { path, pointer }
  *   app  -> host (port)          ack       { rev }
- *   app  -> host (port)          select    { path, pointer }
+ *   app  -> host (port)          select    { path, pointer, focus? }  focus: false keeps the
+ *                                         focus on the page (an edit in place started)
  *   host -> app  (port)          mode      { select, edit }    clicks select or edit fields
  *   app  -> host (port)          selectable {}                 the page tags its fields
  *   app  -> host (port)          edit      { path, pointer, value }   text typed on the page

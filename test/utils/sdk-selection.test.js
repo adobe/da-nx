@@ -611,6 +611,12 @@ describe('SDK structured content field actions', () => {
     expect(await pending).to.deep.equal({ ok: false, error: 'not-found' });
   });
 
+  it('selects a field without moving the focus', () => {
+    actions.setSelection('/data/title', { focus: false });
+    expect(port.postMessage.firstCall.args[0].details)
+      .to.deep.equal({ pointer: '/data/title', focus: false });
+  });
+
   it('writes a value with its precondition, clearing with null', async () => {
     const pending = actions.setValue('/data/title', 'New', { expected: undefined });
     expect(port.postMessage.firstCall.args[0].details)

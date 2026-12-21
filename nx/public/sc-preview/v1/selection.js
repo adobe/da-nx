@@ -162,8 +162,9 @@ export function wireSelection(preview, { root, mode, editing }) {
     }
     const path = pathOf(field);
     const pointer = field.getAttribute(ATTR.POINTER);
-    // Editing stays on the page: selecting the field would move the focus to the form.
+    // Editing stays on the page: the editor shows the field without taking the focus.
     if (canEdit(field)) {
+      preview.select({ path, pointer, focus: false });
       inline.start(field, {
         path,
         pointer,

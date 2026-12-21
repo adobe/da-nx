@@ -36,7 +36,8 @@ export const MODES = Object.freeze(['browse', 'select', 'edit']);
  * @param {object} options
  * @param {HTMLIFrameElement} options.frame The iframe showing the website.
  * @param {string} options.origin The website's exact origin; nothing is sent anywhere else.
- * @param {(selection: {path: string, pointer: string}) => void} [options.onSelect]
+ * @param {(selection: {path: string, pointer: string, focus?: false}) => void} [options.onSelect]
+ *   `focus` is false when the author edits the field on the page: show it, keep the focus there.
  * @param {(edit: {path: string, pointer: string, value: string}) => void} [options.onEdit]
  *   Text the author typed on the page, in edit mode; apply it as the author's input.
  * @param {(status: string) => void} [options.onStatus]
@@ -104,7 +105,11 @@ export function createPreviewHost({
         setStatus(STATUS.LIVE);
       }
     } else if (data.type === TYPES.SELECT) {
-      onSelect?.({ path: normalizePath(data.path), pointer: data.pointer || '' });
+      onSelect?.({
+        path: normalizePath(data.path),
+        pointer: data.pointer || '',
+        ...(data.focus === false && { focus: false }),
+      });
     } else if (data.type === TYPES.SELECTABLE) {
       setSelectable(true);
     } else if (data.type === TYPES.EDIT && mode === 'edit'

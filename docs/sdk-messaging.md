@@ -266,8 +266,11 @@ Each update may also carry `selection` and `source`. `selection` is `{ pointer }
 Structured content editors also advertise `capabilities.setSelection === 1` and `capabilities.setValue === 1`. Pointers are JSON pointers under `/data`; any other pointer throws a `TypeError`. Hosts without the capability resolve `{ ok: false, error: 'unsupported', message }` without posting.
 
 ```js
-// Select a field and scroll it into view in the editor.
+// Select a field, scroll it into view in the editor and focus it.
 await actions.setSelection('/data/hero/title');
+
+// Select and show it, but leave the focus where it is (the author types in the extension).
+await actions.setSelection('/data/hero/title', { focus: false });
 
 // Write a leaf field. `expected` is optional: the write is refused with
 // `conflict` when the field no longer holds that value.
