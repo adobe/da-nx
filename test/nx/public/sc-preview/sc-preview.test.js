@@ -298,22 +298,24 @@ describe('sc-preview host and app', () => {
     it('shows what can be inspected, then the field under the pointer', async () => {
       await page();
       app.enableSelection({ root: doc.body });
-      const outline = (el) => {
-        const style = frame.contentWindow.getComputedStyle(el);
-        return style.outlineStyle === 'none' ? 'none' : `${style.outlineStyle} ${style.outlineWidth}`;
-      };
-      expect(outline($('h1'))).to.equal('none');
+      const layer = () => $('sc-preview-overlay').shadowRoot;
+      const boxes = (kind) => [...layer().querySelectorAll(`.box.${kind}:not([hidden])`)];
+      await wait(50);
+      expect(boxes('inspectable')).to.have.length(0);
 
       host.setSelectMode(true);
-      await until(() => app.mode === 'select');
-      expect(outline($('h1'))).to.equal('dashed 1px');
-      expect(outline($('p'))).to.equal('dashed 1px');
-      expect(outline($('article'))).to.equal('none');
+      await until(() => boxes('inspectable').length === 4);
 
       $('h1').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
-      expect(outline($('h1'))).to.equal('solid 2px');
-      $('h1').setAttribute('data-sc-selected', '');
-      expect(outline($('h1'))).to.equal('solid 3px');
+      await until(() => boxes('hover').length === 1);
+      expect(boxes('inspectable')).to.have.length(3);
+      expect(boxes('hover')[0].textContent).to.equal('Name');
+
+      $('li').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
+      await until(() => boxes('hover')[0]?.textContent === 'Notes 1');
+
+      host.setSelectMode(false);
+      await until(() => boxes('inspectable').length === 0 && boxes('hover').length === 0);
     });
 
     it('undoes everything when turned off', async () => {
@@ -327,6 +329,7 @@ describe('sc-preview host and app', () => {
       expect($('h1').hasAttribute('data-sc-selected')).to.equal(false);
       expect(doc.documentElement.hasAttribute('data-sc-mode')).to.equal(false);
       expect(doc.adoptedStyleSheets.length).to.equal(sheets - 1);
+      expect($('sc-preview-overlay')).to.equal(null);
       $('h1').click();
       await wait(20);
       expect(selected).to.deep.equal([]);
