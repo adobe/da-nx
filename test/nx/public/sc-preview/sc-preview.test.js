@@ -498,7 +498,10 @@ describe('sc-preview host and app', () => {
       h1.blur();
       await until(() => edits.length === 1);
       await until(() => $('p').hasAttribute('data-sc-selected'));
+      $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
+      expect($('p').hasAttribute('data-sc-hover')).to.equal(true);
       key(doc.body, 'Escape');
+      expect($('p').hasAttribute('data-sc-hover')).to.equal(false);
       await until(() => selected.at(-1).pointer === '');
       expect(selected.at(-1)).to.deep.equal({ path: '/roasts/a', pointer: '', focus: false });
       await until(() => !$('p').hasAttribute('data-sc-selected'));

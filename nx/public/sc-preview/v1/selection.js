@@ -190,8 +190,9 @@ export function wireSelection(preview, { root, mode, editing }) {
     preview.select({ path, pointer });
   };
 
-  // Escape clears the selection: an edit in place goes back to its text, and the editor selects
-  // the whole record, its state when nothing is selected. The focus stays on the page.
+  // Escape clears the selection: an edit in place goes back to its text, nothing stays outlined,
+  // and the editor selects the whole record, its state when nothing is selected. The focus stays
+  // on the page.
   const onKey = (event) => {
     if (event.key !== 'Escape' || !inspecting()) return;
     if (inline?.element) {
@@ -199,6 +200,9 @@ export function wireSelection(preview, { root, mode, editing }) {
       event.stopImmediatePropagation();
       inline.cancel();
     }
+    // The box under the pointer looks like the field being edited: drop it until it moves.
+    clear(ATTR.HOVER);
+    redraw();
     const { selection } = preview;
     if (!selection?.path || !selection.pointer) return;
     preview.select({ path: selection.path, pointer: '', focus: false });
