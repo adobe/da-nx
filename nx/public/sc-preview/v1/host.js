@@ -30,7 +30,7 @@ export const STATUS = Object.freeze({
 const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
 
 /** What a click on a tagged element does: nothing special, select its field, or edit it. */
-export const MODES = Object.freeze(['browse', 'select', 'edit']);
+const MODES = Object.freeze(['browse', 'select', 'edit']);
 
 /**
  * @param {object} options
@@ -206,11 +206,6 @@ export function createPreviewHost({
     setMode(next) {
       mode = MODES.includes(next) ? next : 'browse';
       sendMode();
-    },
-
-    /** Same as `setMode(on ? 'select' : 'browse')`. */
-    setSelectMode(on) {
-      this.setMode(on ? 'select' : 'browse');
     },
 
     destroy() {

@@ -14,7 +14,7 @@ import {
   composing, createInlineEditor, isEditable, valueAt,
 } from './editing.js';
 
-export const ATTR = Object.freeze({
+const ATTR = Object.freeze({
   PATH: 'data-sc-path',
   POINTER: 'data-sc-pointer',
   SELECTED: 'data-sc-selected',

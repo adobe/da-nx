@@ -16,7 +16,7 @@ import { wireSelection } from './selection.js';
 export { normalizePath } from './protocol.js';
 export { sc, closestPointer } from './selection.js';
 
-export const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
+const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
 const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
 
 function createConnection(port, origin, capabilities = [], win = window) {

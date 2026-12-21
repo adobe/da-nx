@@ -34,7 +34,7 @@ const STYLES = `
     border: 2px solid var(--c-hover);
     background: color-mix(in srgb, var(--c-hover) 10%, transparent);
   }
-  /* Scales with the screen, so it stays readable on a large kiosk as well as a phone. */
+  /* Scales with the screen, so it stays readable on a large screen as well as a phone. */
   .label {
     position: absolute;
     left: -2px;

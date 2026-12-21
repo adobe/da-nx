@@ -79,7 +79,7 @@ host.setMode('select');                    // 'browse', 'select' or 'edit' (when
 host.destroy();
 ```
 
-`host.selectable` says the page turned on click to edit; `host.editable` says it can also edit text in place. `setSelectMode(on)` is the older form of `setMode('select')`. `onSelect` gets `focus: false` when the author starts editing that field on the page: show the field, but leave the focus on the page. Apply `onEdit` as the author's own input, for example with the editor's `setValue` action, and only for the document that is open. The SDK's pointers point into the record's `data` (`/name`); the form's pointers start at the document (`/data/name`). Add `/data` before you pass a pointer from `onSelect` or `onEdit` to `setValue` or `setSelection`, and remove it before you pass the form's selection to `sendSelection`.
+`host.selectable` says the page turned on click to edit; `host.editable` says it can also edit text in place. `onSelect` gets `focus: false` when the author starts editing that field on the page: show the field, but leave the focus on the page. Apply `onEdit` as the author's own input, for example with the editor's `setValue` action, and only for the document that is open. The SDK's pointers point into the record's `data` (`/name`); the form's pointers start at the document (`/data/name`). Add `/data` before you pass a pointer from `onSelect` or `onEdit` to `setValue` or `setSelection`, and remove it before you pass the form's selection to `sendSelection`.
 
 | Status | Meaning |
 |---|---|

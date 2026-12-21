@@ -26,8 +26,8 @@
  * An empty `pointer` is the whole record: selecting it clears the selection (Escape on the page).
  */
 
-export const PROTOCOL = 'sc-preview';
-export const VERSION = 1;
+const PROTOCOL = 'sc-preview';
+const VERSION = 1;
 
 export const TYPES = Object.freeze({
   HELLO: 'hello',
