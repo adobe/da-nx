@@ -1,8 +1,13 @@
 import { AEM_ORIGIN, DA_ORIGIN } from '../../../../nx2/public/utils/constants.js';
-import { daFetch } from '../../../../nx2/utils/api.js';
+import {
+  AEM_API, daFetch, isHlx6, source,
+} from '../../../../nx2/utils/api.js';
 
 // See: https://www.aem.live/docs/authentication-setup-authoring
 const AEM_ROLES = ['admin', 'basic_author', 'basic_publish', 'author', 'publish', 'develop', 'config', 'config_admin'];
+
+// Helix 6 has no basic roles, so approving one would grant nothing.
+const HLX6_ROLES = { basic_author: 'author', basic_publish: 'publish' };
 
 function pathToDetails(path) {
   const [, org, site] = path.split('/');
@@ -34,10 +39,10 @@ async function formatOrgUsers(resp) {
 async function formatAccess(resp) {
   const json = await resp.json();
 
-  const roles = json.admin.role || [];
+  const roles = json.admin?.role || {};
 
   const users = Object.keys(roles).reduce((acc, key) => {
-    json.admin.role[key].forEach((email) => {
+    roles[key].forEach((email) => {
       let user = acc.find((existingUser) => existingUser.email === email);
       if (!user) {
         user = { email, roles: [] };
@@ -51,15 +56,27 @@ async function formatAccess(resp) {
   return { users };
 }
 
-const DA_PERMISSIONS_PATH = (path) => `${path}/.da/aem-permission-requests.json`;
+const REQUESTS_PATH = '/.da/aem-permission-requests.json';
 
-function daUserConfig(path, opts) {
-  return daFetch({ url: `${DA_ORIGIN}/source${DA_PERMISSIONS_PATH(path)}`, opts });
+function fetchRequests({ org, site }) {
+  if (site) return source.get({ org, site, path: REQUESTS_PATH });
+  return daFetch({ url: `${DA_ORIGIN}/source/${org}${REQUESTS_PATH}` });
+}
+
+function saveRequests({ org, site, json }) {
+  const body = JSON.stringify(json);
+  if (site) return source.save({ org, site, path: REQUESTS_PATH, body });
+
+  const formData = new FormData();
+  formData.set('data', new Blob([body], { type: 'application/json' }));
+  return daFetch({ url: `${DA_ORIGIN}/source/${org}${REQUESTS_PATH}`, opts: { method: 'POST', body: formData } });
 }
 
 export async function getDaUsers(path) {
-  const resp = await daUserConfig(path);
+  const { org, site } = pathToDetails(path);
+  const resp = await fetchRequests({ org, site });
   if (!resp.ok) return [];
+  const hlx6 = await isHlx6(org, site);
   return (await resp.json()).users?.data.map((user) => {
     const formatted = {
       // Build from present parts only; an empty string lets user.js fall back
@@ -70,7 +87,10 @@ export async function getDaUsers(path) {
     };
 
     if (user['Role Request']) {
-      formatted.requested = user['Role Request'].split(',').map((role) => role.trim());
+      const requested = user['Role Request'].split(',').map((role) => role.trim());
+      formatted.requested = hlx6
+        ? [...new Set(requested.map((role) => HLX6_ROLES[role] ?? role))]
+        : requested;
     } else {
       formatted.requested = [];
     }
@@ -83,8 +103,13 @@ async function fetchAemOrg(org) {
   return daFetch({ url: `${AEM_ORIGIN}/config/${org}.json` });
 }
 
+async function getAccessUrl(org, site) {
+  if (await isHlx6(org, site)) return `${AEM_API}/${org}/sites/${site}/config/access.json`;
+  return `${AEM_ORIGIN}/config/${org}/sites/${site}/access.json`;
+}
+
 async function fetchAemSite(org, site) {
-  const resp = await daFetch({ url: `${AEM_ORIGIN}/config/${org}/sites/${site}/access.json` });
+  const resp = await daFetch({ url: await getAccessUrl(org, site) });
   if (resp.status === 404) {
     return {
       ok: true,
@@ -103,7 +128,7 @@ async function fetchAemSite(org, site) {
   return resp;
 }
 
-async function saveToAem(path, json, method = 'POST') {
+async function saveToAem(url, json, method = 'POST') {
   const opts = { method };
 
   if (method === 'POST') {
@@ -111,7 +136,7 @@ async function saveToAem(path, json, method = 'POST') {
     opts.headers = { 'Content-Type': 'application/json' };
   }
 
-  return daFetch({ url: `${AEM_ORIGIN}${path}`, opts });
+  return daFetch({ url, opts });
 }
 
 export async function getAemConfig(suppliedPath) {
@@ -170,7 +195,8 @@ export function combineUsers(daUsers, aemUsers) {
 }
 
 export async function clearRequests(path, user) {
-  const resp = await daUserConfig(path);
+  const { org, site } = pathToDetails(path);
+  const resp = await fetchRequests({ org, site });
   if (!resp.ok) return handleError(resp.status, path);
   const json = await resp.json();
 
@@ -179,10 +205,7 @@ export async function clearRequests(path, user) {
   if (!daUser) return null;
   daUser['Role Request'] = '';
 
-  const body = new FormData();
-  const data = new Blob([JSON.stringify(json)], { type: 'application/json' });
-  body.set('data', data);
-  return daUserConfig(path, { method: 'POST', body });
+  return saveRequests({ org, site, json });
 }
 
 async function approveSiteUser(org, site, path, user) {
@@ -190,6 +213,8 @@ async function approveSiteUser(org, site, path, user) {
   const resp = site ? await fetchAemSite(org, site) : fetchAemOrg(org);
   if (!resp.ok) return handleError(resp.status, path);
   const json = await resp.json();
+  json.admin ??= {};
+  json.admin.role ??= {};
 
   const { requested = [], roles = [] } = user;
 
@@ -221,24 +246,22 @@ async function approveSiteUser(org, site, path, user) {
   // Make sure existing requests are cleared out.
   await clearRequests(path, user);
 
-  const aemPath = `/config/${org}/sites/${site}/access.json`;
-
-  return saveToAem(aemPath, json);
+  return saveToAem(await getAccessUrl(org, site), json);
 }
 
 async function approveOrgUser(org, path, user) {
   const { email, aemId, requested = [], roles = [] } = user;
   const approvedRoles = [...new Set([...requested, ...roles])];
 
-  const pathBase = `/config/${org}/users`;
-  const aemPath = aemId ? `${pathBase}/${aemId}.json` : `${pathBase}.json`;
+  const usersUrl = `${AEM_ORIGIN}/config/${org}/users`;
+  const aemUrl = aemId ? `${usersUrl}/${aemId}.json` : `${usersUrl}.json`;
 
   const json = { email, roles: approvedRoles };
   if (aemId) json.id = aemId;
 
   await clearRequests(path, user);
 
-  return saveToAem(aemPath, json);
+  return saveToAem(aemUrl, json);
 }
 
 export async function approveUser(path, user) {
@@ -265,17 +288,15 @@ async function removeSiteUser(org, site, path, user) {
   // Make sure existing requests are cleared out.
   await clearRequests(path, user);
 
-  const aemPath = `/config/${org}/sites/${site}/access.json`;
-
-  return saveToAem(aemPath, json);
+  return saveToAem(await getAccessUrl(org, site), json);
 }
 
 async function removeOrgUser(org, path, user) {
-  const pathBase = `/config/${org}/users`;
-  const aemPath = `${pathBase}/${user.aemId}.json`;
+  const usersUrl = `${AEM_ORIGIN}/config/${org}/users`;
+  const aemUrl = `${usersUrl}/${user.aemId}.json`;
 
   await clearRequests(path, user);
-  return saveToAem(aemPath, null, 'DELETE');
+  return saveToAem(aemUrl, null, 'DELETE');
 }
 
 export async function removeUser(path, user) {
