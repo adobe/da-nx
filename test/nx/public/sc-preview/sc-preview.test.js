@@ -5,6 +5,7 @@ import {
   isMessage, isTrustedOrigin, message, normalizePath,
 } from '../../../../nx/public/sc-preview/v1/protocol.js';
 import { closestPointer, sc } from '../../../../nx/public/sc-preview/v1/selection.js';
+import { createInlineEditor } from '../../../../nx/public/sc-preview/v1/editing.js';
 
 const { origin } = window.location;
 const wait = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -124,6 +125,20 @@ describe('sc-preview host and app', () => {
     expect(result).to.equal(null);
   });
 
+  it('gives overlapping connects each their own channel (React StrictMode)', async () => {
+    start();
+    const first = connectInFrame();
+    const second = connectInFrame();
+    const [stale, live] = await Promise.all([first, second]);
+    stale.close();
+    app = live;
+    const seen = [];
+    app.onRecord((data) => seen.push(data.name));
+    host.sendRecord({ path: '/a', data: { name: 'A' } });
+    await until(() => seen.length === 1);
+    await until(() => host.status === STATUS.LIVE);
+  });
+
   it('ignores hellos from other origins', async () => {
     start({ origin: 'https://example.com', helloTimeout: 100 });
     const result = await connectInFrame({ timeout: 150 });
@@ -210,6 +225,41 @@ describe('sc-preview host and app', () => {
     expect(seen).to.deep.equal([2]);
   });
 
+  it('keeps the page connected when its load event comes long after its hello', async () => {
+    start({ helloTimeout: 50 });
+    app = await connectInFrame();
+    app.enableSelection();
+    await until(() => host.selectable && host.status === STATUS.LIVE);
+    // Images and fonts can hold the load event back well past the hello.
+    await wait(80);
+    frame.dispatchEvent(new Event('load'));
+    await wait(100);
+    expect(host.status).to.equal(STATUS.LIVE);
+    expect(host.selectable).to.equal(true);
+  });
+
+  it('drops a page that goes away and waits for the next one from when it loads', async () => {
+    start({ helloTimeout: 60 });
+    app = await connectInFrame();
+    app.enableSelection();
+    await until(() => host.selectable && host.status === STATUS.LIVE);
+    // The page reloads or moves to another page.
+    frame.contentWindow.dispatchEvent(new Event('pagehide'));
+    await until(() => host.status === STATUS.CONNECTING);
+    expect(host.selectable).to.equal(false);
+    expect(host.editable).to.equal(false);
+    // A slow next page: the wait for its hello counts from its load event.
+    await wait(40);
+    frame.dispatchEvent(new Event('load'));
+    await wait(40);
+    expect(host.status).to.equal(STATUS.CONNECTING);
+    await until(() => host.status === STATUS.NOT_LISTENING);
+    // It says hello late, and is live again.
+    app = await connectInFrame();
+    app.onRecord(() => {});
+    await until(() => host.status === STATUS.LIVE);
+  });
+
   it('overlays the edited record on a fetched list', async () => {
     start();
     host.sendRecord({ path: '/roasts/b', data: { name: 'B edited' } });
@@ -260,7 +310,7 @@ describe('sc-preview host and app', () => {
       expect(selected).to.deep.equal([]);
       expect(siteClicks).to.equal(1);
 
-      host.setSelectMode(true);
+      host.setMode('select');
       await until(() => app.mode === 'select');
       expect(doc.documentElement.dataset.scMode).to.equal('select');
       $('li').click();
@@ -300,7 +350,7 @@ describe('sc-preview host and app', () => {
       app.enableSelection({ root: doc.body });
       const layer = () => $('sc-preview-overlay').shadowRoot;
       const boxes = (kind) => [...layer().querySelectorAll(`.box.${kind}:not([hidden])`)];
-      host.setSelectMode(true);
+      host.setMode('select');
       await wait(50);
       expect(layer().querySelectorAll('.box:not([hidden])')).to.have.length(0);
 
@@ -312,14 +362,14 @@ describe('sc-preview host and app', () => {
       $('li').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
       await until(() => boxes('hover')[0]?.textContent === 'Notes 1');
 
-      host.setSelectMode(false);
+      host.setMode('browse');
       await until(() => boxes('hover').length === 0);
     });
 
     it('undoes everything when turned off', async () => {
       await page();
       const off = app.enableSelection({ root: doc.body });
-      host.setSelectMode(true);
+      host.setMode('select');
       host.sendSelection({ path: '/roasts/a', pointer: '/name' });
       await until(() => $('h1').hasAttribute('data-sc-selected'));
       const sheets = doc.adoptedStyleSheets.length;
@@ -485,6 +535,50 @@ describe('sc-preview host and app', () => {
       await until(() => !doc.querySelector('[data-sc-selected]'));
     });
 
+    it('shows the first edit while the next field is edited', async () => {
+      await page();
+      const h1 = $('h1');
+      const h2 = $('h2');
+      h1.click();
+      type(h1, 'Evening');
+      h2.click();
+      await until(() => edits.length === 1);
+      // The site renders nothing while h2 is edited, yet h1 shows its new text.
+      await until(() => h1.textContent === 'Evening');
+      expect(renders).to.deep.equal(['Morning']);
+      key(h2, 'Escape');
+    });
+
+    it('leaves Enter and Escape to an IME composition, and never follows a link', async () => {
+      await page();
+      const h1 = $('h1');
+      const link = doc.createElement('a');
+      link.href = '#followed';
+      h1.replaceWith(link);
+      link.append(h1);
+      const click = () => h1.dispatchEvent(new frame.contentWindow.MouseEvent('click', {
+        bubbles: true, cancelable: true, button: 0,
+      }));
+      // false: the click was cancelled, so the link is not followed.
+      expect(click()).to.equal(false);
+      const composing = (target, name, ime) => {
+        const event = new frame.contentWindow.KeyboardEvent('keydown', {
+          key: name, bubbles: true, cancelable: true, isComposing: !!ime.isComposing,
+        });
+        // Safari ends a composition with keyCode 229 and isComposing false.
+        if (ime.keyCode) Object.defineProperty(event, 'keyCode', { value: ime.keyCode });
+        target.dispatchEvent(event);
+      };
+      [{ isComposing: true }, { keyCode: 229 }].forEach((ime) => {
+        composing(h1, 'Enter', ime);
+        composing(h1, 'Escape', ime);
+      });
+      expect(h1.getAttribute('contenteditable')).to.equal('plaintext-only');
+      expect(click()).to.equal(false);
+      key(h1, 'Escape');
+      expect(h1.hasAttribute('contenteditable')).to.equal(false);
+    });
+
     it('clears the selection on Escape when no text is being edited', async () => {
       await page();
       const h1 = $('h1');
@@ -522,5 +616,76 @@ describe('sc-preview host and app', () => {
       h1.click();
       await until(() => selected.length === 1);
     });
+  });
+});
+
+describe('sc-preview edit in place, when the edit ends', () => {
+  const SETTLE = 60;
+  let el;
+  let held;
+  let sent;
+  let inline;
+  const record = (data) => ({ path: '/roasts/a', data });
+  const echo = (data) => held(record(data));
+
+  beforeEach(() => {
+    el = document.createElement('h1');
+    el.textContent = 'Morning';
+    document.body.append(el);
+    sent = [];
+    held = null;
+    inline = createInlineEditor(document, {
+      hold: (onHeld) => {
+        held = onHeld;
+        return () => { held = null; };
+      },
+      send: (edit) => sent.push(edit.value),
+    }, { settle: SETTLE });
+    inline.start(el, { path: '/roasts/a', pointer: '/name', value: 'Morning' });
+  });
+
+  afterEach(() => {
+    inline.destroy();
+    el.remove();
+  });
+
+  // Types `text` and waits until the editor has it.
+  const type = async (text) => {
+    el.firstChild.nodeValue = text;
+    el.dispatchEvent(new InputEvent('input'));
+    await until(() => sent.at(-1) === text);
+  };
+
+  it('shows the start text when the author types and then undoes it', async () => {
+    await type('Evening');
+    echo({ name: 'Evening' });
+    await type('Morning');
+    inline.end();
+    expect(el.textContent).to.equal('Morning');
+  });
+
+  it('shows the start text on Escape after an edit was sent', async () => {
+    await type('Evening');
+    echo({ name: 'Evening' });
+    inline.cancel();
+    expect(sent).to.deep.equal(['Evening', 'Morning']);
+    expect(el.textContent).to.equal('Morning');
+  });
+
+  it('keeps a cleared field empty: the editor drops an empty value', async () => {
+    await type('');
+    inline.end();
+    echo({});
+    expect(el.textContent).to.equal('');
+    await wait(SETTLE * 2);
+    expect(el.textContent).to.equal('');
+  });
+
+  it('shows what the editor has when it does not answer in time', async () => {
+    await type('Evening');
+    inline.end();
+    expect(el.textContent).to.equal('Evening');
+    await wait(SETTLE * 2);
+    expect(el.textContent).to.equal('Morning');
   });
 });

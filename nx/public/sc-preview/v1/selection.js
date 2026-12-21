@@ -10,7 +10,9 @@
  */
 import { normalizePath } from './protocol.js';
 import { createOverlay, fieldLabel } from './overlay.js';
-import { createInlineEditor, isEditable, valueAt } from './editing.js';
+import {
+  composing, createInlineEditor, isEditable, valueAt,
+} from './editing.js';
 
 export const ATTR = Object.freeze({
   PATH: 'data-sc-path',
@@ -167,6 +169,8 @@ export function wireSelection(preview, { root, mode, editing }) {
     const current = mode.get();
     if (!field || current === 'browse') return;
     if (inline?.element && inline.element.contains(event.target)) {
+      // Clicks place the caret; inside a link they must not follow it.
+      event.preventDefault();
       event.stopImmediatePropagation();
       return;
     }
@@ -197,7 +201,7 @@ export function wireSelection(preview, { root, mode, editing }) {
   // and the editor selects the whole record, its state when nothing is selected. The focus stays
   // on the page.
   const onKey = (event) => {
-    if (event.key !== 'Escape' || !inspecting()) return;
+    if (event.key !== 'Escape' || composing(event) || !inspecting()) return;
     if (inline?.element) {
       event.preventDefault();
       event.stopImmediatePropagation();

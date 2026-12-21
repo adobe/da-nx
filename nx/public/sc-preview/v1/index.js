@@ -19,7 +19,7 @@ export { sc, closestPointer } from './selection.js';
 export const DEFAULT_HOSTS = Object.freeze(['https://da.live']);
 const CAPABILITIES = Object.freeze(['record', 'selection', 'select', 'mode', 'edit']);
 
-function createConnection(port, origin, capabilities = []) {
+function createConnection(port, origin, capabilities = [], win = window) {
   const recordListeners = new Set();
   const selectionListeners = new Set();
   const modeListeners = new Set();
@@ -102,6 +102,10 @@ function createConnection(port, origin, capabilities = []) {
   });
   port.start();
 
+  // The host learns the page is gone (reload, navigation), so it doesn't keep a dead connection.
+  const onPageHide = () => post(TYPES.BYE);
+  win.addEventListener('pagehide', onPageHide);
+
   const subscribe = (set, item) => {
     set.add(item);
     return () => set.delete(item);
@@ -155,8 +159,8 @@ function createConnection(port, origin, capabilities = []) {
     /**
      * Click to edit for the elements tagged with `sc.record()` and `sc.field()` under `root`:
      * a click selects the field in the editor, and the field the author is on is outlined and
-     * scrolled to, again after every render. While the editor is in select mode, clicks on
-     * tagged elements don't reach the site. Returns a function that turns it off.
+     * scrolled to, again after every render. While the editor is in select or edit mode,
+     * clicks on tagged elements don't reach the site. Returns a function that turns it off.
      */
     enableSelection({ root = document.body } = {}) {
       const connection = this;
@@ -195,7 +199,9 @@ function createConnection(port, origin, capabilities = []) {
     },
 
     close() {
+      post(TYPES.BYE);
       closed = true;
+      win.removeEventListener('pagehide', onPageHide);
       unwires.forEach((unwire) => unwire());
       unwires.clear();
       recordListeners.clear();
@@ -219,15 +225,24 @@ function createConnection(port, origin, capabilities = []) {
 export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } = {}) {
   if (!win.parent || win.parent === win) return Promise.resolve(null);
 
+  // Each hello gets an id the host echoes, so overlapping connects (React StrictMode) each
+  // take their own welcome; the host closes the older channel on the newer hello.
+  const id = Math.random().toString(36).slice(2);
   return new Promise((resolve) => {
     let timer;
     const onMessage = (event) => {
       if (event.source !== win.parent || !isMessage(event.data, TYPES.WELCOME)) return;
-      if (!isTrustedOrigin(event.origin, hosts) || !event.ports?.[0]) return;
+      if (event.data.id !== undefined && event.data.id !== id) return;
+      if (!isTrustedOrigin(event.origin, hosts)) {
+        // eslint-disable-next-line no-console
+        console.warn(`sc-preview: ignored a welcome from ${event.origin}, which is not in hosts.`);
+        return;
+      }
+      if (!event.ports?.[0]) return;
       win.removeEventListener('message', onMessage);
       clearTimeout(timer);
       const capabilities = Array.isArray(event.data.capabilities) ? event.data.capabilities : [];
-      resolve(createConnection(event.ports[0], event.origin, capabilities));
+      resolve(createConnection(event.ports[0], event.origin, capabilities, win));
     };
     win.addEventListener('message', onMessage);
     timer = setTimeout(() => {
@@ -235,6 +250,6 @@ export function connect({ hosts = DEFAULT_HOSTS, timeout = 3000, win = window } 
       resolve(null);
     }, timeout);
     // The hello carries no data, so it can go to any parent; only the welcome is checked.
-    win.parent.postMessage(message(TYPES.HELLO, { capabilities: CAPABILITIES }), '*');
+    win.parent.postMessage(message(TYPES.HELLO, { id, capabilities: CAPABILITIES }), '*');
   });
 }

@@ -42,7 +42,7 @@ export const MODES = Object.freeze(['browse', 'select', 'edit']);
  *   Text the author typed on the page, in edit mode; apply it as the author's input.
  * @param {(status: string) => void} [options.onStatus]
  * @param {(selectable: boolean) => void} [options.onSelectable] Whether the page has turned on
- *   click to edit; false again when it reloads, until it does so again.
+ *   click to edit; false again when it goes away (reload, navigation), until a page does so again.
  * @param {number} [options.helloTimeout]
  * @param {number} [options.lagAfter]
  * @param {Window} [options.win] The host's window (tests).
@@ -60,7 +60,6 @@ export function createPreviewHost({
   let mode = 'browse';
   let selectable = false;
   let pageCapabilities = [];
-  let helloAt = 0;
   let helloTimer;
   let lagTimer;
 
@@ -96,8 +95,34 @@ export function createPreviewHost({
     }, lagAfter);
   };
 
+  // Waits for a hello: from now, or again from when the frame has loaded a new page.
+  const waitForHello = () => {
+    clearTimeout(helloTimer);
+    setStatus(STATUS.CONNECTING);
+    helloTimer = setTimeout(() => setStatus(STATUS.NOT_LISTENING), helloTimeout);
+  };
+
+  // Only the page ends its connection: it says bye when it goes away, and hello when it is back.
+  const disconnect = () => {
+    port?.close();
+    port = null;
+    pageCapabilities = [];
+    ackedRev = 0;
+    stopLagTimer();
+    setSelectable(false);
+    waitForHello();
+  };
+
+  const onFrameLoad = () => {
+    if (!port) waitForHello();
+  };
+
   const onPortMessage = ({ data }) => {
     if (!isMessage(data)) return;
+    if (data.type === TYPES.BYE) {
+      disconnect();
+      return;
+    }
     if (data.type === TYPES.ACK && Number.isInteger(data.rev)) {
       ackedRev = Math.max(ackedRev, data.rev);
       if (!record || ackedRev >= record.rev) {
@@ -118,14 +143,6 @@ export function createPreviewHost({
     }
   };
 
-  const waitForHello = () => {
-    clearTimeout(helloTimer);
-    // A hello can arrive just before the frame's load event (same document): keep that one.
-    if (Date.now() - helloAt < helloTimeout) return;
-    setStatus(STATUS.CONNECTING);
-    helloTimer = setTimeout(() => setStatus(STATUS.NOT_LISTENING), helloTimeout);
-  };
-
   const onWindowMessage = (event) => {
     if (event.source !== frame.contentWindow || event.origin !== origin) return;
     if (!isMessage(event.data, TYPES.HELLO)) return;
@@ -136,12 +153,14 @@ export function createPreviewHost({
     port = channel.port1;
     port.addEventListener('message', onPortMessage);
     port.start();
-    helloAt = Date.now();
     clearTimeout(helloTimer);
     ackedRev = 0;
     setSelectable(false);
     frame.contentWindow.postMessage(
-      message(TYPES.WELCOME, { capabilities: CAPABILITIES }),
+      message(TYPES.WELCOME, {
+        capabilities: CAPABILITIES,
+        ...(typeof event.data.id === 'string' && { id: event.data.id }),
+      }),
       origin,
       [channel.port2],
     );
@@ -155,7 +174,7 @@ export function createPreviewHost({
   };
 
   win.addEventListener('message', onWindowMessage);
-  frame.addEventListener('load', waitForHello);
+  frame.addEventListener('load', onFrameLoad);
   waitForHello();
 
   return {
@@ -196,7 +215,7 @@ export function createPreviewHost({
 
     destroy() {
       win.removeEventListener('message', onWindowMessage);
-      frame.removeEventListener('load', waitForHello);
+      frame.removeEventListener('load', onFrameLoad);
       clearTimeout(helloTimer);
       stopLagTimer();
       port?.close();

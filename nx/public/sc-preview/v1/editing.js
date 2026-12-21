@@ -11,6 +11,9 @@ const SEND_AFTER = 250;
 const SETTLE = 1000;
 const EDITING = 'data-sc-editing';
 
+/** True while an IME composes: Enter and Escape then belong to it (Safari: keyCode 229). */
+export const composing = (event) => event.isComposing || event.keyCode === 229;
+
 /** The value at a JSON pointer in `data`, or undefined. */
 export function valueAt(data, pointer) {
   if (!pointer) return data;
@@ -35,11 +38,22 @@ export function isEditable(el, value) {
 const clean = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
 
 /**
+ * The text a record holds for a field, or undefined when the record is for another document or
+ * the value isn't text. The editor drops an empty field from the record, so a missing value is ''.
+ */
+const textIn = (record, path, pointer) => {
+  if (record?.path !== path) return undefined;
+  const value = valueAt(record.data, pointer) ?? '';
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
  * @param {Document} doc
  * @param {object} editing From the connection: `hold(onHeld)` stops renders until the function
  *   it returns is called; `send({ path, pointer, value })` tells the editor.
+ * @param {object} [options] `settle`: how long (ms) to wait for the editor to echo the new text.
  */
-export function createInlineEditor(doc, editing) {
+export function createInlineEditor(doc, editing, { settle: settleTime = SETTLE } = {}) {
   const win = doc.defaultView;
   let active = null;
 
@@ -98,7 +112,8 @@ export function createInlineEditor(doc, editing) {
   const onKey = (event) => {
     if (!active || !active.el.contains(event.target)) return;
     event.stopImmediatePropagation();
-    if (event.type !== 'keydown') return;
+    // Enter and Escape also confirm or cancel an IME composition: leave those to the IME.
+    if (event.type !== 'keydown' || composing(event)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       end();
@@ -129,29 +144,34 @@ export function createInlineEditor(doc, editing) {
     current.el.removeAttribute(EDITING);
 
     let timer;
-    const finish = () => {
+    // The page shows the text right away: the site may not re-render before another edit in
+    // place (still holding the record) ends.
+    const finish = (text) => {
       clearTimeout(timer);
       current.onHeld = null;
       current.el.replaceChildren(...current.original);
-      if (current.original[0]) current.original[0].nodeValue = current.originalText;
+      if (current.original[0]) current.original[0].nodeValue = text;
       current.release();
       current.onEnd?.();
     };
-    // Wait for the editor to send the record back with the new text, so the page doesn't
-    // flash the old text in between. If it never does (the edit was refused), the page goes
-    // back to what the editor has.
+    // The editor has the start text again (nothing typed, undone, or cancelled), or the page is
+    // given back at once: show the text the page had.
     if (!settle || current.sent === current.start) {
-      finish();
+      finish(current.originalText);
       return;
     }
-    const settled = (record) => record?.path === current.path
-      && valueAt(record.data, current.pointer) === current.sent;
+    // Wait for the editor to send the record back with the new text, so the page doesn't
+    // flash the old text in between. If it never does (the edit was refused or is slow), the
+    // page shows what the editor last sent for the field, or the text it had.
+    const settled = (record) => textIn(record, current.path, current.pointer) === current.sent;
     if (settled(current.latest)) {
-      finish();
+      finish(current.sent);
       return;
     }
-    current.onHeld = (record) => settled(record) && finish();
-    timer = setTimeout(finish, SETTLE);
+    current.onHeld = (record) => settled(record) && finish(current.sent);
+    timer = setTimeout(() => {
+      finish(textIn(current.latest, current.path, current.pointer) ?? current.originalText);
+    }, settleTime);
   };
 
   return {

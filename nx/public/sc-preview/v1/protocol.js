@@ -6,8 +6,9 @@
  * overlays that record on the content it fetched itself. Both ends import this file, so the
  * message shapes live in one place.
  *
- *   app  -> host (window, '*')   hello   { capabilities }        carries no data
- *   host -> app  (window, exact) welcome { capabilities }        + a MessagePort
+ *   app  -> host (window, '*')   hello   { id, capabilities }    carries no data
+ *   host -> app  (window, exact) welcome { id, capabilities }    + a MessagePort; echoes the
+ *                                         hello's id, so each connect takes its own welcome
  *   host -> app  (port)          record    { rev, path, schema, data }
  *   host -> app  (port)          selection { path, pointer }
  *   app  -> host (port)          ack       { rev }
@@ -16,6 +17,8 @@
  *   host -> app  (port)          mode      { select, edit }    clicks select or edit fields
  *   app  -> host (port)          selectable {}                 the page tags its fields
  *   app  -> host (port)          edit      { path, pointer, value }   text typed on the page
+ *   app  -> host (port)          bye       {}                  the page goes away or closes the
+ *                                         connection; the host waits for a new hello
  *
  * Every message is { protocol: 'sc-preview', v: 1, type, ...fields }.
  * `path` is site relative and extensionless (/roasts/decaf). `pointer` is a JSON pointer
@@ -36,6 +39,7 @@ export const TYPES = Object.freeze({
   MODE: 'mode',
   SELECTABLE: 'selectable',
   EDIT: 'edit',
+  BYE: 'bye',
 });
 
 export function message(type, fields = {}) {
