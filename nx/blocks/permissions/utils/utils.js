@@ -103,13 +103,13 @@ async function fetchAemOrg(org) {
   return daFetch({ url: `${AEM_ORIGIN}/config/${org}.json` });
 }
 
-async function getAccessUrl(org, site) {
+async function getAccessHref(org, site) {
   if (await isHlx6(org, site)) return `${AEM_API}/${org}/sites/${site}/config/access.json`;
   return `${AEM_ORIGIN}/config/${org}/sites/${site}/access.json`;
 }
 
 async function fetchAemSite(org, site) {
-  const resp = await daFetch({ url: await getAccessUrl(org, site) });
+  const resp = await daFetch({ url: await getAccessHref(org, site) });
   if (resp.status === 404) {
     return {
       ok: true,
@@ -128,7 +128,7 @@ async function fetchAemSite(org, site) {
   return resp;
 }
 
-async function saveToAem(url, json, method = 'POST') {
+async function saveToAem(href, json, method = 'POST') {
   const opts = { method };
 
   if (method === 'POST') {
@@ -136,7 +136,7 @@ async function saveToAem(url, json, method = 'POST') {
     opts.headers = { 'Content-Type': 'application/json' };
   }
 
-  return daFetch({ url, opts });
+  return daFetch({ url: href, opts });
 }
 
 export async function getAemConfig(suppliedPath) {
@@ -246,22 +246,22 @@ async function approveSiteUser(org, site, path, user) {
   // Make sure existing requests are cleared out.
   await clearRequests(path, user);
 
-  return saveToAem(await getAccessUrl(org, site), json);
+  return saveToAem(await getAccessHref(org, site), json);
 }
 
 async function approveOrgUser(org, path, user) {
   const { email, aemId, requested = [], roles = [] } = user;
   const approvedRoles = [...new Set([...requested, ...roles])];
 
-  const usersUrl = `${AEM_ORIGIN}/config/${org}/users`;
-  const aemUrl = aemId ? `${usersUrl}/${aemId}.json` : `${usersUrl}.json`;
+  const usersHref = `${AEM_ORIGIN}/config/${org}/users`;
+  const aemHref = aemId ? `${usersHref}/${aemId}.json` : `${usersHref}.json`;
 
   const json = { email, roles: approvedRoles };
   if (aemId) json.id = aemId;
 
   await clearRequests(path, user);
 
-  return saveToAem(aemUrl, json);
+  return saveToAem(aemHref, json);
 }
 
 export async function approveUser(path, user) {
@@ -286,15 +286,14 @@ async function removeSiteUser(org, site, path, user) {
   // Make sure existing requests are cleared out.
   await clearRequests(path, user);
 
-  return saveToAem(await getAccessUrl(org, site), json);
+  return saveToAem(await getAccessHref(org, site), json);
 }
 
 async function removeOrgUser(org, path, user) {
-  const usersUrl = `${AEM_ORIGIN}/config/${org}/users`;
-  const aemUrl = `${usersUrl}/${user.aemId}.json`;
+  const aemHref = `${AEM_ORIGIN}/config/${org}/users/${user.aemId}.json`;
 
   await clearRequests(path, user);
-  return saveToAem(aemUrl, null, 'DELETE');
+  return saveToAem(aemHref, null, 'DELETE');
 }
 
 export async function removeUser(path, user) {
