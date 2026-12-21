@@ -518,7 +518,8 @@ export function toExternalMediaEntry(
 }
 
 export function getLinkedContentPath({ hash, url }) {
-  return typeof hash === 'string' && hash.startsWith('/') ? hash : new URL(url).pathname;
+  if (typeof hash === 'string' && hash.startsWith('/')) return hash;
+  return URL.canParse(url) ? new URL(url).pathname : url;
 }
 
 export function toLinkedContentEntry(
@@ -533,7 +534,12 @@ export function toLinkedContentEntry(
   if (filePath.startsWith(Paths.FRAGMENTS) && filePath.endsWith(Paths.EXT_HTML)) {
     urlPath = filePath.replace(/\.html$/, '');
   }
-  const url = `https://main--${repo}--${org}.aem.page${urlPath}`;
+  const siteOrigin = `https://main--${repo}--${org}.aem.page`;
+  const canParseUrl = URL.canParse(urlPath, siteOrigin);
+  if (!canParseUrl) {
+    logMediaLibraryError(ErrorCodes.LINKED_CONTENT_URL_INVALID, { org, repo });
+  }
+  const url = canParseUrl ? new URL(urlPath, siteOrigin).href : urlPath;
   const fileName = filePath.split('/').pop() || filePath;
 
   const rawModifiedTimestamp = lastModified || fileEvent.timestamp;
