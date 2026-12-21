@@ -1,0 +1,209 @@
+import { expect } from '@esm-bundle/chai';
+import { DA_ORIGIN } from '../../../../nx2/public/utils/constants.js';
+import { AEM_API, DA_ADMIN, HLX_ADMIN } from '../../../../nx2/utils/utils.js';
+import {
+  approveUser,
+  clearRequests,
+  getAemConfig,
+  getDaUsers,
+  removeUser,
+} from '../../../../nx/blocks/permissions/utils/utils.js';
+
+const GROUP = '138a07885ee042d20a495cfa/authors';
+const REQUESTER = { Id: 'uid-1', Email: 'user@example.com', 'First Name': 'Test', 'Last Name': 'User' };
+
+const sheet = (...rows) => ({
+  users: { total: rows.length, limit: rows.length, offset: 0, data: rows },
+  data: { total: 1, limit: 1, offset: 0, data: [{}] },
+  ':names': ['users', 'data'],
+  ':version': 3,
+  ':type': 'multi-sheet',
+});
+
+const access = () => ({
+  admin: {
+    role: { admin: ['admin@example.com'], author: [GROUP], publish: [] },
+    acl: { jp: { paths: ['/jp/**'], role: { publish: [GROUP] } } },
+    requireAuth: 'auto',
+  },
+});
+
+// isHlx6 caches per org/site for the lifetime of the page, so each test uses its own site.
+let counter = 0;
+const uniqSite = () => {
+  counter += 1;
+  return `permissions-${counter}`;
+};
+
+const urlsFor = (site) => ({
+  hlx6: {
+    requests: `${AEM_API}/org/sites/${site}/source/.da/aem-permission-requests.json`,
+    access: `${AEM_API}/org/sites/${site}/config/access.json`,
+  },
+  legacy: {
+    requests: `${DA_ADMIN}/source/org/${site}/.da/aem-permission-requests.json`,
+    access: `${HLX_ADMIN}/config/org/sites/${site}/access.json`,
+  },
+});
+
+describe('permissions utils', () => {
+  let origFetch;
+  let calls;
+
+  const mockFetch = ({ hlx6 = false, docs = {} }) => {
+    window.fetch = async (url, opts = {}) => {
+      const href = url.toString();
+      calls.push({ href, method: opts.method || 'GET', body: opts.body });
+      if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: hlx6 ? { 'x-api-upgrade-available': 'true' } : {} });
+      }
+      if (opts.method === 'POST') return new Response('{}', { status: 201 });
+      if (!docs[href]) return new Response('', { status: 404 });
+      return new Response(JSON.stringify(docs[href]));
+    };
+  };
+
+  const posted = (href) => calls.find((call) => call.href === href && call.method === 'POST');
+  const hosts = () => [...new Set(calls
+    .filter(({ href }) => !href.startsWith(`${HLX_ADMIN}/ping/`))
+    .map(({ href }) => new URL(href).origin))];
+
+  beforeEach(() => {
+    calls = [];
+    origFetch = window.fetch;
+  });
+
+  afterEach(() => {
+    window.fetch = origFetch;
+    localStorage.removeItem('hlx6-upgrade');
+  });
+
+  describe('Helix 6 site', () => {
+    let site;
+    let path;
+    let urls;
+
+    beforeEach(() => {
+      site = uniqSite();
+      path = `/org/${site}`;
+      urls = urlsFor(site).hlx6;
+    });
+
+    it('reads the requests from the source bus', async () => {
+      mockFetch({ hlx6: true, docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) } });
+      const users = await getDaUsers(path);
+      expect(users).to.deep.equal([{
+        displayName: 'Test User', email: 'user@example.com', id: 'uid-1', requested: ['publish'],
+      }]);
+      expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('offers author and publish for basic role requests', async () => {
+      const rows = [
+        { ...REQUESTER, 'Role Request': 'basic_author' },
+        { ...REQUESTER, Id: 'uid-2', 'Role Request': 'basic_publish, publish, admin' },
+      ];
+      mockFetch({ hlx6: true, docs: { [urls.requests]: sheet(...rows) } });
+      const users = await getDaUsers(path);
+      expect(users[0].requested).to.deep.equal(['author']);
+      expect(users[1].requested).to.deep.equal(['publish', 'admin']);
+    });
+
+    it('lists IMS groups with their roles', async () => {
+      mockFetch({ hlx6: true, docs: { [urls.access]: access() } });
+      const { users } = await getAemConfig(path);
+      expect(users).to.deep.equal([
+        { email: 'admin@example.com', roles: ['admin'] },
+        { email: GROUP, roles: ['author'] },
+      ]);
+      expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('approves a request on a site without admin roles', async () => {
+      mockFetch({
+        hlx6: true,
+        docs: {
+          [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'author' }),
+          [urls.access]: { site: { allow: ['*@example.com'] } },
+        },
+      });
+      expect(await getAemConfig(path)).to.deep.equal({ users: [] });
+      const [user] = await getDaUsers(path);
+      await approveUser(path, user);
+      expect(JSON.parse(posted(urls.access).body)).to.deep.equal({
+        site: { allow: ['*@example.com'] },
+        admin: { role: { author: ['user@example.com'] } },
+      });
+    });
+
+    it('approves a request and keeps IMS groups and path rules', async () => {
+      const other = { ...REQUESTER, Id: 'uid-2', 'Role Request': 'author' };
+      mockFetch({
+        hlx6: true,
+        docs: {
+          [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'basic_publish' }, other),
+          [urls.access]: access(),
+        },
+      });
+      const [user] = await getDaUsers(path);
+      const resp = await approveUser(path, user);
+
+      expect(resp.status).to.equal(201);
+      const expected = access();
+      expected.admin.role.publish = ['user@example.com'];
+      expect(JSON.parse(posted(urls.access).body)).to.deep.equal(expected);
+      expect(JSON.parse(posted(urls.requests).body)).to.deep.equal(sheet({ ...REQUESTER, 'Role Request': '' }, other));
+      expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('denies a request without changing roles', async () => {
+      mockFetch({ hlx6: true, docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) } });
+      const resp = await clearRequests(path, { id: 'uid-1' });
+      expect(resp.status).to.equal(201);
+      expect(JSON.parse(posted(urls.requests).body).users.data[0]['Role Request']).to.equal('');
+      expect(posted(urls.access)).to.equal(undefined);
+      expect(hosts()).to.deep.equal([AEM_API]);
+    });
+
+    it('removes an IMS group', async () => {
+      mockFetch({ hlx6: true, docs: { [urls.access]: access() } });
+      await removeUser(path, { email: GROUP, roles: ['author'] });
+      const expected = access();
+      expected.admin.role.author = [];
+      expect(JSON.parse(posted(urls.access).body)).to.deep.equal(expected);
+      expect(hosts()).to.deep.equal([AEM_API]);
+    });
+  });
+
+  describe('legacy site', () => {
+    it('keeps the requests on DA and the roles on the Admin API', async () => {
+      const site = uniqSite();
+      const path = `/org/${site}`;
+      const urls = urlsFor(site).legacy;
+      mockFetch({
+        docs: {
+          [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'basic_publish' }),
+          [urls.access]: access(),
+        },
+      });
+      const [user] = await getDaUsers(path);
+      expect(user.requested).to.deep.equal(['basic_publish']);
+      await approveUser(path, user);
+
+      expect(JSON.parse(posted(urls.access).body).admin.role.basic_publish).to.deep.equal(['user@example.com']);
+      const saved = JSON.parse(await posted(urls.requests).body.get('data').text());
+      expect(saved.users.data[0]['Role Request']).to.equal('');
+      expect(hosts()).to.deep.equal([DA_ADMIN, HLX_ADMIN]);
+    });
+  });
+
+  describe('org', () => {
+    it('reads the org request sheet without a site check', async () => {
+      const href = `${DA_ORIGIN}/source/org/.da/aem-permission-requests.json`;
+      mockFetch({ docs: { [href]: sheet({ ...REQUESTER, 'Role Request': 'admin' }) } });
+      const [user] = await getDaUsers('/org');
+      expect(user.requested).to.deep.equal(['admin']);
+      expect(calls.map((call) => call.href)).to.deep.equal([href]);
+    });
+  });
+});
