@@ -96,19 +96,24 @@ export function wireSelection(preview, { root, mode, editing }) {
 
   // The selected field gets a ring and, while inspecting, the one under the pointer a solid box
   // with its name. Other fields stay unmarked, so the page looks like itself.
-  // The field being edited keeps the solid box and its name, whatever is under the pointer.
+  // The field being edited keeps the solid box and its name, and another field under the
+  // pointer still gets its own, so the author sees what the next click goes to.
   const redraw = () => {
     const editingEl = inline?.element;
     const selectedEl = editingEl ? null : root.querySelector(`[${ATTR.SELECTED}]`);
-    const hoverEl = editingEl || root.querySelector(`[${ATTR.HOVER}]`);
+    const hoverEl = root.querySelector(`[${ATTR.HOVER}]`);
     const items = [];
+    if (editingEl) {
+      const label = fieldLabel(editingEl, editingEl.getAttribute(ATTR.POINTER));
+      items.push({ el: editingEl, kind: 'hover', label });
+    }
     if (inspecting()) {
       root.querySelectorAll(`[${ATTR.POINTER}]`).forEach((el) => {
         el.toggleAttribute(ATTR.EDITABLE, canEdit(el));
       });
     }
     if (selectedEl && selectedEl !== hoverEl) items.push({ el: selectedEl, kind: 'selected' });
-    if (hoverEl) {
+    if (hoverEl && hoverEl !== editingEl) {
       const label = fieldLabel(hoverEl, hoverEl.getAttribute(ATTR.POINTER));
       items.push({ el: hoverEl, kind: 'hover', label });
     }

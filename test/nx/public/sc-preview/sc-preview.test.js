@@ -397,12 +397,12 @@ describe('sc-preview host and app', () => {
       // The form shows the field, but the focus stays on the page.
       await until(() => selected.length === 1);
       expect(selected[0]).to.deep.equal({ path: '/roasts/a', pointer: '/name', focus: false });
-      // The field being edited keeps its name, even with the pointer on another field.
+      // The field being edited keeps its name, and the field under the pointer gets its own box.
       const hover = () => [...$('sc-preview-overlay').shadowRoot
-        .querySelectorAll('.box.hover:not([hidden])')];
+        .querySelectorAll('.box.hover:not([hidden])')].map((box) => box.textContent);
       $('p').dispatchEvent(new frame.contentWindow.PointerEvent('pointerover', { bubbles: true }));
-      await until(() => hover().length === 1);
-      expect(hover()[0].textContent).to.equal('Name');
+      await until(() => hover().length === 2);
+      expect(hover()).to.deep.equal(['Name', 'Price']);
 
       type(h1, 'Evening ');
       await until(() => edits.length === 1);
