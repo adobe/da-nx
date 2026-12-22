@@ -1,3 +1,10 @@
+## [1.83.1](https://github.com/adobe/da-nx/compare/v1.83.0...v1.83.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **quick-edit:** open pages on Helix 6 sites ([#1080](https://github.com/adobe/da-nx/issues/1080)) ([8b02cad](https://github.com/adobe/da-nx/commit/8b02cad226216a4ddd65770c18005fb734f2cd1e))
+
 # [1.83.0](https://github.com/adobe/da-nx/compare/v1.82.13...v1.83.0) (2026-12-18)
 
 
