@@ -39,11 +39,20 @@ async function formatOrgUsers(resp) {
   return json;
 }
 
+// Only admins get the whole site config; for others it lacks fields such as lastModified.
+async function isHlx6Admin({ org, site }) {
+  if (!await isHlx6(org, site)) return false;
+  const resp = await daFetch({ url: `${AEM_API}/${org}/sites/${site}/config.json` });
+  return resp.ok && Boolean((await resp.json()).lastModified);
+}
+
 async function formatAccess(resp, path) {
   const json = await resp.json();
 
   // The API leaves everything out for users who may not read the roles.
-  if (!Object.keys(json).length) return handleError(403, path);
+  if (!Object.keys(json).length && !await isHlx6Admin(pathToDetails(path))) {
+    return handleError(403, path);
+  }
 
   const roles = json.admin?.role || {};
 
@@ -101,15 +110,14 @@ async function getSheetUsers({ org, site, hlx6 }) {
 export async function getDaUsers(path) {
   const { org, site } = pathToDetails(path);
   const hlx6 = Boolean(site) && await isHlx6(org, site);
-  if (!hlx6) return getSheetUsers({ org, site });
+  if (!hlx6) return { users: await getSheetUsers({ org, site }) };
 
   const [resp, sheetUsers] = await Promise.all([
     accessRequests.list({ org, site }),
     getSheetUsers({ org, site, hlx6 }),
   ]);
   if (!resp.ok) {
-    const message = `Requests for ${path} could not be loaded.`;
-    return { error: true, status: resp.status, message };
+    return { users: sheetUsers, message: `Some requests for ${path} could not be loaded.` };
   }
 
   const users = (await resp.json()).requests.map(({ email, firstName, lastName, role }) => ({
@@ -119,7 +127,7 @@ export async function getDaUsers(path) {
     requested: [role],
   }));
   const isStored = ({ email }) => users.some((user) => user.email === email);
-  return [...users, ...sheetUsers.filter((user) => !isStored(user))];
+  return { users: [...users, ...sheetUsers.filter((user) => !isStored(user))] };
 }
 
 async function fetchAemOrg(org) {
@@ -223,8 +231,8 @@ async function clearSheetRequests({ org, site, path, user }) {
   const json = await resp.json();
 
   // Un-sanitized will be a capital Email as this can be pasted from adminconsole CSV.
-  const daUsers = json.users.data.filter((data) => data.Email === user.email && data['Role Request']);
-  if (!daUsers.length) return null;
+  const daUsers = json.users?.data.filter((data) => data.Email === user.email);
+  if (!daUsers?.length) return null;
   daUsers.forEach((daUser) => { daUser['Role Request'] = ''; });
 
   return saveRequests({ org, site, json });

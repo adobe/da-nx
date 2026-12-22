@@ -247,7 +247,7 @@ describe('permissions utils', () => {
     });
 
     it('clears a request when the sheet has no users', async () => {
-      const { users, ...noUsers } = sheet();
+      const noUsers = { ...sheet(), users: undefined };
       mockFetch({ hlx6: true, docs: { [urls.requests]: noUsers } });
       const resp = await clearRequests(path, { email: 'user@example.com' });
       expect(resp.status).to.equal(201);
