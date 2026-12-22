@@ -52,15 +52,17 @@ const compilePattern = (pattern) => {
       wildcards: 0,
     };
   }
-  const segments = pattern.replace(/\/+$/, '').split('/')
+  const segments = pattern.replace(/\/+$/, '/').split('/')
     .map((segment) => (segment === GLOBSTAR ? segment : segment.replace(/\*+/g, WILDCARD)))
     .filter((segment, i, all) => !(segment === GLOBSTAR && all[i - 1] === GLOBSTAR));
   const source = segments
-    .map((segment, i) => (segment === GLOBSTAR
-      ? '(?:/[^/]+)*'
-      : `${i ? '/' : ''}${toSegmentSource(segment)}`))
+    .map((segment, i) => {
+      if (segment !== GLOBSTAR) return `${i ? '/' : ''}${toSegmentSource(segment)}`;
+      // A trailing /** matches the path itself or anything below it, but not a longer name.
+      return i === segments.length - 1 ? '(?:/|$)' : '(?:/[^/]+)*';
+    })
     .join('');
-  const regex = new RegExp(`^${source}$`);
+  const regex = new RegExp(`^${source}`);
   const literal = segments.filter((segment) => segment !== GLOBSTAR).join('/');
   return {
     test: (path) => regex.test(path),

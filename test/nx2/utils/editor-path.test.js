@@ -65,39 +65,51 @@ describe('parseEditorPathRule', () => {
 describe('compileEditorPathRules', () => {
   const editorOf = (confs, path) => compileEditorPathRules(confs)(path)?.editor;
 
-  it('matches * within one segment, zero or more characters', () => {
-    const confs = ['/org/site/forms/contact*=/form#'];
-    expect(editorOf(confs, '/org/site/forms/contact')).to.equal('/form#');
-    expect(editorOf(confs, '/org/site/forms/contact-us.html')).to.equal('/form#');
-    expect(editorOf(confs, '/org/site/forms/contact-us/doc')).to.equal(undefined);
-    expect(editorOf(['/org/*/forms=/form#'], '/org/site/forms')).to.equal('/form#');
-    expect(editorOf(['/org/*/forms=/form#'], '/org/a/b/forms')).to.equal(undefined);
+  it('matches * within one segment and the end of the pattern as a prefix', () => {
+    const confs = ['/o/*/log=/form#'];
+    ['/o/s/log', '/o/s/log.html', '/o/s/logbook', '/o/s/log/doc'].forEach((path) => {
+      expect(editorOf(confs, path), path).to.equal('/form#');
+    });
+    expect(editorOf(confs, '/o/a/b/log.html')).to.equal(undefined);
+    const contact = ['/o/s/forms/contact*=/form#'];
+    expect(editorOf(contact, '/o/s/forms/contact')).to.equal('/form#');
+    expect(editorOf(contact, '/o/s/forms/contact-us/doc')).to.equal('/form#');
+    expect(editorOf(contact, '/o/s/forms/info')).to.equal(undefined);
   });
 
-  it('requires one segment for a trailing /*', () => {
-    const confs = ['/org/site/forms/*=/form#'];
-    expect(editorOf(confs, '/org/site/forms/doc')).to.equal('/form#');
-    expect(editorOf(confs, '/org/site/forms')).to.equal(undefined);
-    expect(editorOf(confs, '/org/site/forms/')).to.equal(undefined);
-    expect(editorOf(confs, '/org/site/forms/a/doc')).to.equal(undefined);
+  it('requires at least one more segment for a trailing /*', () => {
+    const confs = ['/o/s/forms/*=/form#'];
+    expect(editorOf(confs, '/o/s/forms/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/o/s/forms/a/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/o/s/forms')).to.equal(undefined);
+    expect(editorOf(confs, '/o/s/forms/')).to.equal(undefined);
   });
 
-  it('matches zero or more segments with **, including the path itself', () => {
-    const confs = ['/org/site/forms/**=/form#'];
-    expect(editorOf(confs, '/org/site/forms')).to.equal('/form#');
-    expect(editorOf(confs, '/org/site/forms/a/b/doc')).to.equal('/form#');
-    expect(editorOf(confs, '/org/site/formsx')).to.equal(undefined);
-    const mid = ['/org/**/forms/*=/form#'];
-    expect(editorOf(mid, '/org/forms/doc')).to.equal('/form#');
-    expect(editorOf(mid, '/org/a/b/forms/doc')).to.equal('/form#');
-    expect(editorOf(mid, '/org/a/forms')).to.equal(undefined);
+  it('matches zero or more segments with ** and keeps a trailing /** segment-aware', () => {
+    const confs = ['/o/s/forms/**=/form#'];
+    expect(editorOf(confs, '/o/s/forms')).to.equal('/form#');
+    expect(editorOf(confs, '/o/s/forms/a/b/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/o/s/formsx')).to.equal(undefined);
+    const mid = ['/o/**/forms/*=/form#'];
+    expect(editorOf(mid, '/o/forms/doc')).to.equal('/form#');
+    expect(editorOf(mid, '/o/a/b/forms/doc')).to.equal('/form#');
+    expect(editorOf(mid, '/o/a/forms')).to.equal(undefined);
   });
 
-  it('ignores trailing slashes of a wildcard pattern, also for specificity', () => {
-    expect(editorOf(['/o/s/forms/**/=/form#'], '/o/s/forms')).to.equal('/form#');
-    expect(editorOf(['/o/s/forms/**//=/form#'], '/o/s/forms/a/doc')).to.equal('/form#');
-    expect(editorOf(['/o/s/forms/*/=/form#'], '/o/s/forms/doc')).to.equal('/form#');
-    expect(editorOf(['/o/s/forms/**/=/x#', '/o/s/forms=/y#'], '/o/s/forms/doc')).to.equal('/y#');
+  it('treats a trailing slash of a wildcard pattern like one of a literal prefix', () => {
+    const confs = ['/o/*/log/=/form#'];
+    expect(editorOf(confs, '/o/s/log/doc')).to.equal('/form#');
+    expect(editorOf(confs, '/o/s/log.html')).to.equal(undefined);
+    expect(editorOf(confs, '/o/s/log')).to.equal(undefined);
+    const forms = ['/o/s/forms/**/=/form#'];
+    expect(editorOf(forms, '/o/s/forms/a/doc')).to.equal('/form#');
+    expect(editorOf(forms, '/o/s/forms')).to.equal(undefined);
+    expect(editorOf(['/o/s/forms/**//=/form#'], '/o/s/forms/doc')).to.equal('/form#');
+  });
+
+  it('counts a trailing slash of a wildcard pattern as a literal character', () => {
+    expect(editorOf(['/o/s/forms=/x#', '/o/s/forms/**/=/y#'], '/o/s/forms/doc')).to.equal('/y#');
+    expect(editorOf(['/o/s/forms/**/=/x#', '/o/s/forms/=/y#'], '/o/s/forms/doc')).to.equal('/y#');
   });
 
   it('keeps the trailing slash of a literal prefix', () => {
@@ -132,7 +144,8 @@ describe('compileEditorPathRules', () => {
     const resolve = compileEditorPathRules(confs);
     expect(resolve('/org/site/de/doc').editor).to.equal('/b#');
     expect(resolve('/org/site/de/forms/a/doc').editor).to.equal('/c#');
-    expect(resolve('/org/site/en/forms/a/doc').editor).to.equal('/d#');
+    expect(resolve('/org/site/en/forms').editor).to.equal('/d#');
+    expect(resolve('/org/site/en/forms/a/doc').editor).to.equal('/e#');
     expect(resolve('/org/site/en/forms/doc').editor).to.equal('/e#');
     expect(resolve('/org/site/en/forms/contact-form').editor).to.equal('/f#');
     expect(resolve('/org/site/en/forms/contact-us').editor).to.equal('/g#');
