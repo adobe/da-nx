@@ -44,6 +44,7 @@ const urlsFor = (site) => ({
   hlx6: {
     requests: `${AEM_API}/org/sites/${site}/source/.da/aem-permission-requests.json`,
     access: `${AEM_API}/org/sites/${site}/config/access.json`,
+    config: `${AEM_API}/org/sites/${site}/config.json`,
     stored: `${PUBLISH_REQUESTS}/api/access-requests?org=org&site=${site}`,
     clear: `${PUBLISH_REQUESTS}/api/access-requests/clear`,
   },
@@ -100,7 +101,7 @@ describe('permissions utils', () => {
 
     it('reads the requests of the sheet from the source bus', async () => {
       mockFetch({ hlx6: true, docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) } });
-      const users = await getDaUsers(path);
+      const { users } = await getDaUsers(path);
       expect(users).to.deep.equal([{
         displayName: 'Test User', email: 'user@example.com', id: 'uid-1', requested: ['publish'],
       }]);
@@ -109,7 +110,7 @@ describe('permissions utils', () => {
 
     it('lists the requests kept by the worker', async () => {
       mockFetch({ hlx6: true, stored: [STORED, { ...STORED, email: 'b@example.com', firstName: '', lastName: '', role: 'author' }] });
-      expect(await getDaUsers(path)).to.deep.equal([
+      expect((await getDaUsers(path)).users).to.deep.equal([
         { displayName: 'Test User', email: 'user@example.com', id: 'user@example.com', requested: ['publish'] },
         { displayName: '', email: 'b@example.com', id: 'b@example.com', requested: ['author'] },
       ]);
@@ -122,23 +123,27 @@ describe('permissions utils', () => {
         stored: [STORED],
         docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'basic_author' }, other) },
       });
-      const users = await getDaUsers(path);
+      const { users } = await getDaUsers(path);
       expect(users.map(({ email, requested }) => [email, requested])).to.deep.equal([
         ['user@example.com', ['publish']],
         ['other@example.com', ['admin']],
       ]);
     });
 
-    it('reports requests it could not load', async () => {
-      mockFetch({ hlx6: true, denied: [urls.stored] });
-      expect(await getDaUsers(path)).to.deep.equal({
-        error: true, status: 403, message: `Requests for ${path} could not be loaded.`,
+    it('reports requests it could not load and keeps those of the sheet', async () => {
+      mockFetch({
+        hlx6: true,
+        docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) },
+        denied: [urls.stored],
       });
+      const { users, message } = await getDaUsers(path);
+      expect(users.map(({ email }) => email)).to.deep.equal(['user@example.com']);
+      expect(message).to.equal(`Some requests for ${path} could not be loaded.`);
     });
 
     it('clears an approved request in the worker', async () => {
       mockFetch({ hlx6: true, stored: [STORED], docs: { [urls.access]: access() } });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       const resp = await approveUser(path, user);
       expect(resp.status).to.equal(201);
       expect(JSON.parse(posted(urls.access).body).admin.role.publish).to.deep.equal(['user@example.com']);
@@ -149,7 +154,7 @@ describe('permissions utils', () => {
     it('clears a denied request in the worker and the sheet', async () => {
       const row = { ...REQUESTER, 'Role Request': 'basic_author' };
       mockFetch({ hlx6: true, stored: [STORED], docs: { [urls.requests]: sheet(row, row) } });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       const resp = await clearRequests(path, user);
       expect(resp.ok).to.equal(true);
       expect(Boolean(posted(urls.clear))).to.equal(true);
@@ -175,7 +180,7 @@ describe('permissions utils', () => {
         { ...REQUESTER, Email: 'other@example.com', 'Role Request': 'basic_publish, publish, admin' },
       ];
       mockFetch({ hlx6: true, docs: { [urls.requests]: sheet(...rows) } });
-      const users = await getDaUsers(path);
+      const { users } = await getDaUsers(path);
       expect(users[0].requested).to.deep.equal(['author']);
       expect(users[1].requested).to.deep.equal(['publish', 'admin']);
     });
@@ -199,7 +204,7 @@ describe('permissions utils', () => {
         },
       });
       expect(await getAemConfig(path)).to.deep.equal({ users: [] });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       await approveUser(path, user);
       expect(JSON.parse(posted(urls.access).body)).to.deep.equal({
         site: { allow: ['*@example.com'] },
@@ -216,7 +221,7 @@ describe('permissions utils', () => {
           [urls.access]: access(),
         },
       });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       const resp = await approveUser(path, user);
 
       expect(resp.status).to.equal(201);
@@ -228,11 +233,24 @@ describe('permissions utils', () => {
     });
 
     it('reports roles the user may not read', async () => {
-      mockFetch({ hlx6: true, docs: { [urls.access]: {} } });
+      mockFetch({ hlx6: true, docs: { [urls.access]: {}, [urls.config]: { version: 1 } } });
       const result = await getAemConfig(path);
       expect(result).to.deep.equal({
         error: true, status: 403, message: `Not authorized to view permissions for ${path}.`,
       });
+    });
+
+    it('shows an admin a site with empty access settings', async () => {
+      const config = { version: 1, lastModified: '2026-12-22T10:00:00.000Z' };
+      mockFetch({ hlx6: true, docs: { [urls.access]: {}, [urls.config]: config } });
+      expect(await getAemConfig(path)).to.deep.equal({ users: [] });
+    });
+
+    it('clears a request when the sheet has no users', async () => {
+      const { users, ...noUsers } = sheet();
+      mockFetch({ hlx6: true, docs: { [urls.requests]: noUsers } });
+      const resp = await clearRequests(path, { email: 'user@example.com' });
+      expect(resp.status).to.equal(201);
     });
 
     it('keeps the request when the roles are not saved', async () => {
@@ -244,7 +262,7 @@ describe('permissions utils', () => {
         },
         denied: [urls.access],
       });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       const resp = await approveUser(path, user);
       expect(resp.status).to.equal(403);
       expect(posted(urls.requests)).to.equal(undefined);
@@ -287,7 +305,7 @@ describe('permissions utils', () => {
         },
       });
       const { users } = await getAemConfig(path);
-      const { aemUsers } = combineUsers(await getDaUsers(path), users);
+      const { aemUsers } = combineUsers((await getDaUsers(path)).users, users);
       await removeUser(path, aemUsers.find((user) => user.email === 'user@example.com'));
       expect(JSON.parse(posted(urls.access).body)).to.deep.equal(access());
     });
@@ -304,7 +322,7 @@ describe('permissions utils', () => {
           [urls.access]: access(),
         },
       });
-      const [user] = await getDaUsers(path);
+      const { users: [user] } = await getDaUsers(path);
       expect(user.requested).to.deep.equal(['basic_publish']);
       await approveUser(path, user);
 
@@ -315,11 +333,19 @@ describe('permissions utils', () => {
     });
   });
 
+  it('denies a pasted user without a request', async () => {
+    const site = uniqSite();
+    const { requests } = urlsFor(site).legacy;
+    mockFetch({ docs: { [requests]: sheet(REQUESTER) } });
+    const resp = await clearRequests(`/org/${site}`, { email: 'user@example.com' });
+    expect(resp.status).to.equal(201);
+  });
+
   describe('org', () => {
     it('reads the org request sheet without a site check', async () => {
       const href = `${DA_ORIGIN}/source/org/.da/aem-permission-requests.json`;
       mockFetch({ docs: { [href]: sheet({ ...REQUESTER, 'Role Request': 'admin' }) } });
-      const [user] = await getDaUsers('/org');
+      const { users: [user] } = await getDaUsers('/org');
       expect(user.requested).to.deep.equal(['admin']);
       expect(calls.map((call) => call.href)).to.deep.equal([href]);
     });
