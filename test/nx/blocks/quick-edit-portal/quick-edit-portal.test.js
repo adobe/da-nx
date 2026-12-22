@@ -45,6 +45,7 @@ describe('quick-edit portal', () => {
       });
       window.fetch = async (url) => {
         const { pathname } = new URL(url);
+        if (pathname.startsWith('/ping/')) return new Response('', { status: 200 });
         calls.push(pathname);
         if (pathname === '/gimme_cookie') return new Response('');
         if (calls.length === 2) {
