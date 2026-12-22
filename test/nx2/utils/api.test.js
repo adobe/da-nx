@@ -635,6 +635,16 @@ describe('api.js', () => {
       expect(lastCall().headers['content-type']).to.equal('application/octet-stream');
     });
 
+    it('source.uploadMedia hlx6 sends the blob type for extensions the type map lacks', async () => {
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      restoreFetch();
+      installFetch({
+        body: JSON.stringify({ uri: `https://main--${s}--${o}.aem.page/media_1.heic`, meta: {} }),
+      });
+      await source.uploadMedia({ org: o, site: s, path: '/img.heic', body: new Blob(['x'], { type: 'image/heic' }) });
+      expect(lastCall().headers['content-type']).to.equal('image/heic');
+    });
+
     it('source.uploadMedia hlx6 sets image/avif content-type for .avif paths', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       restoreFetch();
