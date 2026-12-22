@@ -141,6 +141,17 @@ describe('permissions utils', () => {
       expect(message).to.equal(`Some requests for ${path} could not be loaded.`);
     });
 
+    it('keeps the requests of the sheet when the worker answers without a list', async () => {
+      mockFetch({
+        hlx6: true,
+        docs: { [urls.requests]: sheet({ ...REQUESTER, 'Role Request': 'publish' }) },
+        stored: null,
+      });
+      const { users, message } = await getDaUsers(path);
+      expect(users.map(({ email }) => email)).to.deep.equal(['user@example.com']);
+      expect(message).to.equal(`Some requests for ${path} could not be loaded.`);
+    });
+
     it('clears an approved request in the worker', async () => {
       mockFetch({ hlx6: true, stored: [STORED], docs: { [urls.access]: access() } });
       const { users: [user] } = await getDaUsers(path);
