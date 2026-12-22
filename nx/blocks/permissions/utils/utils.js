@@ -116,11 +116,12 @@ export async function getDaUsers(path) {
     accessRequests.list({ org, site }),
     getSheetUsers({ org, site, hlx6 }),
   ]);
-  if (!resp.ok) {
+  const { requests } = resp.ok ? await resp.json().catch(() => ({})) : {};
+  if (!requests) {
     return { users: sheetUsers, message: `Some requests for ${path} could not be loaded.` };
   }
 
-  const users = (await resp.json()).requests.map(({ email, firstName, lastName, role }) => ({
+  const users = requests.map(({ email, firstName, lastName, role }) => ({
     displayName: getDisplayName(firstName, lastName),
     email,
     id: email,
