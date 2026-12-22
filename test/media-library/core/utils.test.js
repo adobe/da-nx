@@ -2,10 +2,31 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import {
   checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl,
-  sortMediaData, deduplicateMediaByHash,
+  sortMediaData, deduplicateMediaByHash, formatDateTime,
 } from '../../../nx/blocks/media-library/core/utils.js';
 
 describe('utils', () => {
+  it('preserves date formatting for strings, timestamps, Date objects and invalid values', () => {
+    const date = new Date('2026-12-10T12:39:00Z');
+    const expected = date.toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    [date.toISOString(), date.getTime(), date].forEach((value) => {
+      expect(formatDateTime(value)).to.equal(expected);
+    });
+    [undefined, null, '', 0].forEach((value) => {
+      expect(formatDateTime(value)).to.equal('Unknown');
+    });
+    ['invalid', new Date(NaN)].forEach((value) => {
+      expect(formatDateTime(value)).to.equal('Invalid Date');
+    });
+  });
+
   describe('preview image access', () => {
     let fetchStub;
 
