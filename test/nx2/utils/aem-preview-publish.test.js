@@ -159,12 +159,15 @@ describe('aem-preview-publish.js', () => {
       expect(saved.users.data).to.have.length(2);
     });
 
-    it('updates existing entry in place (same Id)', async () => {
+    it('replaces existing entries of the same user', async () => {
       const org = uniq('org');
       const site = uniq('site');
       mockIms(PROFILE);
       const existing = JSON.parse(EMPTY_TPL);
-      existing.users.data.push({ ...REQUEST, 'Role Request': 'basic_author' });
+      existing.users.data.push(
+        { Id: PROFILE.userId, Email: PROFILE.email, Action: 'preview' },
+        { ...REQUEST, 'Role Request': 'basic_author' },
+      );
 
       installFetch([
         new Response(JSON.stringify(existing), { status: 200 }),
