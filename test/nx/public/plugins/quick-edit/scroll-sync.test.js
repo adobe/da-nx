@@ -108,6 +108,31 @@ describe('quick-edit split view scroll sync', () => {
     expect(await inputAtAfterScroll(blurElement)).to.be.at.least(15);
   });
 
+  it('takes a pointer that stopped scrolling as released when the host scrolls', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const ctx = { port: port2 };
+    const { now } = Date;
+    try {
+      const initial = nextMessage(port1, 'scroll-change');
+      setupScrollReport(ctx);
+      await initial;
+      window.dispatchEvent(new PointerEvent('pointerdown'));
+      const pressedAt = now();
+      Date.now = () => now() + 1500;
+      ctx.reportHostScroll();
+      const scrolled = nextMessage(port1, 'scroll-change');
+      window.scrollTo(0, 700);
+      const report = await scrolled;
+      expect(report.scrollY).to.equal(700);
+      expect(report.inputAt).to.be.at.most(pressedAt);
+    } finally {
+      Date.now = now;
+      ctx.stopScrollReport?.();
+      port1.close();
+      port2.close();
+    }
+  });
+
   it('reports over the INIT port and scrolls to anchored SCROLL_TO_POS requests', async () => {
     const url = window.location.href;
     const channel = new MessageChannel();
