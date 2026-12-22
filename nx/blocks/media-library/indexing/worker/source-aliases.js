@@ -7,11 +7,13 @@ import {
   getOriginalDisplayName,
   getFileName,
 } from '../../core/files.js';
-import { IndexConfig } from '../../core/constants.js';
+import { AEM_API_ORIGIN, IndexConfig } from '../../core/constants.js';
 
 export async function reconcileSourceAliases({
-  index, org, repo, daOrigin, imsToken, listings = new Map(),
+  index, org, repo, sourceOrigin, imsToken, listings = new Map(),
 }) {
+  // Helix 6 editor uploads go to the media bus, so the source bus can't confirm their names.
+  if (sourceOrigin === AEM_API_ORIGIN) return 0;
   const entries = index.filter((entry) => getDedupeKey(entry.url).startsWith('media_'));
   const paths = new Set(entries.flatMap((entry) => getOriginalPaths(entry.originalPath))
     .filter((path) => path.startsWith('/')));
@@ -22,7 +24,7 @@ export async function reconcileSourceAliases({
     const tokens = new Set();
     let continuationToken;
     do {
-      const response = await workerDaFetch(`${daOrigin}/list/${org}/${repo}${folder}`, imsToken, {
+      const response = await workerDaFetch(`${sourceOrigin}/list/${org}/${repo}${folder}`, imsToken, {
         headers: continuationToken ? { 'da-continuation-token': continuationToken } : {},
       });
       if (response.status === 404 && !continuationToken) break;

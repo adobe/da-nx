@@ -44,6 +44,33 @@ describe('parse', () => {
     }
   });
 
+  it('collects media bus references of the site itself in siteMedia', async () => {
+    const own = '1582c5835864f1985d793bffb69a463d22aef596b';
+    const absolute = '3582c5835864f1985d793bffb69a463d22aef596b';
+    const other = '2582c5835864f1985d793bffb69a463d22aef596b';
+    const md = `![][image0]\n![][image1]\n\n[logo](https://main--other--elsewhere.aem.page/media_${other}.png)\n\n[image0]: ./media_${own}.png#width=97&height=61\n[image1]: https://main--blog--adobe.aem.page/media_${absolute}.png#width=97&height=61\n`;
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => new Response(md));
+    try {
+      const usage = await buildUsageMap(
+        [{ path: '/docs/a.md' }],
+        'adobe',
+        'blog',
+        'main',
+        null,
+        null,
+        { daEtcOrigin: 'https://proxy.example' },
+      );
+      expect([...usage.images.keys()]).to.have.members([
+        `/media_${own}.png`,
+        `/media_${absolute}.png`,
+        `/media_${other}.png`,
+      ]);
+      expect([...usage.siteMedia.keys()]).to.have.members([`/media_${own}.png`, `/media_${absolute}.png`]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
   describe('extractExternalMediaUrls', () => {
     describe('from markdown', () => {
       it('extracts external YouTube URLs', () => {
@@ -308,6 +335,50 @@ describe('parse', () => {
     it('returns empty array for empty content', () => {
       expect(extractLinks('', /\.pdf$/, false)).to.be.empty;
       expect(extractLinks(null, /\.pdf$/, false)).to.be.empty;
+    });
+  });
+
+  describe('extractImageUrls', () => {
+    it('maps relative media bus references to the root path, like absolute ones', () => {
+      const md = `
+![][image0]
+
+[image0]: ./media_1582c5835864f1985d793bffb69a463d22aef596b.png#width=97&height=61
+      `;
+      const images = extractImageUrls(md, false);
+      expect(images).to.deep.equal(['/media_1582c5835864f1985d793bffb69a463d22aef596b.png']);
+    });
+
+    it('maps relative media bus references in HTML to the root path', () => {
+      const html = '<img src="./media_1582c5835864f1985d793bffb69a463d22aef596b.png?width=750">';
+      const images = extractImageUrls(html, true);
+      expect(images).to.deep.equal(['/media_1582c5835864f1985d793bffb69a463d22aef596b.png']);
+    });
+
+    it('keeps absolute media bus references and other relative images as they are', () => {
+      const md = `
+![](https://main--site--org.aem.live/media_1abc.png?width=750)
+![Logo](./images/logo.png)
+      `;
+      const images = extractImageUrls(md, false);
+      expect(images).to.deep.equal(['/media_1abc.png', './images/logo.png']);
+    });
+
+    it('keeps media_ names in folders as they are', () => {
+      const md = '![](/images/media_cafe.png)';
+      expect(extractImageUrls(md, false)).to.deep.equal(['/images/media_cafe.png']);
+    });
+  });
+
+  describe('media_ names in folders on helix 5 pages', () => {
+    it('keeps the fragment path', () => {
+      const md = '[Frag](/fragments/media_cafe.html)';
+      expect(extractFragmentReferences(md, false)).to.deep.equal(['/fragments/media_cafe.html']);
+    });
+
+    it('keeps the PDF path', () => {
+      const md = '[Report](/reports/media_cafe.pdf)';
+      expect(extractLinks(md, /\.pdf$/, false)).to.deep.equal(['/reports/media_cafe.pdf']);
     });
   });
 });
