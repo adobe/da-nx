@@ -1,3 +1,10 @@
+# [1.84.0](https://github.com/adobe/da-nx/compare/v1.83.1...v1.84.0) (2026-12-22)
+
+
+### Features
+
+* send the user's IMS org to fullscreen apps in the SDK handshake ([#1136](https://github.com/adobe/da-nx/issues/1136)) ([b5222b4](https://github.com/adobe/da-nx/commit/b5222b4820476d9dcee25ccf0bfafeb48ae22563)), closes [adobe/da-live#1850](https://github.com/adobe/da-live/issues/1850)
+
 ## [1.83.1](https://github.com/adobe/da-nx/compare/v1.83.0...v1.83.1) (2026-12-22)
 
 
