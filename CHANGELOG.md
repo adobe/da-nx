@@ -1,3 +1,12 @@
+## [1.85.1](https://github.com/adobe/da-nx/compare/v1.85.0...v1.85.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **loc:** detect fragments linked by relative paths ([#1144](https://github.com/adobe/da-nx/issues/1144)) ([d9c85b8](https://github.com/adobe/da-nx/commit/d9c85b802cc4f112f1dcc95481c8aead9211f0e7))
+* **loc:** explain why a dependent language is still waiting ([#996](https://github.com/adobe/da-nx/issues/996)) ([9701880](https://github.com/adobe/da-nx/commit/97018803fd8467bf91ed85f8c964b13c65a51162))
+* **loc:** name globallink json sheet uploads as html ([#1001](https://github.com/adobe/da-nx/issues/1001)) ([0e9dbc6](https://github.com/adobe/da-nx/commit/0e9dbc6107da7dc4ae49b0643ef301b96fe94d95))
+
 # [1.85.0](https://github.com/adobe/da-nx/compare/v1.84.0...v1.85.0) (2026-12-22)
 
 
