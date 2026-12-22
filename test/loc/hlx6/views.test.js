@@ -319,7 +319,7 @@ describe('loc views on Helix 6', () => {
         return json({ metadata: { schemaName: 'app' }, data: { title: 'Hello' } });
       });
       const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', [{ suppliedPath: '/en/app.json' }], true);
-      expect(urls[0].error).to.equal('Error adding DNT to /app.json - Can\'t read the schema app (404).');
+      expect(urls[0].error).to.equal('Error adding DNT to /en/app.json - Can\'t read the schema app (404).');
     });
 
     it('does not send structured content without a schema name', async () => {
@@ -328,7 +328,7 @@ describe('loc views on Helix 6', () => {
         return json({ metadata: {}, data: { title: 'Hello' } });
       });
       const { urls } = await getUrls(org, site, { connector: { dnt: { addDnt } } }, '/en', '/en', [{ suppliedPath: '/en/app.json' }], true);
-      expect(urls[0].error).to.equal('Error adding DNT to /app.json - It has no schemaName in its metadata.');
+      expect(urls[0].error).to.equal('Error adding DNT to /en/app.json - It has no schemaName in its metadata.');
       expect(calls.some((call) => call.url.includes('/.da/forms/schemas/'))).to.equal(false);
     });
 
