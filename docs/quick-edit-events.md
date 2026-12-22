@@ -377,9 +377,9 @@ layout, so the iframe reports them and the host does the mapping (`src/scroll-sy
   `SET_BODY` and once after `INIT`. `anchors` are the top-level `data-block-index` /
   `data-prose-index` elements that are rendered, as `[proseIndex, top]` in document
   coordinates; the host pairs them with the same positions in its doc editor. `inputAt` is
-  the `Date.now()` of the last wheel, touch, key or pointer input in the iframe (a held
-  pointer counts while it scrolls, for scrollbar drags, but not for scrolls made by
-  `SCROLL_TO_POS` with `align`), so the host can tell user scrolling from scrolling it
+  the `Date.now()` of the last wheel, touch, key, pointer or drag-over input in the iframe (a
+  held pointer counts while it scrolls, for scrollbar drags, and a touch until its scroll
+  ends, but not for scrolls made by `SCROLL_TO_POS` with `align`), so the host can tell user scrolling from scrolling it
   caused itself.
 - `SCROLL_TO_POS` with `align: 'top' | 'bottom'` — host asks for an instant scroll that puts
   the anchor's top plus `offset` at that viewport edge. Without `align` it keeps the smooth

@@ -1,7 +1,7 @@
 import { MESSAGE_TYPES } from '../../../../utils/message-types.js';
 
 const ANCHOR_SELECTOR = '[data-block-index], [data-prose-index]';
-const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown', 'dragover'];
 const RELEASE_EVENTS = ['pointerup', 'pointercancel'];
 // How long da-live lets the pane with the last input lead.
 const INPUT_WINDOW = 1000;
@@ -31,6 +31,7 @@ export function setupScrollReport(ctx) {
   ctx.stopScrollReport?.();
   let inputAt = 0;
   let pointerDown = false;
+  let touchScroll = false;
   let ownScrollY;
   let frame;
 
@@ -52,9 +53,21 @@ export function setupScrollReport(ctx) {
     inputAt = Date.now();
     if (type === 'pointerdown') pointerDown = true;
   };
-  const onRelease = () => { pointerDown = false; };
+  const onRelease = ({ type, pointerType }) => {
+    // The browser cancels a touch once it scrolls; the scroll goes on until scrollend.
+    touchScroll = type === 'pointercancel' && pointerType === 'touch';
+    pointerDown = touchScroll;
+  };
+  const onScrollEnd = () => {
+    if (!touchScroll) return;
+    touchScroll = false;
+    pointerDown = false;
+  };
   const onScroll = () => {
-    if (pointerDown && window.scrollY !== ownScrollY) inputAt = Date.now();
+    if (window.scrollY !== ownScrollY) {
+      ownScrollY = undefined;
+      if (pointerDown) inputAt = Date.now();
+    }
     report();
   };
 
@@ -63,6 +76,7 @@ export function setupScrollReport(ctx) {
   // Not capturing: an element losing focus is no release.
   window.addEventListener('blur', onRelease);
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scrollend', onScrollEnd);
   const observer = new ResizeObserver(report);
   observer.observe(document.body);
 
@@ -81,5 +95,6 @@ export function setupScrollReport(ctx) {
     RELEASE_EVENTS.forEach((type) => window.removeEventListener(type, onRelease, true));
     window.removeEventListener('blur', onRelease);
     window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('scrollend', onScrollEnd);
   };
 }
