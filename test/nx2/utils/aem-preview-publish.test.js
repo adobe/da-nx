@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { AEM_API, DA_ADMIN, HLX_ADMIN } from '../../../nx2/utils/utils.js';
+import { AEM_API, DA_ADMIN, HLX_ADMIN, PUBLISH_REQUESTS } from '../../../nx2/utils/utils.js';
 import {
   calls as sharedCalls,
   installFetch as installFetchOnce,
@@ -183,6 +183,45 @@ describe('aem-preview-publish.js', () => {
       const text = await blob.text();
       const saved = JSON.parse(text);
       expect(saved.users.data).to.deep.equal([{ ...REQUEST, 'Role Request': 'basic_publish' }]);
+    });
+
+    it('files the request with the worker on a Helix 6 site', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      flagHlx6(org, site);
+      mockIms(PROFILE);
+      installFetch([new Response('{}', { status: 200 })]);
+
+      const result = await requestAemRole(org, site, 'publish');
+
+      expect(result.message[0]).to.equal('Successfully requested role!');
+      const requests = calls.filter((c) => c.method === 'POST');
+      expect(requests.map((c) => c.url)).to.deep.equal([`${PUBLISH_REQUESTS}/api/access-requests`]);
+      expect(JSON.parse(requests[0].body)).to.deep.equal({ org, site, role: 'publish' });
+      expect(calls.some((c) => c.url.includes('/source/'))).to.equal(false);
+    });
+
+    it('asks for the author role to preview on a Helix 6 site', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      flagHlx6(org, site);
+      mockIms(PROFILE);
+      installFetch([new Response('{}', { status: 200 })]);
+
+      await requestAemRole(org, site, 'preview');
+
+      expect(JSON.parse(calls.at(-1).body).role).to.equal('author');
+    });
+
+    it('returns failure message when the worker refuses the request', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      flagHlx6(org, site);
+      mockIms(PROFILE);
+      installFetch([new Response('{}', { status: 403 })]);
+
+      const result = await requestAemRole(org, site, 'preview');
+      expect(result.message[0]).to.equal('Could not request permissions.');
     });
 
     it('returns failure message when POST fails', async () => {
