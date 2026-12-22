@@ -3,6 +3,8 @@ import sinon from 'sinon';
 import { getLinkedContentPath, toExternalMediaEntry, toLinkedContentEntry } from '../../../nx/blocks/media-library/indexing/parse.js';
 import { processLinkedContent } from '../../../nx/blocks/media-library/indexing/worker/linked-content.js';
 import { processLinkedContent as processMainLinkedContent } from '../../../nx/blocks/media-library/indexing/linked-content.js';
+import { buildUsageMap } from '../../../nx/blocks/media-library/indexing/worker/parse.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 const MALFORMED_FRAGMENT_URLS = [
   'https://main--site--org.aem.page:99999/fragments/x',
@@ -181,6 +183,117 @@ describe('verified linked references', () => {
         fetchStub.restore();
       }
     });
+  });
+
+  it('worker: adds page images missing from the index on Helix 6 sites only', async () => {
+    const hash = '17020040091386ba8acb852ccc772595a2221787b';
+    const pages = [
+      { path: '/docs/a', timestamp: 5, user: 'author@example.com' },
+      { path: '/docs/a', timestamp: 3, user: 'old@example.com' },
+      { path: '/docs/b', timestamp: 4, user: 'other@example.com' },
+    ];
+    const usage = () => ({
+      images: new Map([
+        [`/media_${hash}.png`, ['/docs/a.md', '/docs/b.md']],
+        ['/media/logo.png', ['/docs/a.md']],
+      ]),
+      videos: new Map(),
+      svgs: new Map(),
+      pdfs: new Map(),
+      fragments: new Map(),
+      externalMedia: new Map(),
+      siteMedia: new Map([[`/media_${hash}.png`, ['/docs/a.md']]]),
+      successfulPages: new Set(['/docs/a.md']),
+    });
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+    try {
+      const legacy = [];
+      await processLinkedContent(legacy, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage(), {
+        sourceOrigin: 'https://admin.da.live',
+      });
+      expect(legacy).to.deep.equal([]);
+      const hlx6 = [];
+      await processLinkedContent(hlx6, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage(), {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(hlx6).to.have.lengthOf(1);
+      expect(hlx6[0]).to.include({
+        hash,
+        url: `https://main--blog--adobe.aem.live/media_${hash}.png`,
+        doc: '/docs/a.md',
+        timestamp: 5,
+        user: 'author@example.com',
+        operation: 'reuse',
+        type: 'image',
+        displayName: `media_${hash}.png`,
+      });
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('worker: adds no page image rows for media_ links to other sites or SVGs on Helix 6 sites', async () => {
+    const other = '27020040091386ba8acb852ccc772595a2221787b';
+    const svg = '37020040091386ba8acb852ccc772595a2221787b';
+    const usage = {
+      images: new Map([
+        [`/media_${other}.png`, ['/docs/a.md']],
+        [`/media_${svg}.svg`, ['/docs/a.md']],
+      ]),
+      videos: new Map(),
+      svgs: new Map(),
+      pdfs: new Map(),
+      fragments: new Map(),
+      externalMedia: new Map(),
+      siteMedia: new Map([[`/media_${svg}.svg`, ['/docs/a.md']]]),
+      successfulPages: new Set(['/docs/a.md']),
+    };
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+    try {
+      const index = [];
+      await processLinkedContent(index, [], [{ path: '/docs/a', timestamp: 5 }], 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index).to.deep.equal([]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('worker: adds a page image row on Helix 6 sites only for pages that use the site\'s own media_ file', async () => {
+    const hash = '47020040091386ba8acb852ccc772595a2221787b';
+    const md = {
+      '/docs/a.md': `![][image0]\n\n[image0]: ./media_${hash}.png#width=97&height=61\n`,
+      '/docs/b.md': `![](https://main--other--elsewhere.aem.page/media_${hash}.png)\n`,
+    };
+    const pages = [{ path: '/docs/a', timestamp: 5 }, { path: '/docs/b', timestamp: 6 }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (href) => {
+      const page = new URL(href).searchParams.get('url');
+      if (page) return new Response(md[new URL(page).pathname]);
+      return new Response(null, { status: 200 });
+    });
+    try {
+      const usage = await buildUsageMap(
+        Object.keys(md).map((path) => ({ path })),
+        'adobe',
+        'blog',
+        'main',
+        null,
+        null,
+        { daEtcOrigin: 'https://proxy.example' },
+      );
+      const index = [];
+      await processLinkedContent(index, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index.map((row) => row.doc)).to.deep.equal(['/docs/a.md']);
+      await processLinkedContent(index, [], pages, 'adobe', 'blog', 'main', () => {}, () => {}, usage, {
+        sourceOrigin: AEM_API_ORIGIN,
+      });
+      expect(index.map((row) => row.doc)).to.deep.equal(['/docs/a.md']);
+    } finally {
+      fetchStub.restore();
+    }
   });
 });
 

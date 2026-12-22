@@ -1,3 +1,10 @@
+## [1.85.2](https://github.com/adobe/da-nx/compare/v1.85.1...v1.85.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **media-library:** support hlx6 sites ([#944](https://github.com/adobe/da-nx/issues/944)) ([6d36e49](https://github.com/adobe/da-nx/commit/6d36e497553e2b4d5531e163697148a7d3038d9e))
+
 ## [1.85.1](https://github.com/adobe/da-nx/compare/v1.85.0...v1.85.1) (2026-12-22)
 
 

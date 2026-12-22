@@ -1,5 +1,3 @@
-import { isHlx6 } from './api.js';
-
 // The API allows 10 req/s per site over 10 s, then 429s for 60 s: pace at half, slow down near it.
 const RATE = 5;
 const MAX_IN_FLIGHT = 4;
@@ -124,6 +122,8 @@ const limiters = {};
 
 // A failed site check counts as a legacy DA site, which isn't paced.
 export async function getSiteLimiter({ org, site }) {
+  // Loaded here: api.js reads window, and workers import this module too.
+  const { isHlx6 } = await import('./api.js');
   let hlx6;
   try {
     hlx6 = await isHlx6(org, site);
