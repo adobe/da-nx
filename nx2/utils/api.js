@@ -363,7 +363,7 @@ export const source = {
       method: 'POST',
       body,
       headers: {
-        'content-type': findContentType(mediaPath) || 'application/octet-stream',
+        'content-type': findContentType(mediaPath) || body?.type || 'application/octet-stream',
       },
     };
     const resp = await daFetch({ url, opts, fetch });
