@@ -1,8 +1,25 @@
 import { expect } from '@esm-bundle/chai';
 import '../../nx/blocks/loc/views/validate/validate.js';
-import { getImageAltFragmentUrls, getFragmentUrls } from '../../nx/blocks/loc/views/validate/validate-utils.js';
+import { getImageAltFragmentUrls, getFragmentUrls, isRelativeHref } from '../../nx/blocks/loc/views/validate/validate-utils.js';
 
 describe('validate-utils', () => {
+  describe('isRelativeHref', () => {
+    it('treats root- and document-relative hrefs as relative', () => {
+      expect(isRelativeHref('/fragments/header')).to.equal(true);
+      expect(isRelativeHref('./fragments/header')).to.equal(true);
+      expect(isRelativeHref('../fragments/header')).to.equal(true);
+      expect(isRelativeHref(' /fragments/video#xf ')).to.equal(true);
+    });
+
+    it('treats absolute and protocol-relative hrefs as not relative', () => {
+      expect(isRelativeHref('https://main--site--org.aem.page/fragments/header')).to.equal(false);
+      expect(isRelativeHref('//main--site--org.aem.page/fragments/header')).to.equal(false);
+      expect(isRelativeHref('mailto:a@b.com')).to.equal(false);
+      expect(isRelativeHref('')).to.equal(false);
+      expect(isRelativeHref(undefined)).to.equal(false);
+    });
+  });
+
   describe('getImageAltFragmentUrls', () => {
     it('extracts fragment URLs from image alt attributes', () => {
       const parser = new DOMParser();
@@ -29,6 +46,29 @@ describe('validate-utils', () => {
       const urls = getImageAltFragmentUrls(dom);
       expect(urls).to.have.length(0);
     });
+
+    it('extracts relative fragment paths and skips prose alt text', () => {
+      const parser = new DOMParser();
+      const html = `
+        <html>
+          <body>
+            <img alt="/fragments/root#xf | Root" />
+            <img alt="./fragments/sibling | Sibling" />
+            <img alt="../fragments/parent | Parent" />
+            <img alt="Diagram of the /fragments/ folder" />
+            <img alt="/fragments/ is where shared content lives | Note" />
+            <img alt="See https://main--site--adobecom.aem.page/fragments/x | Demo" />
+          </body>
+        </html>
+      `;
+      const dom = parser.parseFromString(html, 'text/html');
+      const urls = getImageAltFragmentUrls(dom);
+      expect(urls).to.deep.equal([
+        '/fragments/root#xf',
+        './fragments/sibling',
+        '../fragments/parent',
+      ]);
+    });
   });
 
   describe('extractFragmentUrls', () => {
@@ -46,7 +86,7 @@ describe('validate-utils', () => {
       const urls = getFragmentUrls(html);
       expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/header');
       expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/footer');
-      expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/video#xf ');
+      expect(urls).to.include('https://main--site--adobecom.aem.page/fragments/video#xf');
       expect(urls).to.have.length(3);
     });
 
@@ -55,6 +95,59 @@ describe('validate-utils', () => {
       const urls = getFragmentUrls(html);
       expect(urls).to.have.length(0);
     });
+  });
+});
+
+describe('NxLocValidate - findFragments', () => {
+  const origin = 'https://main--site--org.aem.page';
+
+  function createEl(originMatches = []) {
+    const el = document.createElement('nx-loc-validate');
+    el.project = { org: 'org', site: 'site' };
+    el._originMatches = originMatches;
+    el._urls = [new URL('/en/page', origin)];
+    return el;
+  }
+
+  const paths = (el) => el._urls.map((url) => url.pathname);
+
+  it('finds fragments with absolute and relative paths', async () => {
+    const el = createEl();
+    const html = `<body>
+      <a href="https://main--site--org.aem.live/fragments/abs">abs</a>
+      <a href="/fragments/root">root</a>
+      <a href="./fragments/doc">doc</a>
+      <img alt="/fragments/alt#xf | Video" />
+    </body>`;
+    await el.findFragments(html, el._urls[0]);
+    expect(paths(el)).to.deep.equal([
+      '/en/page', '/fragments/abs', '/fragments/root', '/en/fragments/doc', '/fragments/alt',
+    ]);
+    el._urls.forEach((url) => expect(url.origin).to.equal(origin));
+  });
+
+  it('dedupes the same fragment linked by relative and absolute paths', async () => {
+    const el = createEl();
+    const html = `<body>
+      <a href="/fragments/header">a</a>
+      <a href="https://main--site--org.aem.page/fragments/header">b</a>
+    </body>`;
+    await el.findFragments(html, el._urls[0]);
+    expect(paths(el)).to.deep.equal(['/en/page', '/fragments/header']);
+  });
+
+  it('skips absolute fragments on other origins', async () => {
+    const el = createEl();
+    const html = '<body><a href="https://other.com/fragments/x">x</a><a href="//other.com/fragments/y">y</a></body>';
+    await el.findFragments(html, el._urls[0]);
+    expect(paths(el)).to.deep.equal(['/en/page']);
+  });
+
+  it('includes absolute fragments on configured hostnames', async () => {
+    const el = createEl(['https://www.example.com']);
+    const html = '<body><a href="https://www.example.com/fragments/x">x</a></body>';
+    await el.findFragments(html, el._urls[0]);
+    expect(paths(el)).to.deep.equal(['/en/page', '/fragments/x']);
   });
 });
 
