@@ -3,6 +3,8 @@ import { MESSAGE_TYPES } from '../../../../utils/message-types.js';
 const ANCHOR_SELECTOR = '[data-block-index], [data-prose-index]';
 const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
 const RELEASE_EVENTS = ['pointerup', 'pointercancel'];
+// How long da-live lets the pane with the last input lead.
+const INPUT_WINDOW = 1000;
 const INPUT_OPTIONS = { capture: true, passive: true };
 
 const anchorIndex = (el) => Number(el.getAttribute('data-block-index') ?? el.getAttribute('data-prose-index'));
@@ -64,8 +66,11 @@ export function setupScrollReport(ctx) {
   const observer = new ResizeObserver(report);
   observer.observe(document.body);
 
-  // For scrolls made by code: a held pointer doesn't make them user input.
-  ctx.reportScroll = () => {
+  ctx.reportScroll = report;
+  // Scrolling for the host is no user input, even while a pointer is held. A release outside
+  // the iframe can go unseen, so a pointer that stopped scrolling counts as released.
+  ctx.reportHostScroll = () => {
+    if (Date.now() - inputAt > INPUT_WINDOW) pointerDown = false;
     ownScrollY = window.scrollY;
     report();
   };

@@ -126,7 +126,7 @@ function onMessage(e, ctx) {
   } else if (type === MESSAGE_TYPES.SCROLL_TO_POS) {
     if (payload.align) {
       scrollToAnchor(payload);
-      ctx.reportScroll?.();
+      ctx.reportHostScroll?.();
     } else {
       scrollToProseIndex(payload.proseIndex);
     }
