@@ -85,8 +85,21 @@ parallel one. If you do add a new key:
 | `FOCUS_TOOLBAR` | iframe → host | da-live only |
 | `FOCUS_EDITOR` | Host → iframe | da-live only |
 | `QUICK_EDIT_IFRAME_CLICK` | iframe → host | da-live only |
+| `SCROLL_CHANGE` | iframe → host | da-live only |
 
 ---
+
+### `INIT`
+
+`config.mountpoint` is the site's content source url (the sidekick's `contentSourceUrl`):
+`https://content.da.live/{org}/{site}/` on DA sites, `https://api.aem.live/{org}/sites/{site}/source`
+on hlx6 (source bus) sites. The portal reads org/site from either shape. A source bus site
+without a url (site config `content.source` is `{ type: 'sourcebus' }`) gets no mountpoint;
+the portal then uses `config.owner` / `config.repo` if nx2 `isHlx6` says the site is on
+Helix 6. It ignores `apiUpgrade`, which the sidekick also sends as `true` for most legacy sites.
+`isHlx6`, not the url shape, decides where the portal opens, uploads and previews the document.
+If the check fails, the portal uses the legacy DA and Helix admin APIs, as before Helix 6 support.
+Quick edit and the canvas both use the document's source URL as the collab room name.
 
 ### `DROP_TARGET`
 
@@ -260,6 +273,14 @@ upload. An out-of-date/missing index fails instead of choosing an image by URL.
 For older iframes, a URL-only request is accepted only when it identifies
 exactly one image.
 
+Both hosts use nx2 `source.uploadMedia` on Helix 6. On legacy DA, the standalone portal
+posts the multipart upload directly. Both reply with the url the upload returned:
+a `content.da.live` url on DA sites, a media bus url on hlx6 sites (usually
+relative, `./media_…`), which the iframe resolves against the page. In `SET_BODY` the
+standalone portal keeps `./media_` refs relative in `<img>`, `<source srcset>` and linked
+images (`<a data-edit-as="image">`), so the page resolves them against its own url like
+delivered html (da-live's `prose2aem` would otherwise point them at the portal's origin).
+
 Both hosts use `nx2/public/utils/quick-edit-images.js` for document versions,
 image-position resolution, and replacement after upload. It accepts the host's
 ProseMirror document/view without importing ProseMirror. Instrumentation and
@@ -326,7 +347,8 @@ of marker bubbles and highlights on top of the previewed page (`nx/public/plugin
   current selection. (The host page has its own keydown handler for the same shortcut when
   focus is outside the iframe — see da-live's `canvas.js`.)
 - `SCROLL_TO_POS` — host asks the iframe to scroll a comment's anchor position into view in
-  layout mode (e.g. after selecting a thread in the panel).
+  layout mode (e.g. after selecting a thread in the panel). Split view scroll sync reuses it
+  with `align` and `offset` (see below).
 
 All five are da-live-embedded only; the standalone `quick-edit-portal.js` host has no
 comments UI, so none are wired up there.
@@ -375,3 +397,24 @@ The name scopes clicks to the quick-edit preview iframe, not arbitrary iframes o
   `SELECTION_CHANGE.anchorX`/`anchorY`, `IMAGE_REPLACE` request's `mimeType`,
   `IMAGE_REPLACE` error reply's `originalSrc`. Not necessarily bugs — may be intended for a future
   consumer — but worth checking before assuming they're load-bearing.
+
+### Split view scroll sync (`SCROLL_CHANGE` / `SCROLL_TO_POS` with `align`)
+
+In da-live's split view the layout (this iframe) and the content (doc editor) panes follow
+each other's scrolling. The host can't read a cross-origin iframe's scroll position or
+layout, so the iframe reports them and the host does the mapping (`src/scroll-sync.js`).
+
+- `SCROLL_CHANGE` — iframe → host on every scroll frame, on body resize, after each
+  `SET_BODY` and once after `INIT`. `anchors` are the top-level `data-block-index` /
+  `data-prose-index` elements that are rendered, as `[proseIndex, top]` in document
+  coordinates; the host pairs them with the same positions in its doc editor. `inputAt` is
+  the `Date.now()` of the last wheel, touch, key, pointer or drag-over input in the iframe (a
+  held pointer counts while it scrolls, for scrollbar drags, and a touch until its scroll
+  ends, but not for scrolls made by `SCROLL_TO_POS` with `align`), so the host can tell user scrolling from scrolling it
+  caused itself.
+- `SCROLL_TO_POS` with `align: 'top' | 'bottom'` — host asks for an instant scroll that puts
+  the anchor's top plus `offset` at that viewport edge. Without `align` it keeps the smooth
+  comment scroll. Hosts send `align` only after the iframe sent `SCROLL_CHANGE`, so an older
+  iframe never gets a stream of smooth scrolls.
+
+Both are da-live-embedded only; the standalone `quick-edit-portal.js` host has no split view.
