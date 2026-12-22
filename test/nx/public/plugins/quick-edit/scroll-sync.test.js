@@ -108,6 +108,51 @@ describe('quick-edit split view scroll sync', () => {
     expect(await inputAtAfterScroll(blurElement)).to.be.at.least(15);
   });
 
+  it('counts scrolling as input while something is dragged over the page', async () => {
+    const drag = () => {
+      window.dispatchEvent(new PointerEvent('pointercancel'));
+      setTimeout(() => window.dispatchEvent(new DragEvent('dragover')), 15);
+    };
+    expect(await inputAtAfterScroll(drag)).to.be.at.least(10);
+  });
+
+  it('counts a touch scroll until it ends, also after its pointer is cancelled', async () => {
+    const cancel = () => window.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch' }));
+    expect(await inputAtAfterScroll(cancel)).to.be.at.least(15);
+    window.scrollTo(0, 0);
+    const end = () => {
+      cancel();
+      document.dispatchEvent(new Event('scrollend', { bubbles: true }));
+    };
+    expect(await inputAtAfterScroll(end)).to.be.at.most(0);
+  });
+
+  it('counts a drag back to the position the host scrolled to', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const ctx = { port: port2 };
+    try {
+      const initial = nextMessage(port1, 'scroll-change');
+      setupScrollReport(ctx);
+      await initial;
+      window.dispatchEvent(new PointerEvent('pointerdown'));
+      ctx.reportHostScroll();
+      const away = nextMessage(port1, 'scroll-change');
+      window.scrollTo(0, 700);
+      await away;
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      const before = Date.now();
+      const back = nextMessage(port1, 'scroll-change');
+      window.scrollTo(0, 0);
+      const report = await back;
+      expect(report.scrollY).to.equal(0);
+      expect(report.inputAt).to.be.at.least(before);
+    } finally {
+      ctx.stopScrollReport?.();
+      port1.close();
+      port2.close();
+    }
+  });
+
   it('takes a pointer that stopped scrolling as released when the host scrolls', async () => {
     const { port1, port2 } = new MessageChannel();
     const ctx = { port: port2 };
