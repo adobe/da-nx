@@ -174,9 +174,7 @@ export async function requestAemRole(org, site, action) {
     Id: profile.authId,
     'Role Request': ACTION_ROLES[action],
   };
-  const idx = json.users.data.findIndex((u) => u.Id === entry.Id);
-  if (idx === -1) json.users.data.unshift(entry);
-  else json.users.data[idx] = entry;
+  json.users.data = [entry, ...json.users.data.filter((u) => u.Email !== entry.Email)];
 
   const postResp = await source.save({ org, site, path, body: JSON.stringify(json) });
 
