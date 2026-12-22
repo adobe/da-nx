@@ -86,7 +86,7 @@ Failures are logged to the console and do not emit a version-created event.
 
 ## Request access
 
-After a `401` or `403` the dialog shows **Request access**. `requestAemRole` (`nx2/utils/aem-preview-publish.js`) files the request, and an admin approves or denies it in the [AEM Permissions app](https://da.live/apps/aem-permissions).
+After a `403` the dialog shows **Request access**. `requestAemRole` (`nx2/utils/aem-preview-publish.js`) files the request, and an admin approves or denies it in the [AEM Permissions app](https://da.live/apps/aem-permissions).
 
 | Site    | Stored in                                                    | Preview        | Publish         |
 | ------- | ------------------------------------------------------------ | -------------- | --------------- |
