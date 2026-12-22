@@ -108,7 +108,7 @@ describe('media library source access', () => {
       expect(calls.filter((c) => c.url === ping)).to.have.length(3);
     });
 
-    it('falls back to DA like main when the ping keeps failing, and keeps that answer', async () => {
+    it('reports a busy site and saves nothing when the ping keeps failing, then pings again', async () => {
       const org = uniqueOrg('hlx6');
       const ping = `${HLX_ADMIN}/ping/${org}/site`;
       const unavailable = () => new Response('', { status: 503 });
@@ -116,20 +116,32 @@ describe('media library source access', () => {
         unavailable, unavailable, unavailable,
       ])]]);
 
-      await withRetryWaits(() => saveSource({ path: `/${org}/site/.da/x.json`, json: '{}' }));
+      const error = await withRetryWaits(
+        () => saveSource({ path: `/${org}/site/.da/x.json`, json: '{}' }).catch((e) => e),
+      );
 
-      expect(calls.filter((c) => c.url === ping)).to.have.length(3);
-      expect(calls.filter((c) => !c.url.startsWith(`${HLX_ADMIN}/ping/`)).map((c) => c.url))
-        .to.deep.equal([`${DA_ADMIN}/source/${org}/site/.da/x.json`]);
-      expect(await isHlx6(org, 'site')).to.be.false;
-      expect(calls.filter((c) => c.url === ping)).to.have.length(3);
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(calls.map((c) => c.url)).to.deep.equal([ping, ping, ping]);
+      expect(await isHlx6(org, 'site')).to.be.true;
+      expect(calls.filter((c) => c.url === ping)).to.have.length(4);
     });
 
-    it('falls back to DA after a network error on the ping', async () => {
+    it('reports a busy site when the ping stays rate limited', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([[`${HLX_ADMIN}/ping/${org}/site`, () => new Response('', { status: 429 })]]);
+
+      const error = await withRetryWaits(() => isHlx6(org, 'site').catch((e) => e));
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reports a busy site after a network error on the ping', async () => {
       const org = uniqueOrg('hlx6');
       stubFetch([[`${HLX_ADMIN}/ping/${org}/site`, () => { throw new TypeError('Failed to fetch'); }]]);
 
-      expect(await withRetryWaits(() => isHlx6(org, 'site'))).to.be.false;
+      const error = await withRetryWaits(() => isHlx6(org, 'site').catch((e) => e));
+
+      expect(error.code).to.equal('RATE_LIMITED');
     });
 
     it('treats a 403 ping as legacy DA without retrying', async () => {
@@ -285,6 +297,37 @@ describe('media library source access', () => {
       expect(JSON.parse(writes[0].opts.body).data).to.deep.equal([{ locked: false }]);
     });
 
+    it('reports a lock read that fails with a 5xx as a busy site, and takes no lock', async () => {
+      const org = uniqueOrg('hlx6');
+      const lockUrl = `${AEM}/${org}/sites/site/source/.da/media-insights/index-lock.json`;
+      const calls = stubFetch([[lockUrl, () => new Response('', { status: 503 })]]);
+
+      const error = await buildMediaIndex(`/${org}/site`, org, 'site', 'main').catch((e) => e);
+
+      expect(error.code).to.equal('RATE_LIMITED');
+      expect(calls.filter((c) => c.url === lockUrl).map((c) => c.opts.method || 'GET'))
+        .to.deep.equal(['GET']);
+    });
+
+    it('reports a legacy DA lock read that fails with a 5xx as a busy site', async () => {
+      const org = uniqueOrg('legacy');
+      stubFetch([[`${DA_ADMIN}/source/${org}/site/.da/media-insights/index-lock.json`, () => new Response('', { status: 503 })]]);
+
+      const error = await checkIndexLock(`/${org}/site`).catch((e) => e);
+
+      expect(error.code).to.equal('RATE_LIMITED');
+    });
+
+    it('reads a missing lock as no lock', async () => {
+      const org = uniqueOrg('hlx6');
+      stubFetch([]);
+
+      const lock = await checkIndexLock(`/${org}/site`);
+
+      expect(lock.exists).to.be.false;
+      expect(lock.locked).to.be.false;
+    });
+
     it('still deletes the legacy DA lock', async () => {
       const org = uniqueOrg('legacy');
       const lockUrl = `${DA_ADMIN}/source/${org}/site/.da/media-insights/index-lock.json`;
@@ -369,32 +412,22 @@ describe('media library source access', () => {
       expect(result.error).to.include('Site not found');
     });
 
-    it('validates against the DA listing when the site check fails', async () => {
+    it('reports a busy site, without asking DA, when the site check fails', async () => {
       const org = uniqueOrg('hlx6');
-      const calls = stubFetch([
-        [`${HLX_ADMIN}/ping/${org}/site`, () => new Response('', { status: 500 })],
-        [`${DA_ADMIN}/list/${org}/site/`, () => json([{ name: 'index', ext: 'html', path: `/${org}/site/index.html` }])],
-      ]);
+      const ping = `${HLX_ADMIN}/ping/${org}/site`;
+      const calls = stubFetch([[ping, () => new Response('', { status: 503 })]]);
 
-      const result = await withRetryWaits(() => validateSitePath(`/${org}/site`));
+      const site = await withRetryWaits(() => validateSitePath(`/${org}/site`));
+      const folder = await withRetryWaits(() => validateSitePath(`/${org}/site/drafts`));
 
-      expect(result).to.deep.equal({ valid: true, org, repo: 'site' });
-      expect(calls.filter((c) => !c.url.startsWith(`${HLX_ADMIN}/ping/`)).map((c) => c.url))
-        .to.deep.equal([`${DA_ADMIN}/list/${org}/site/`]);
-    });
-
-    it('reports a Helix 6 site as not found when its check fails and DA has nothing', async () => {
-      const org = uniqueOrg('hlx6');
-      const calls = stubFetch([
-        [`${HLX_ADMIN}/ping/${org}/site`, () => { throw new TypeError('Failed to fetch'); }],
-        [`${DA_ADMIN}/list/${org}/site/`, () => json([])],
-      ]);
-
-      const result = await withRetryWaits(() => validateSitePath(`/${org}/site`));
-
-      expect(result.valid).to.equal(false);
-      expect(result.error).to.include('Site not found');
-      expect(calls.filter((c) => c.url.startsWith(AEM))).to.have.length(0);
+      const busySite = {
+        valid: false,
+        error: "This site is busy or can't be reached right now.",
+        suggestion: 'Refresh the page in a minute.',
+      };
+      expect(site).to.deep.equal(busySite);
+      expect(folder).to.deep.equal(busySite);
+      expect(calls.filter((c) => c.url !== ping)).to.have.length(0);
     });
 
     it('validates a Helix 6 folder against its parent listing', async () => {
