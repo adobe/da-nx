@@ -52,7 +52,7 @@ const compilePattern = (pattern) => {
       wildcards: 0,
     };
   }
-  const segments = pattern.split('/')
+  const segments = pattern.replace(/\/+$/, '').split('/')
     .map((segment) => (segment === GLOBSTAR ? segment : segment.replace(/\*+/g, WILDCARD)))
     .filter((segment, i, all) => !(segment === GLOBSTAR && all[i - 1] === GLOBSTAR));
   const source = segments

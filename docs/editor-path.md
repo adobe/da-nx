@@ -9,7 +9,8 @@
 ```
 
 - Split at the first `=`; the editor URL may contain `=`, `#` and `@`.
-- Everything after `=` is split at `|`: editor URL, icon URL (e.g. `/icons/types.svg#product`) and a free-form label. A label may contain `|`.
+- Everything after `=` is split at `|`: editor URL, icon URL and a free-form label. A label may contain `|`.
+- The icon is an image URL, either a full URL on any host or a path. SVG and other image formats (PNG, WebP, …) work. A path starting with `/` resolves against the app's origin (da.live), not the customer's site; use a full URL for icons hosted on the site. A `#symbol` fragment (e.g. `/icons/types.svg#product`) selects a sprite symbol and only works for same-origin SVGs.
 - Every field is trimmed. The icon and label are optional and independent (`=/form#||Product` sets only a label). An empty field is `undefined`; callers fall back to their default presentation for the resolved editor or file extension.
 - A rule with an empty editor still wins its paths; `getConfiguredEditor` then returns the caller's default editor. Fields are not merged with less specific rules.
 - Values without `=` are ignored.
@@ -26,6 +27,7 @@ Patterns are full `/org/site/...` paths.
 | `/**` as a whole segment | Zero or more segments. A trailing `/forms/**` matches `/forms` itself and all descendants; `/org/**/forms/*` matches `/org/forms/doc` and `/org/a/b/forms/doc`. |
 
 - Patterns with a wildcard match the whole path; add `/**` to include descendants.
+- Trailing slashes are removed from patterns with a wildcard before matching and ranking, so `/o/s/forms/**/` behaves like `/o/s/forms/**`. Patterns without a wildcard keep them: `/o/s/forms/` matches `/o/s/forms/doc` but not `/o/s/formsx/doc` or `/o/s/forms`.
 - `**` inside a segment (`a**b`) behaves like `*`. Repeated `*` and repeated `/**` collapse.
 - All other characters, including regex syntax, match literally.
 
@@ -42,6 +44,6 @@ With only literal patterns this is the legacy "longest prefix wins, first on a t
 
 ## API
 
-- `parseEditorPathRule(value)` → `{ pattern, editor, icon, label }` or `undefined`.
+- `parseEditorPathRule(value)` → `{ pattern, editor, icon, label }` or `undefined`. `pattern` is the trimmed pattern as written, including any trailing slash.
 - `compileEditorPathRules(editorConfs)` parses, compiles and sorts the rules once and returns `resolve(path)` → the frozen winning rule `{ pattern, editor, icon, label }` or `undefined`. Use it when resolving many paths, e.g. a listing.
 - `getConfiguredEditor(path, editorConfs, defaultEditor)` → the winning rule's editor URL, or `defaultEditor`.
