@@ -84,7 +84,7 @@ export async function getUrls(
     };
 
     // Fetch the content and add DNT
-    const fetchUrl = async (url) => {
+    const readUrl = async (url) => {
       const resp = await getSource(`/${org}/${site}${url.daDestPath}`, { noCache: true })
         .catch((error) => ({ error }));
       if (!resp.ok) {
@@ -97,7 +97,7 @@ export async function getUrls(
       if (content.includes('da-diff-added') || content.includes('da-diff-deleted')
         // TODO: Remove da-loc-* once we've migrated all regional edits to the new loc tags
         || content.includes('da-loc-added') || content.includes('da-loc-deleted')) {
-        url.error = `${url.daBasePath} has unmerged changes. Please resolve before translating.`;
+        url.error = `${url.daDestPath} has unmerged changes. Please resolve before translating.`;
         return;
       }
 
@@ -114,8 +114,16 @@ export async function getUrls(
           };
           url.content = await connector.dnt.addDnt(content, config, dntOpts);
         } catch (error) {
-          url.error = `Error adding DNT to ${url.daBasePath} - ${error.message}`;
+          url.error = `Error adding DNT to ${url.daDestPath} - ${error.message}`;
         }
+      }
+    };
+
+    const fetchUrl = async (url) => {
+      try {
+        await readUrl(url);
+      } catch (error) {
+        url.error = `Error fetching content from ${url.daDestPath} - ${error.message}`;
       }
     };
 
@@ -359,15 +367,16 @@ export async function sendAllForTranslation(conf, connector) {
  *  are not mutated (this function builds its own `options` override).
  * @param {Object} connector - The active loc connector.
  * @param {Object} lang - The dependent language to submit; mutated in
- *  place (`translation.status`, and `waitingFor` is deleted). Both are
- *  restored if the connector reports an error or throws and leaves the
- *  language `not started` or `error` without setting `submissionFailed`.
+ *  place (`translation.status`, and `waitingFor` is deleted) only when sent.
+ *  Both are restored if the connector reports an error or throws and leaves
+ *  the language `not started` or `error` without setting `submissionFailed`.
  * @param {Object[]} originalUrls - The project's full supplied urls.
  * @param {string} [sourceLocation] - The project's default source
  *  location, the fallback prefix when a url is under no configured source.
  *  Each url is de-prefixed by its own source location (`conf.sourceLocations`)
  *  before re-prefixing with the dependent language's own source location.
- * @returns {Promise<void>}
+ * @returns {Promise<{ errors: Object[] }|undefined>} `{ errors }` (urls with
+ *  `.error`) when any source page can't be used, leaving the language waiting.
  */
 async function sendLanguageForTranslation(conf, connector, lang, originalUrls, sourceLocation) {
   const { waitingFor } = lang;
@@ -381,7 +390,7 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     if (!prefix || prefix === '/') return url;
     return { ...url, suppliedPath: path.startsWith(prefix) ? path.slice(prefix.length) : path };
   });
-  const { org, site } = conf;
+  const { org, site, snapshot } = conf;
   const { urls } = await getUrls(
     org,
     site,
@@ -390,14 +399,11 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     newSourceLocation,
     baseUrls,
     true,
+    snapshot,
   );
+  const errors = urls.filter((url) => url.error);
+  if (errors.length) return { errors };
   const { sendMessage, saveState } = conf.actions;
-  const unread = urls.filter((url) => url.error);
-  if (unread.length) {
-    const reasons = unread.map((url) => url.error).join(', ');
-    sendMessage({ text: `Unable to submit ${lang.name}: ${reasons}`, type: 'error' });
-    return;
-  }
   lang.translation.status = 'not started';
   delete lang.waitingFor;
 
@@ -441,6 +447,7 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     lang.translation.status = 'waiting';
     lang.waitingFor = waitingFor;
   }
+  return undefined;
 }
 
 export async function checkWaitingLanguages(conf, connector, originalUrls, originalSourceLocation) {
@@ -454,7 +461,19 @@ export async function checkWaitingLanguages(conf, connector, originalUrls, origi
     }
   }
 
+  const errors = [];
   for (const lang of readyLangs) {
-    await sendLanguageForTranslation(conf, connector, lang, originalUrls, originalSourceLocation);
+    const { name, waitingFor } = lang;
+    const result = await sendLanguageForTranslation(
+      conf,
+      connector,
+      lang,
+      originalUrls,
+      originalSourceLocation,
+    );
+    result?.errors?.forEach(({ error }) => {
+      errors.push({ error: `${name} is waiting on ${waitingFor.name}: ${error}` });
+    });
   }
+  return { errors };
 }
