@@ -75,6 +75,39 @@ describe('quick-edit split view scroll sync', () => {
     }
   });
 
+  const inputAtAfterScroll = async (release) => {
+    const { port1, port2 } = new MessageChannel();
+    const ctx = { port: port2 };
+    try {
+      const initial = nextMessage(port1, 'scroll-change');
+      setupScrollReport(ctx);
+      await initial;
+      window.dispatchEvent(new PointerEvent('pointerdown'));
+      const pressedAt = Date.now();
+      release();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      const scrolled = nextMessage(port1, 'scroll-change');
+      window.scrollTo(0, 700);
+      return (await scrolled).inputAt - pressedAt;
+    } finally {
+      ctx.stopScrollReport?.();
+      port1.close();
+      port2.close();
+    }
+  };
+
+  ['pointerup', 'pointercancel', 'blur'].forEach((type) => {
+    it(`stops counting scrolling as input after ${type}`, async () => {
+      const release = () => window.dispatchEvent(new Event(type));
+      expect(await inputAtAfterScroll(release)).to.be.at.most(0);
+    });
+  });
+
+  it('counts scrolling as input while the pointer is held, also when an element loses focus', async () => {
+    const blurElement = () => document.querySelector('h1').dispatchEvent(new FocusEvent('blur'));
+    expect(await inputAtAfterScroll(blurElement)).to.be.at.least(15);
+  });
+
   it('reports over the INIT port and scrolls to anchored SCROLL_TO_POS requests', async () => {
     const url = window.location.href;
     const channel = new MessageChannel();
@@ -89,12 +122,21 @@ describe('quick-edit split view scroll sync', () => {
       }));
       expect((await report).anchors).to.have.length(3);
 
+      window.dispatchEvent(new PointerEvent('pointerdown'));
+      const pressedAt = Date.now();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
       const moved = nextMessage(channel.port1, 'scroll-change');
       channel.port1.postMessage({
         type: 'scroll-to-pos',
         payload: { proseIndex: 100, offset: 200, align: 'top' },
       });
-      expect((await moved).scrollY).to.equal(1600);
+      const { scrollY, inputAt } = await moved;
+      expect(scrollY).to.equal(1600);
+      expect(inputAt).to.be.at.most(pressedAt);
+
+      const dragged = nextMessage(channel.port1, 'scroll-change');
+      window.scrollTo(0, 1500);
+      expect((await dragged).inputAt).to.be.above(pressedAt);
     } finally {
       channel.port1.close();
       channel.port2.close();
