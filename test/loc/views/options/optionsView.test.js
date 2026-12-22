@@ -17,6 +17,7 @@ const translateConfig = {
       { key: 'translation.service.custom.option.Template', value: 'Standard | Rush' },
       { key: 'translation.service.custom.boolean.Review', value: 'false' },
       { key: 'translation.service.custom.textarea.Notes', value: '' },
+      { key: 'translation.service.custom.input.PO', value: '' },
     ],
   },
   languages: {
@@ -120,6 +121,7 @@ describe('nx-loc-options', () => {
         'translation.service.custom.option.Template': 'Rush',
         'translation.service.custom.boolean.Review': 'true',
         'translation.service.custom.textarea.Notes': 'Use the glossary.',
+        'translation.service.custom.input.PO': 'PO-7',
       },
       langs: [{ name: 'German', code: 'de', location: '/de', action: 'translate' }],
     });
@@ -129,5 +131,20 @@ describe('nx-loc-options', () => {
     expect(selectValue(el, 'translation.service.custom.option.Template')).to.equal('Rush');
     expect(field('sl-checkbox[name="translation.service.custom.boolean.Review"]').hasAttribute('checked')).to.equal(true);
     expect(field('sl-textarea[name="translation.service.custom.textarea.Notes"]').getAttribute('value')).to.equal('Use the glossary.');
+    expect(field('sl-input[name="translation.service.custom.input.PO"]').getAttribute('value')).to.equal('PO-7');
+  });
+
+  it('drops the saved due date when the field is cleared', async () => {
+    el = await renderOptions({
+      ...baseProject,
+      options: { 'project.due': '2099-01-15T09:30:00.000Z' },
+      langs: [{ name: 'German', code: 'de', location: '/de', action: 'translate' }],
+    });
+
+    const field = el.shadowRoot.querySelector('sl-input[name="project.due"]');
+    Object.assign(field, { name: 'project.due', value: '' });
+    field.dispatchEvent(new Event('change'));
+
+    expect(el._options).to.not.have.property('project.due');
   });
 });

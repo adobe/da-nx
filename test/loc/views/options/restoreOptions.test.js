@@ -140,6 +140,16 @@ describe('restoreOptions', () => {
     expect(restored).to.include(savedOptions);
   });
 
+  it('uses the default for a saved empty choice, which the select cannot show', () => {
+    const key = 'translation.service.custom.option.Template';
+    const restored = utils.restoreOptions({
+      options: { ...options, [key]: 'Standard' },
+      savedOptions: { [key]: '' },
+      config: { ...config, [key]: 'Standard | None=' },
+    });
+    expect(restored[key]).to.equal('Standard');
+  });
+
   it('ignores saved custom fields the config no longer offers', () => {
     const savedOptions = {
       'translation.service.custom.option.Template': 'Legacy',
