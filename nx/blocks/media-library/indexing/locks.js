@@ -10,7 +10,7 @@ import {
 } from '../core/source.js';
 import { createSheet } from './admin-api.js';
 import {
-  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
+  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError, isUnavailable,
 } from '../core/errors.js';
 import { getMessage } from '../core/messages.js';
 import { IndexFiles, IndexConfig, AEM_API_ORIGIN } from '../core/constants.js';
@@ -42,7 +42,7 @@ export async function checkIndexLock(sitePath) {
         mode: lockData.mode || '',
       };
     }
-    if (resp.status === 429) throw rateLimitedError(path);
+    if (isUnavailable(resp)) throw rateLimitedError(path);
   } catch (e) {
     if (e instanceof MediaLibraryError) throw e;
     return {

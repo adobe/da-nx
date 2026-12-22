@@ -2,6 +2,7 @@ import { daFetch } from './ims-adapter.js';
 import { DA_ADMIN, HLX_ADMIN } from '../../../utils/utils.js';
 import { AEM_API_ORIGIN } from './constants.js';
 import { sleep } from '../../../../nx2/utils/rate-limit.js';
+import { isUnavailable, rateLimitedError } from './errors.js';
 import {
   getSourceUrl,
   getListUrl,
@@ -9,20 +10,22 @@ import {
   toSaveOptions,
 } from './source-api.js';
 
-// The browser can't read admin's Retry-After (not CORS-exposed), so wait a fixed time.
+// Admin's Retry-After is a minute, too long to hold the page, so wait a short fixed time.
 const ADMIN_RETRY_WAIT_MS = 1000;
 
 async function fetchAdmin(url, retries = 2) {
   const resp = await daFetch(url);
-  if (!(resp.status === 429 || resp.status >= 500) || !retries) return resp;
+  if (!isUnavailable(resp) || !retries) return resp;
   await sleep(ADMIN_RETRY_WAIT_MS);
   return fetchAdmin(url, retries - 1);
 }
 
 // Ping like nx2 isHlx6, over the media library's daFetch so plugin-injected tokens work.
-// A failed ping means DA, which main always uses.
+// A busy or failing ping is an error, not DA: DA admin reads and writes the same index files
+// for a Helix 6 site, so a build through it would overwrite a good index.
 async function probe(org, site) {
   const ping = await fetchAdmin(`${HLX_ADMIN}/ping/${org}/${site}`);
+  if (isUnavailable(ping)) throw rateLimitedError(`/${org}/${site}`);
   return ping.headers.has('x-api-upgrade-available');
 }
 
@@ -32,7 +35,10 @@ export const isHlx6 = (() => {
   return (org, site) => {
     if (!org || !site) return Promise.resolve(false);
     const key = `/${org}/${site}`;
-    cache[key] ??= probe(org, site);
+    cache[key] ??= probe(org, site).catch((e) => {
+      delete cache[key];
+      throw e;
+    });
     return cache[key];
   };
 })();

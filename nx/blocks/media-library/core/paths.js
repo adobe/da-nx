@@ -169,6 +169,14 @@ export function resolveAbsolutePath(path, isFolder = false) {
   return `${basePath}${path}`;
 }
 
+function toFailedValidation(error) {
+  return {
+    valid: false,
+    error: error.message,
+    ...(error.code === ErrorCodes.RATE_LIMITED ? { suggestion: getMessage('SITE_BUSY_HINT') } : {}),
+  };
+}
+
 // Validates sitePath exists via DA or the Helix 6 source bus; returns org, repo, or throws.
 export async function validateSitePath(sitePath) {
   if (!sitePath) {
@@ -235,7 +243,7 @@ export async function validateSitePath(sitePath) {
 
       return { valid: false, error: `Validation failed: ${listing.status}` };
     } catch (error) {
-      return { valid: false, error: error.message };
+      return toFailedValidation(error);
     }
   }
 
@@ -321,6 +329,6 @@ export async function validateSitePath(sitePath) {
 
     return { valid: true, org, repo };
   } catch (error) {
-    return { valid: false, error: error.message };
+    return toFailedValidation(error);
   }
 }

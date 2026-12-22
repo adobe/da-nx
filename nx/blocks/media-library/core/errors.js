@@ -48,6 +48,9 @@ export function logMediaLibraryError(code, details = {}) {
   console.error(parts.join(' '));
 }
 
+// The service is busy or failing, so its answer says nothing about the site.
+export const isUnavailable = ({ status }) => status === 429 || status >= 500;
+
 export function rateLimitedError(path) {
   logMediaLibraryError(ErrorCodes.RATE_LIMITED, { path });
   return new MediaLibraryError(ErrorCodes.RATE_LIMITED, getMessage('SITE_BUSY'), { path });
