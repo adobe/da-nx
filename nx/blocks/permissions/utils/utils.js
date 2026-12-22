@@ -2,6 +2,7 @@ import { AEM_ORIGIN, DA_ORIGIN } from '../../../../nx2/public/utils/constants.js
 import {
   AEM_API, daFetch, isHlx6, source,
 } from '../../../../nx2/utils/api.js';
+import { accessRequests } from '../../../../nx2/utils/access-requests.js';
 
 // See: https://www.aem.live/docs/authentication-setup-authoring
 const AEM_ROLES = ['admin', 'basic_author', 'basic_publish', 'author', 'publish', 'develop', 'config', 'config_admin', 'view'];
@@ -75,31 +76,50 @@ function saveRequests({ org, site, json }) {
   return daFetch({ url: `${DA_ORIGIN}/source/${org}${REQUESTS_PATH}`, opts: { method: 'POST', body: formData } });
 }
 
-export async function getDaUsers(path) {
-  const { org, site } = pathToDetails(path);
+// Build from present parts only; an empty string lets user.js fall back
+// to the email (a template literal would yield "undefined undefined").
+const getDisplayName = (...names) => names.filter(Boolean).join(' ');
+
+async function getSheetUsers({ org, site, hlx6 }) {
   const resp = await fetchRequests({ org, site });
   if (!resp.ok) return [];
-  const hlx6 = await isHlx6(org, site);
   return (await resp.json()).users?.data.map((user) => {
-    const formatted = {
-      // Build from present parts only; an empty string lets user.js fall back
-      // to the email (a template literal would yield "undefined undefined").
-      displayName: [user['First Name'], user['Last Name']].filter(Boolean).join(' '),
+    const requested = (user['Role Request'] || '').split(',')
+      .map((role) => role.trim())
+      .filter(Boolean);
+    return {
+      displayName: getDisplayName(user['First Name'], user['Last Name']),
       email: user.Email,
       id: user.Id,
-    };
-
-    if (user['Role Request']) {
-      const requested = user['Role Request'].split(',').map((role) => role.trim());
-      formatted.requested = hlx6
+      requested: hlx6
         ? [...new Set(requested.map((role) => HLX6_ROLES[role] ?? role))]
-        : requested;
-    } else {
-      formatted.requested = [];
-    }
-
-    return formatted;
+        : requested,
+    };
   }) || [];
+}
+
+export async function getDaUsers(path) {
+  const { org, site } = pathToDetails(path);
+  const hlx6 = Boolean(site) && await isHlx6(org, site);
+  if (!hlx6) return getSheetUsers({ org, site });
+
+  const [resp, sheetUsers] = await Promise.all([
+    accessRequests.list({ org, site }),
+    getSheetUsers({ org, site, hlx6 }),
+  ]);
+  if (!resp.ok) {
+    const message = `Requests for ${path} could not be loaded.`;
+    return { error: true, status: resp.status, message };
+  }
+
+  const users = (await resp.json()).requests.map(({ email, firstName, lastName, role }) => ({
+    displayName: getDisplayName(firstName, lastName),
+    email,
+    id: email,
+    requested: [role],
+  }));
+  const isStored = ({ email }) => users.some((user) => user.email === email);
+  return [...users, ...sheetUsers.filter((user) => !isStored(user))];
 }
 
 async function fetchAemOrg(org) {
@@ -197,18 +217,29 @@ export function combineUsers(daUsers, aemUsers) {
   return combined;
 }
 
-export async function clearRequests(path, user) {
-  const { org, site } = pathToDetails(path);
+async function clearSheetRequests({ org, site, path, user }) {
   const resp = await fetchRequests({ org, site });
   if (!resp.ok) return handleError(resp.status, path);
   const json = await resp.json();
 
-  // Un-sanitized will be a capital Id as this is can be pasted from adminconsole CSV.
-  const daUser = json.users.data.find((userData) => userData.Id === user.id);
-  if (!daUser) return null;
-  daUser['Role Request'] = '';
+  // Un-sanitized will be a capital Email as this can be pasted from adminconsole CSV.
+  const daUsers = json.users.data.filter((data) => data.Email === user.email && data['Role Request']);
+  if (!daUsers.length) return null;
+  daUsers.forEach((daUser) => { daUser['Role Request'] = ''; });
 
   return saveRequests({ org, site, json });
+}
+
+export async function clearRequests(path, user) {
+  const { org, site } = pathToDetails(path);
+  if (!site || !await isHlx6(org, site)) return clearSheetRequests({ org, site, path, user });
+
+  const resp = await accessRequests.clear({ org, site, email: user.email });
+  if (!resp.ok) return resp;
+
+  // Requests from the previous editor are still in the sheet.
+  const sheetResp = await clearSheetRequests({ org, site, path, user });
+  return !sheetResp || sheetResp.status === 404 ? resp : sheetResp;
 }
 
 async function saveAndClear(path, user, href, json, method) {

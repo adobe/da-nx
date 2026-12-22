@@ -3,11 +3,15 @@
  * AEM admin preview / live (publish) flows aligned with da.live helpers.
  */
 import { HLX_ADMIN } from './utils.js';
-import { daFetch, aem, source } from './api.js';
+import {
+  daFetch, aem, isHlx6, source,
+} from './api.js';
+import { accessRequests } from './access-requests.js';
 
 const AEM_PERMISSION_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
 
 const ACTION_ROLES = { preview: 'basic_author', publish: 'basic_publish' };
+const HLX6_ACTION_ROLES = { preview: 'author', publish: 'publish' };
 
 async function fetchSidekickHosts(org, site) {
   const path = `/${org}/${site}/config.json`;
@@ -143,22 +147,7 @@ export async function runAemPreviewOrPublish({ aemPath, action, branch }) {
   return { ok: true, url };
 }
 
-/**
- * Writes a role-request entry for the current IMS user to the DA permission
- * requests file, so an admin can grant preview/publish access.
- * @param {string} org
- * @param {string} site
- * @param {string} action  'preview' | 'publish'
- * @returns {Promise<{ message: [string, string] }>}
- */
-export async function requestAemRole(org, site, action) {
-  const profile = await window.adobeIMS?.getProfile();
-  if (!profile) {
-    return {
-      message: ['Could not get user profile.', 'Please sign in and try again.'],
-    };
-  }
-
+async function saveRoleRequest({ org, site, action, profile }) {
   const path = '/.da/aem-permission-requests.json';
   let json = JSON.parse(AEM_PERMISSION_TPL);
   const getResp = await source.get({ org, site, path });
@@ -176,9 +165,31 @@ export async function requestAemRole(org, site, action) {
   };
   json.users.data = [entry, ...json.users.data.filter((u) => u.Email !== entry.Email)];
 
-  const postResp = await source.save({ org, site, path, body: JSON.stringify(json) });
+  return source.save({ org, site, path, body: JSON.stringify(json) });
+}
 
-  if (!postResp.ok) {
+/**
+ * Files a role request for the current IMS user, so an admin can grant
+ * preview/publish access: in the DA permission requests file, or on Helix 6
+ * with the publish requests worker.
+ * @param {string} org
+ * @param {string} site
+ * @param {string} action  'preview' | 'publish'
+ * @returns {Promise<{ message: [string, string] }>}
+ */
+export async function requestAemRole(org, site, action) {
+  const profile = await window.adobeIMS?.getProfile();
+  if (!profile) {
+    return {
+      message: ['Could not get user profile.', 'Please sign in and try again.'],
+    };
+  }
+
+  const resp = await isHlx6(org, site)
+    ? await accessRequests.create({ org, site, role: HLX6_ACTION_ROLES[action] })
+    : await saveRoleRequest({ org, site, action, profile });
+
+  if (!resp.ok) {
     return {
       message: ['Could not request permissions.', 'Please notify your administrator.'],
     };

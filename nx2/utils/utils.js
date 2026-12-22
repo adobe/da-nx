@@ -57,6 +57,12 @@ const DA_TRANSLATE_ENVS = {
   prod: 'https://translate.da.live',
 };
 
+const PUBLISH_REQUESTS_ENVS = {
+  local: 'http://localhost:8787',
+  stage: 'https://publish-requests-ci.aem-poc-lab.workers.dev',
+  prod: 'https://publish-requests.aem-poc-lab.workers.dev',
+};
+
 function getEnv(key, envs) {
   const params = new URLSearchParams(window.location.search);
   const query = params.get(key);
@@ -76,6 +82,7 @@ export const DA_PREVIEW = getEnv('da-preview', DA_LIVE_PREVIEW_ENVS);
 export const DA_ETC = getEnv('da-etc', DA_ETC_ENVS);
 export const DA_FEEDBACK = getEnv('da-feedback', DA_FEEDBACK_ENVS);
 export const DA_TRANSLATE = getEnv('da-translate', DA_TRANSLATE_ENVS);
+export const PUBLISH_REQUESTS = getEnv('publish-requests', PUBLISH_REQUESTS_ENVS);
 
 export const HLX_ADMIN = 'https://admin.hlx.page';
 export const AEM_API = 'https://api.aem.live';
@@ -89,6 +96,7 @@ export const ALLOWED_TOKEN = [
   AEM_API,
   HLX_ADMIN,
   DA_TRANSLATE,
+  PUBLISH_REQUESTS,
 ];
 
 const IMS_HASH_KEYS = ['access_token', 'old_hash', 'ld_hash'];

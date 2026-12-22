@@ -24,6 +24,7 @@ class NxPermissions extends LitElement {
     path: { attribute: false },
     _pathError: { state: true },
     _users: { state: true },
+    _requestsError: { state: true },
     _tokens: { state: true },
     _secrets: { state: true },
     _status: { state: true },
@@ -72,7 +73,8 @@ class NxPermissions extends LitElement {
       return;
     }
 
-    this._users = combineUsers(daUsers, aemUsers.users);
+    this._requestsError = daUsers.message;
+    this._users = combineUsers(daUsers.error ? [] : daUsers, aemUsers.users);
 
     this.requestUpdate();
   }
@@ -104,7 +106,7 @@ class NxPermissions extends LitElement {
     return html`
       <h2>Requests</h2>
       <div class="nx-permission-note">
-        <p><strong>Note:</strong> No new permission requests.</p>
+        <p><strong>Note:</strong> ${this._requestsError || 'No new permission requests.'}</p>
         <p><a href="https://da.live/sheet#${this.path}/.da/aem-permission-requests" target="${this.path}/.da/aem-permission-requests">View user list</a>
       </div>
     `;
