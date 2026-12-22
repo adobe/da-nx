@@ -2,6 +2,7 @@ import { MESSAGE_TYPES } from '../../../../utils/message-types.js';
 
 const ANCHOR_SELECTOR = '[data-block-index], [data-prose-index]';
 const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+const RELEASE_EVENTS = ['pointerup', 'pointercancel'];
 const INPUT_OPTIONS = { capture: true, passive: true };
 
 const anchorIndex = (el) => Number(el.getAttribute('data-block-index') ?? el.getAttribute('data-prose-index'));
@@ -28,6 +29,7 @@ export function setupScrollReport(ctx) {
   ctx.stopScrollReport?.();
   let inputAt = 0;
   let pointerDown = false;
+  let ownScrollY;
   let frame;
 
   const send = () => {
@@ -48,24 +50,31 @@ export function setupScrollReport(ctx) {
     inputAt = Date.now();
     if (type === 'pointerdown') pointerDown = true;
   };
-  const onPointerUp = () => { pointerDown = false; };
+  const onRelease = () => { pointerDown = false; };
   const onScroll = () => {
-    if (pointerDown) inputAt = Date.now();
+    if (pointerDown && window.scrollY !== ownScrollY) inputAt = Date.now();
     report();
   };
 
   INPUT_EVENTS.forEach((type) => window.addEventListener(type, onInput, INPUT_OPTIONS));
-  window.addEventListener('pointerup', onPointerUp, true);
+  RELEASE_EVENTS.forEach((type) => window.addEventListener(type, onRelease, true));
+  // Not capturing: an element losing focus is no release.
+  window.addEventListener('blur', onRelease);
   window.addEventListener('scroll', onScroll, { passive: true });
   const observer = new ResizeObserver(report);
   observer.observe(document.body);
 
-  ctx.reportScroll = report;
+  // For scrolls made by code: a held pointer doesn't make them user input.
+  ctx.reportScroll = () => {
+    ownScrollY = window.scrollY;
+    report();
+  };
   ctx.stopScrollReport = () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
     INPUT_EVENTS.forEach((type) => window.removeEventListener(type, onInput, INPUT_OPTIONS));
-    window.removeEventListener('pointerup', onPointerUp, true);
+    RELEASE_EVENTS.forEach((type) => window.removeEventListener(type, onRelease, true));
+    window.removeEventListener('blur', onRelease);
     window.removeEventListener('scroll', onScroll);
   };
 }

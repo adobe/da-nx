@@ -124,8 +124,12 @@ function onMessage(e, ctx) {
   } else if (type === MESSAGE_TYPES.SET_COMMENT_MARKERS) {
     setCommentMarkers(payload, ctx);
   } else if (type === MESSAGE_TYPES.SCROLL_TO_POS) {
-    if (payload.align) scrollToAnchor(payload);
-    else scrollToProseIndex(payload.proseIndex);
+    if (payload.align) {
+      scrollToAnchor(payload);
+      ctx.reportScroll?.();
+    } else {
+      scrollToProseIndex(payload.proseIndex);
+    }
   } else if (type === MESSAGE_TYPES.SET_SELECTED_NODE) {
     setSelectedNode(payload.node, document, { scrollIntoView: payload.scrollIntoView });
   } else if (type === MESSAGE_TYPES.FOCUS_EDITOR) {

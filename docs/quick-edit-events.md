@@ -378,8 +378,9 @@ layout, so the iframe reports them and the host does the mapping (`src/scroll-sy
   `data-prose-index` elements that are rendered, as `[proseIndex, top]` in document
   coordinates; the host pairs them with the same positions in its doc editor. `inputAt` is
   the `Date.now()` of the last wheel, touch, key or pointer input in the iframe (a held
-  pointer counts while it scrolls, for scrollbar drags), so the host can tell user scrolling
-  from scrolling it caused itself.
+  pointer counts while it scrolls, for scrollbar drags, but not for scrolls made by
+  `SET_BODY` or `SCROLL_TO_POS` with `align`), so the host can tell user scrolling from
+  scrolling it caused itself.
 - `SCROLL_TO_POS` with `align: 'top' | 'bottom'` — host asks for an instant scroll that puts
   the anchor's top plus `offset` at that viewport edge. Without `align` it keeps the smooth
   comment scroll. Hosts send `align` only after the iframe sent `SCROLL_CHANGE`, so an older
