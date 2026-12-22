@@ -7,6 +7,8 @@ import { daFetch, aem, source } from './api.js';
 
 const AEM_PERMISSION_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
 
+const ACTION_ROLES = { preview: 'basic_author', publish: 'basic_publish' };
+
 async function fetchSidekickHosts(org, site) {
   const path = `/${org}/${site}/config.json`;
   const [owner, repo, ...parts] = path.slice(1).split('/');
@@ -165,11 +167,12 @@ export async function requestAemRole(org, site, action) {
   }
 
   const entry = {
-    Id: profile.userId,
     Email: profile.email,
-    Name: profile.displayName || profile.name,
-    Action: action,
-    Requested: new Date().toISOString(),
+    'First Name': profile.first_name,
+    'Last Name': profile.last_name,
+    'Country Code': '',
+    Id: profile.authId,
+    'Role Request': ACTION_ROLES[action],
   };
   const idx = json.users.data.findIndex((u) => u.Id === entry.Id);
   if (idx === -1) json.users.data.unshift(entry);
