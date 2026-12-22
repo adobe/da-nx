@@ -271,6 +271,44 @@ describe('google connector - partial failures', () => {
     expect(savedTo(save)).to.deep.equal(['/org/site/de/page-0.html']);
   });
 
+  const sendTwoLanguages = async (saveState) => {
+    const langs = [
+      { name: 'French', code: 'fr', location: '/fr' },
+      { name: 'German', code: 'de', location: '/de' },
+    ];
+    const [{ urls }] = makeLangsWithUrls(['<p>one</p>']);
+    let error;
+    try {
+      await sendAllLanguages({
+        ...project,
+        langs,
+        langsWithUrls: langs.map(({ code }) => ({ code, urls })),
+        options: {},
+        actions: { ...actions, saveState },
+      });
+    } catch (e) {
+      error = e;
+    }
+    return { error, statuses: langs.map(({ translation }) => translation?.status) };
+  };
+
+  it('sends the remaining languages after a failed project save', async () => {
+    const saveState = sinon.stub().resolves();
+    saveState.onFirstCall().rejects(new Error('Save failed (500)'));
+
+    const { error, statuses } = await sendTwoLanguages(saveState);
+
+    expect(statuses).to.deep.equal(['translated', 'translated']);
+    expect(error).to.equal(undefined);
+  });
+
+  it('reports a failed project save that no later save makes up for', async () => {
+    const { error, statuses } = await sendTwoLanguages(sinon.stub().rejects(new Error('Save failed (500)')));
+
+    expect(statuses).to.deep.equal(['translated', 'translated']);
+    expect(error.message).to.equal('Save failed (500)');
+  });
+
   it('does not reuse results from another project with the same language', async () => {
     const lang = { name: 'French', code: 'fr', location: '/fr' };
     const otherLang = { ...lang };

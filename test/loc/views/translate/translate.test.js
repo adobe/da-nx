@@ -462,4 +462,54 @@ describe('NxLocTranslate - Google page errors', () => {
     expect(german.copy).to.deep.equal({ saved: 3, status: 'complete' });
     expect(listedErrors(el)).to.deep.equal(['Error translating /page-1 to fr - 500']);
   });
+
+  it('copies all once an earlier source error is fixed', async () => {
+    const { el } = setup();
+    const german = { code: 'de', name: 'German', location: '/de', action: 'copy' };
+    el._copyLangs = [german];
+    el.project = {
+      org: 'org', site: 'site', title: 'Proj', options: el._options, urls: el._urls, langs: [german],
+    };
+    const fetched = (error) => {
+      const urls = el._urls.map((url) => ({ ...url, content: '<p>hi</p>', ...(error ? { error } : {}) }));
+      return async () => ({ langsWithUrls: [{ ...german, urls }], urls });
+    };
+    const overwrite = sinon.stub(copy, 'overwriteCopy').resolves({ ok: true });
+
+    el.fetchUrls = fetched('Error fetching content - 404');
+    await el.handleCopyAll();
+    expect(overwrite.called).to.equal(false);
+    expect(listedErrors(el)).to.have.lengthOf(3);
+
+    el.fetchUrls = fetched();
+    await el.handleCopyAll();
+    expect(overwrite.callCount).to.equal(3);
+    expect(listedErrors(el)).to.deep.equal([]);
+  });
+
+  it('clears earlier source errors when Translate all runs again', async () => {
+    const { el, conf } = setup();
+    el._urlErrors = [{ ...page(0), error: 'Error fetching content from /page-0 - 404' }];
+    el._service.connector.sendAllLanguages = async () => {};
+    el.getBaseTranslationConf = async () => ({ ...conf, langsWithUrls: [{ code: 'fr', urls: conf.urls }] });
+    el.checkAndSaveLangs = async () => {};
+
+    await el.handleSendAll();
+
+    expect(el._message?.type).to.not.equal('error');
+    expect(el._urlErrors).to.equal(undefined);
+  });
+
+  it('shows the message of a status check', async () => {
+    const { el, conf } = setup();
+    const message = { text: 'Duplicate the project.', type: 'error' };
+    el._service.connector.getStatusAll = async () => ({ message });
+    el.getBaseTranslationConf = async () => conf;
+    el.checkAndSaveLangs = async () => {};
+    el.handleSaveLangs = async () => {};
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.deep.equal(message);
+  });
 });
