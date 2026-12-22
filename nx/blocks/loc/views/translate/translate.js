@@ -261,6 +261,7 @@ class NxLocTranslate extends LitElement {
     }
     const { tracksProgress } = this;
     this._sendAllBusy = true;
+    this._urlErrors = undefined;
     this.handleMessage(undefined);
     if (tracksProgress) this.requestUpdate();
     try {
@@ -433,6 +434,7 @@ class NxLocTranslate extends LitElement {
 
   async handleCopyAll() {
     this._copyAllBusy = true;
+    this._urlErrors = undefined;
     try {
       const { _copyLangs: langs } = this;
 

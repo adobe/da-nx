@@ -103,6 +103,7 @@ export async function sendAllLanguages({
   const sourceLocations = getProjectSourceLocations({ ...project, options, langs });
   const defaultLocation = options['source.language']?.location || '/';
 
+  let saveError;
   for (const lang of langs) {
     sendMessage({ text: `Sending ${lang.name} for translation.` });
     const sourceUrls = langsWithUrls.find(({ code }) => code === lang.code)?.urls;
@@ -122,8 +123,15 @@ export async function sendAllLanguages({
     };
     results.set(resultKey({ org, site, path }, lang), urls);
     sendMessage();
-    await saveState(undefined, { waitForSave: true });
+    // Each save writes the whole project, so a later one makes up for a failed one.
+    try {
+      await saveState(undefined, { waitForSave: true });
+      saveError = undefined;
+    } catch (error) {
+      saveError = error;
+    }
   }
+  if (saveError) throw saveError;
 }
 
 export async function getStatusAll({ langs, ...project }) {
