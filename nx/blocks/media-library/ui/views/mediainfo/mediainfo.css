@@ -610,11 +610,6 @@ dialog.modal-overlay::backdrop {
   margin-top: 8px;
 }
 
-.source-file-folder {
-  display: block;
-  font-size: 11px;
-}
-
 /* EXIF Section */
 .exif-section {
   padding: 0 24px 24px;

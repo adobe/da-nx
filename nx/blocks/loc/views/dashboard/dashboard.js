@@ -104,13 +104,15 @@ class NxLocDashboard extends LitElement {
     if (!this._projectData) {
       await this.getCurrentUser();
       this.abortCurrentAndGetNewController();
-      this._projectData = await createProjectData({
+      const projectData = await createProjectData({
         org: this.org,
         site: this.site,
         currentUser: this._currentUser,
         handleError: this.handleError.bind(this),
         initialSignal: this._dataAbortController.signal,
       });
+      if (this._error) throw new Error(this._error.message);
+      this._projectData = projectData;
     }
     await this.updateProjectsToDisplay();
   }
@@ -130,7 +132,7 @@ class NxLocDashboard extends LitElement {
     this._isLoading = true;
     this.shadowRoot.adoptedStyleSheets = [buttons, style];
     // not awaiting to not block UI
-    this.ensureInitialized();
+    this.ensureInitialized().catch(() => {});
   }
 
   disconnectedCallback() {
@@ -143,16 +145,21 @@ class NxLocDashboard extends LitElement {
 
   async ensureInitialized() {
     if (!this._initPromise) {
-      this._initPromise = this.initializeProjectsAndUser();
+      this._error = undefined;
+      this._initPromise = this.initializeProjectsAndUser().catch((error) => {
+        this._initPromise = undefined;
+        this._isLoading = false;
+        this._error ??= { message: error.message };
+        throw error;
+      });
     }
     await this._initPromise;
   }
 
   async handleFilterChange(filters) {
-    this.abortCurrentAndGetNewController();
-
     try {
       await this.ensureInitialized();
+      this.abortCurrentAndGetNewController();
       this._isLoading = true;
       await this._projectData.applyFilters(filters, this._dataAbortController.signal);
       this.updateShowRangeToFirstPage();
@@ -187,7 +194,7 @@ class NxLocDashboard extends LitElement {
       await this.updateProjectsToDisplay();
       this.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
-      this.setErrorMessage(`Failed to copy project: "${project.title}"`);
+      this.setErrorMessage(`Failed to copy project: "${project.title}" - ${e.message}`);
     } finally {
       this._isLoading = false;
     }
@@ -206,7 +213,7 @@ class NxLocDashboard extends LitElement {
       this.updateShowRangePreservingPage();
       await this.updateProjectsToDisplay();
     } catch (e) {
-      this.setErrorMessage(`Failed to archive project: "${project.title}"`);
+      this.setErrorMessage(`Failed to archive project: "${project.title}" - ${e.message}`);
     } finally {
       this._isLoading = false;
     }

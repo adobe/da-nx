@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { sendKeys } from '@web/test-runner-commands';
 import '../../../../../nx2/blocks/shared/popover/popover.js';
 
 async function settle(popover) {
@@ -100,5 +101,52 @@ describe('nx-popover content width', () => {
 
     expect(label.getClientRects()).to.have.length(1);
     expect(pop.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
+  });
+});
+
+describe('nx-popover inside a modal dialog', () => {
+  let dialog;
+  let anchor;
+  let pop;
+
+  beforeEach(async () => {
+    dialog = document.createElement('dialog');
+    anchor = document.createElement('button');
+    anchor.textContent = 'Open';
+    pop = document.createElement('nx-popover');
+    pop.textContent = 'Menu';
+    dialog.append(anchor, pop);
+    document.body.append(dialog);
+    dialog.showModal();
+    anchor.focus();
+    await pop.updateComplete;
+  });
+
+  afterEach(() => {
+    dialog.remove();
+  });
+
+  it('closes only the popover on Escape, leaving the dialog open', async () => {
+    pop.show({ anchor });
+    await settle(pop);
+
+    await sendKeys({ press: 'Escape' });
+    await settle(pop);
+
+    expect(pop.open).to.equal(false);
+    expect(dialog.open).to.equal(true);
+  });
+
+  it('lets the next Escape close the dialog once the popover is closed', async () => {
+    pop.show({ anchor });
+    await settle(pop);
+    await sendKeys({ press: 'Escape' });
+    await settle(pop);
+    expect(pop.open).to.equal(false);
+    expect(dialog.open, 'dialog still open before the next Escape').to.equal(true);
+
+    await sendKeys({ press: 'Escape' });
+
+    expect(dialog.open).to.equal(false);
   });
 });
