@@ -11,6 +11,8 @@ import {
 } from '../../../nx/blocks/media-library/indexing/medialog.js';
 import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
 import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
+import { reconcileSourceAliases } from '../../../nx/blocks/media-library/indexing/worker/source-aliases.js';
+import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
@@ -101,7 +103,7 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result).to.have.lengthOf(1);
@@ -146,7 +148,7 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result.find((entry) => entry.hash === 'abc123')).to.include({
@@ -184,7 +186,7 @@ describe('medialog indexing', () => {
       try {
         const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
           imsToken: 'test',
-          daOrigin: 'https://admin.da.live',
+          sourceOrigin: 'https://admin.da.live',
           daEtcOrigin: 'https://etc.example',
         });
         expect(result[0].originalPath).to.equal(index[0].originalPath);
@@ -199,6 +201,7 @@ describe('medialog indexing', () => {
   it('allows incremental builds for existing indexes without alias-version metadata', async () => {
     const timestamp = Date.now();
     const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
+      if (url.includes('/ping/')) return new Response('');
       if (url.includes('index-meta.json')) {
         return Response.json({
           data: [{ lastFetchTime: timestamp, schemaVersion: 2, chunked: true, chunkCount: 1 }],
@@ -247,11 +250,34 @@ describe('medialog indexing', () => {
     try {
       const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
         imsToken: 'test',
-        daOrigin: 'https://admin.da.live',
+        sourceOrigin: 'https://admin.da.live',
         daEtcOrigin: 'https://etc.example',
       });
       expect(result[0].originalPath).to.equal('/media/test1.png');
       expect(result[0].displayName).to.equal('test1.png');
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  it('keeps source names on Helix 6 sites, whose uploads are not in the source bus', async () => {
+    const originalPath = JSON.stringify(['/media/test.png', '/media/test1.png']);
+    const index = [{
+      hash: 'abc123',
+      url: aliasEvents[0].path,
+      originalPath,
+      displayName: 'test.png',
+      doc: '',
+      type: 'image',
+    }];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async () => Response.json([]));
+    try {
+      const changed = await reconcileSourceAliases({
+        index, org, repo, sourceOrigin: AEM_API_ORIGIN, imsToken: 'test',
+      });
+      expect(changed).to.equal(0);
+      expect(fetchStub.called).to.equal(false);
+      expect(index[0].originalPath).to.equal(originalPath);
     } finally {
       fetchStub.restore();
     }
@@ -302,7 +328,7 @@ describe('medialog indexing', () => {
       try {
         const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
           imsToken: 'test',
-          daOrigin: 'https://admin.da.live',
+          sourceOrigin: 'https://admin.da.live',
           daEtcOrigin: 'https://etc.example',
         });
         expect(result).to.have.lengthOf(1);
@@ -395,6 +421,112 @@ describe('medialog indexing', () => {
     }];
     processStandaloneUploads(idx, medialogEntries, new Set(), org, repo);
     expect(idx[0].doc).to.equal('');
+  });
+
+  const editorUpload = {
+    operation: 'ingest',
+    path: 'https://main--blog--adobe.aem.page/media_abc123.png',
+    mediaHash: 'abc123',
+    contentType: 'image/png',
+    timestamp: 2,
+    user: 'author@example.com',
+  };
+
+  it('processStandaloneUploads keeps an upload without a name or page on Helix 6 sites only', () => {
+    const legacy = [];
+    expect(processStandaloneUploads(legacy, [editorUpload], new Set(), org, repo)).to.equal(0);
+    const hlx6 = [];
+    const added = processStandaloneUploads(hlx6, [editorUpload], new Set(), org, repo, {
+      sourceOrigin: AEM_API_ORIGIN,
+    });
+    expect(added).to.equal(1);
+    expect(hlx6[0]).to.include({
+      hash: 'abc123',
+      doc: '',
+      originalPath: '',
+      displayName: 'media_abc123.png',
+      user: 'author@example.com',
+      type: 'image',
+    });
+  });
+
+  it('processStandaloneUploads adds one row per upload and takes the name of a row with the same URL', () => {
+    const idx = [{
+      hash: 'abc123',
+      url: 'https://main--blog--adobe.aem.live/media_abc123.png',
+      doc: '/docs/a.md',
+      displayName: 'photo.png',
+      type: 'image',
+    }];
+    const added = processStandaloneUploads(
+      idx,
+      [editorUpload, { ...editorUpload, timestamp: 4 }],
+      new Set(),
+      org,
+      repo,
+      { sourceOrigin: AEM_API_ORIGIN },
+    );
+    expect(added).to.equal(1);
+    expect(idx[1]).to.include({ hash: 'abc123', doc: '', displayName: 'photo.png' });
+  });
+
+  it('buildPageMediaFromMedialog keeps an upload without a name or page on Helix 6 sites only', () => {
+    const unlink = { operation: 'unlink', path: '/docs/pic.png', timestamp: 3 };
+    const legacy = buildPageMediaFromMedialog([editorUpload, unlink], org, repo);
+    expect(legacy.standaloneBuffer).to.deep.equal([]);
+    const hlx6 = buildPageMediaFromMedialog(
+      [editorUpload, unlink],
+      org,
+      repo,
+      new Map(),
+      new Map(),
+      { sourceOrigin: AEM_API_ORIGIN },
+    );
+    expect(hlx6.standaloneBuffer).to.deep.equal([editorUpload]);
+  });
+
+  it('lists Helix 6 uploads and the media_ images of previewed pages in incremental builds', async () => {
+    const pageHash = '11168d4383ce0b85c3b9cc85a9ec14d758275e23c';
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('index-meta.json')) {
+        return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
+      }
+      if (url.includes('index.json')) return Response.json({ media: { data: [] } });
+      if (url.includes('/medialog/')) return Response.json({ entries: [editorUpload] });
+      if (url.includes('/log/')) {
+        return Response.json({
+          entries: [{
+            path: '/docs/a', method: 'POST', route: 'preview', timestamp: 3, status: 200, user: 'editor@example.com',
+          }],
+        });
+      }
+      if (url.startsWith('https://etc.example/cors')) {
+        return new Response(`![][image0]\n\n[logo](https://main--other--elsewhere.aem.page/media_${'2'.repeat(41)}.png)\n\n[image0]: ./media_${pageHash}.jpg#width=43\\&height=43\n`);
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const result = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, {
+        imsToken: 'test',
+        sourceOrigin: AEM_API_ORIGIN,
+        daEtcOrigin: 'https://etc.example',
+      });
+      expect(result.map(({
+        hash, doc, user, timestamp,
+      }) => ({
+        hash, doc, user, timestamp,
+      }))).to.have.deep.members([
+        {
+          hash: 'abc123', doc: '', user: 'author@example.com', timestamp: 2,
+        },
+        {
+          hash: pageHash, doc: '/docs/a.md', user: 'editor@example.com', timestamp: 3,
+        },
+      ]);
+    } finally {
+      fetchStub.restore();
+    }
   });
 
   it('removeOrOrphanMedia re-homes same-site row as unused', () => {
