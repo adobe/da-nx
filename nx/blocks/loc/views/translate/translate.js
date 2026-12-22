@@ -15,14 +15,19 @@ import { validateService, configErrorMessage } from '../../utils/validate-config
 const style = await loadStyle(import.meta.url);
 const spinnerStyle = await loadStyle(new URL('../../../../../nx2/styles/spinner.css', import.meta.url).href);
 
-const MAX_LISTED_SAVE_ERRORS = 5;
+const MAX_LISTED_ERRORS = 5;
+
+function limitErrorItems(items) {
+  const listed = items.slice(0, MAX_LISTED_ERRORS);
+  const more = items.length - MAX_LISTED_ERRORS;
+  if (more > 0) listed.push(`…and ${more} more.`);
+  return listed;
+}
 
 export function saveErrorsToError(errors) {
   if (errors.length === 1) return new Error(errors[0].text);
   const error = new Error(`${errors.length} items failed to save:`);
-  error.items = errors.slice(0, MAX_LISTED_SAVE_ERRORS).map(({ text }) => text);
-  const more = errors.length - MAX_LISTED_SAVE_ERRORS;
-  if (more > 0) error.items.push(`…and ${more} more.`);
+  error.items = limitErrorItems(errors.map(({ text }) => text));
   return error;
 }
 
@@ -30,6 +35,20 @@ function errorMessage(error) {
   const message = { text: error.message, type: 'error' };
   if (error.items?.length) message.items = error.items;
   return message;
+}
+
+function combineMessages(primary, secondary) {
+  if (!primary || primary === secondary) return secondary;
+  if (!secondary) return primary;
+  return {
+    text: primary.text,
+    type: primary.type === 'error' || secondary.type === 'error' ? 'error' : 'warning',
+    items: [...(primary.items ?? []), secondary.text, ...(secondary.items ?? [])],
+  };
+}
+
+function isProblemMessage(message) {
+  return message?.type === 'error' || message?.type === 'warning';
 }
 
 class NxLocTranslate extends LitElement {
@@ -305,6 +324,11 @@ class NxLocTranslate extends LitElement {
    */
   async runCheckAndSaveLangs(conf) {
     this.handleMessage({ text: 'Checking for languages to save' });
+    const messages = [];
+    const sendMessage = (message) => {
+      if (isProblemMessage(message)) messages.push(message);
+      this.handleMessage(message);
+    };
 
     const langsToSave = this._translateLangs.filter((lang) => lang.translation?.status === 'translated' || lang.translation?.status === 'complete');
 
@@ -312,19 +336,39 @@ class NxLocTranslate extends LitElement {
       this._options,
       { ...conf, langs: langsToSave },
       this._service.connector,
-      this.handleMessage.bind(this),
+      sendMessage,
     ) : undefined;
-    await checkWaitingLanguages(conf, this._service.connector, this._urls, this._options['source.language']?.location);
+    const waiting = await checkWaitingLanguages(
+      { ...conf, actions: { ...conf.actions, sendMessage } },
+      this._service.connector,
+      this._urls,
+      this._options['source.language']?.location,
+    );
 
     const pageErrors = this._service.connector.getPageErrors?.(conf);
     if (pageErrors) this._pageErrors = pageErrors.length ? pageErrors : undefined;
     const isPageError = (error) => pageErrors?.some((url) => (
       url.code === error.code && url.suppliedPath === error.suppliedPath));
     const saveErrors = saved?.errors.filter((error) => !isPageError(error));
-    if (saveErrors?.length) throw saveErrorsToError(saveErrors);
+    const connectorMessage = messages.reduce(combineMessages, undefined);
+    if (saveErrors?.length) {
+      const error = saveErrorsToError(saveErrors);
+      const message = combineMessages(errorMessage(error), connectorMessage);
+      error.items = message.items;
+      throw error;
+    }
+    if (waiting?.errors?.length) {
+      const errors = waiting.errors.map(({ error }) => error);
+      const message = {
+        text: errors.length === 1 ? errors[0] : `${errors.length} source page errors are blocking dependent languages:`,
+        type: 'error',
+      };
+      if (errors.length > 1) message.items = limitErrorItems(errors);
+      this.handleMessage(combineMessages(connectorMessage, message));
+      return;
+    }
 
-    // Keep a dependent-language submission error visible.
-    if (this._message?.type !== 'error') this.handleMessage(undefined);
+    this.handleMessage(connectorMessage);
   }
 
   /**
@@ -337,17 +381,23 @@ class NxLocTranslate extends LitElement {
     if (this._getStatusBusy || this.isBusy) return undefined;
     const { path } = this;
     this._getStatusBusy = true;
+    let statusMessage;
     try {
       const conf = await this.getBaseTranslationConf(false);
+      const previousMessage = this._message;
       const result = await this._service.connector.getStatusAll(
         removeWaitingLanguagesFromConf(conf),
       );
-      const statusError = this._message?.type === 'error' ? this._message : undefined;
+      const reportedMessage = this._message !== previousMessage && isProblemMessage(this._message)
+        ? this._message : undefined;
+      statusMessage = combineMessages(result?.message, reportedMessage);
       await this.checkAndSaveLangs(conf);
-      if (statusError && this._message?.type !== 'error') this.handleMessage(statusError);
-      if (result?.message) this.handleMessage(result.message);
+      this.handleMessage(combineMessages(
+        statusMessage,
+        isProblemMessage(this._message) ? this._message : undefined,
+      ));
     } catch (error) {
-      this.handleMessage(errorMessage(error));
+      this.handleMessage(combineMessages(statusMessage, errorMessage(error)));
     }
     // Persist status changes even when saving a language failed.
     try {
@@ -367,16 +417,26 @@ class NxLocTranslate extends LitElement {
     const controller = new AbortController();
     this._statusController = controller;
     this.requestUpdate();
+    let statusMessage;
     try {
       const conf = await this.getBaseTranslationConf(false);
+      const previousMessage = this._message;
       const result = await this._service.connector.getStatusAll(
         removeWaitingLanguagesFromConf(conf),
       );
+      const reportedMessage = this._message !== previousMessage && isProblemMessage(this._message)
+        ? this._message : undefined;
+      statusMessage = combineMessages(result?.message, reportedMessage);
       await this.checkAndSaveLangs(conf);
       await conf.actions.saveState(undefined, { waitForSave: true });
-      if (result?.message) this.handleMessage(result.message);
+      this.handleMessage(combineMessages(
+        statusMessage,
+        isProblemMessage(this._message) ? this._message : undefined,
+      ));
     } catch (error) {
-      if (!controller.signal.aborted) this.handleMessage(errorMessage(error));
+      if (!controller.signal.aborted) {
+        this.handleMessage(combineMessages(statusMessage, errorMessage(error)));
+      }
     } finally {
       this._getStatusBusy = false;
       this._statusController = undefined;
