@@ -10,12 +10,16 @@ import {
   Domains,
 } from '../core/constants.js';
 import { getExternalMediaTypeInfo } from '../core/media.js';
+import { isDeliveryStandaloneUrl } from '../core/urls.js';
 
 const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/gi;
 const MD_REF_DEF_RE = /^\[([^\]]+)\]:\s*(.+)$/gm; // Reference-style link definitions
 const MD_AUTOLINK_RE = /<(https?:\/\/[^>]+|\/[^>\s]*)>/g;
 const HTML_MEDIA_ATTR_RE = /<(?:img|video|audio|source|iframe)\b[^>]*\b(src|srcset|poster)=["']([^"']+)["'][^>]*>/gi;
 const HTML_ANCHOR_RE = /<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi;
+// Helix 6 pages reference media as ./media_<hash>; the media bus serves it from the root
+const MEDIA_BUS_REF_RE = /^\.\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
+const MEDIA_BUS_PATH_RE = /^\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
 
 /**
  * Normalizes path (removes query/hash, adds .md for pages)
@@ -96,7 +100,8 @@ function toPath(href) {
     return u; // Return as-is if not AEM domain
   } catch {
     // Not a valid URL, treat as relative path
-    return u.split('?')[0].split('#')[0];
+    const path = u.split('?')[0].split('#')[0];
+    return MEDIA_BUS_REF_RE.test(path) ? path.slice(1) : path;
   }
 }
 
@@ -200,6 +205,23 @@ export function extractImageUrls(content, isHtml = false) {
     urls
       .filter((u) => imagePattern.test(pathPart(u)) && !isExternalUrl(u))
       .map((u) => toPath(u)),
+  )];
+}
+
+/**
+ * Extract the site's own Helix 6 media bus references (./media_<hash>.<ext>,
+ * or the same on its aem.page or aem.live host) as root paths
+ */
+export function extractSiteMediaPaths({
+  content, isHtml = false, org, repo,
+}) {
+  const urls = extractUrls(content, isHtml);
+  const isSiteRef = (u) => u.startsWith('./') || isDeliveryStandaloneUrl(u, org, repo);
+  return [...new Set(
+    urls
+      .filter((u) => isSiteRef(u))
+      .map((u) => toPath(u))
+      .filter((p) => MEDIA_BUS_PATH_RE.test(p)),
   )];
 }
 
