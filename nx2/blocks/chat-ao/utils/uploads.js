@@ -1,11 +1,9 @@
 import { loadIms } from '../../../utils/ims.js';
+import { getOrgId } from '../../../utils/ims-org.js';
 import { resolveAoHttpBase } from '../coworker/endpoints.js';
 
 export { resolveAoHttpBase, resolveAoWsBase } from '../coworker/endpoints.js';
-
-export function getOrgId(projectedProductContext) {
-  return projectedProductContext?.find((p) => p.prodCtx?.owningEntity)?.prodCtx.owningEntity;
-}
+export { getOrgId };
 
 // Shared IMS -> {base, headers} composition every AO REST call needs.
 export async function aoContext() {
