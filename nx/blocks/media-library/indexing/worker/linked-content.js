@@ -194,7 +194,14 @@ export async function processLinkedContent(
     }
   });
 
-  const mediaReferences = reconcileMediaReferences({ index: updatedIndex, usageMap });
+  const mediaReferences = reconcileMediaReferences({
+    index: updatedIndex,
+    usageMap,
+    pageEvents: pages,
+    sourceOrigin: context?.sourceOrigin,
+    org,
+    repo,
+  });
   added += mediaReferences.added;
   removed += mediaReferences.removed;
 
