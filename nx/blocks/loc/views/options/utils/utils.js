@@ -256,7 +256,7 @@ export function restoreOptions({ options, savedOptions, config }) {
     items.forEach(({ name, values }) => {
       const key = `translation.service.custom.${type}.${name}`;
       const saved = savedOptions[key];
-      const offered = type !== 'option' || values.some(({ value }) => value === saved);
+      const offered = type !== 'option' || (saved && values.some(({ value }) => value === saved));
       if (saved !== undefined && offered) restored[key] = saved;
     });
   });
