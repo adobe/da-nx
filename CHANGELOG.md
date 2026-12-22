@@ -1,3 +1,10 @@
+# [1.85.0](https://github.com/adobe/da-nx/compare/v1.84.0...v1.85.0) (2026-12-22)
+
+
+### Features
+
+* **quick-edit:** report and follow split view scrolling ([#1178](https://github.com/adobe/da-nx/issues/1178)) ([447ab4e](https://github.com/adobe/da-nx/commit/447ab4e15d838496be3302cbccdcd67333aa196a))
+
 # [1.84.0](https://github.com/adobe/da-nx/compare/v1.83.1...v1.84.0) (2026-12-22)
 
 
