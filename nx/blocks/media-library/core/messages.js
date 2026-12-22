@@ -1,6 +1,9 @@
 const MESSAGES = {
   INDEX_PARSE_ERROR: "Your media results couldn't be loaded. It may be damaged or in an unexpected format. Try refreshing the page.",
   INDEX_LOAD_FAILED: 'Failed to load media index. Try again or run discovery.',
+  SITE_BUSY: "This site is busy or can't be reached right now.",
+  SITE_BUSY_HINT: 'Refresh the page in a minute.',
+  SITE_BUSY_PARTIAL: 'Some media is missing because this site is busy. Refresh the page in a minute.',
   INDEX_MISSING: 'Not discovered yet. Run discovery to get started.',
   INDEX_MISSING_HINT: 'Use Refresh to run discovery.',
   INDEX_MISSING_PLUGIN: 'No media index for this site yet.',
