@@ -147,4 +147,19 @@ describe('nx-loc-options', () => {
 
     expect(el._options).to.not.have.property('project.due');
   });
+
+  it('keeps a half-typed year in the due date field', async () => {
+    el = await renderOptions({
+      ...baseProject,
+      options: { 'project.due': '2099-01-15T09:30:00.000Z' },
+      langs: [{ name: 'German', code: 'de', location: '/de', action: 'translate' }],
+    });
+
+    const field = el.shadowRoot.querySelector('sl-input[name="project.due"]');
+    Object.assign(field, { name: 'project.due', value: '0002-01-15T09:30' });
+    field.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    expect(field.getAttribute('value')).to.equal('0002-01-15T09:30');
+  });
 });
