@@ -77,6 +77,18 @@ parallel one. If you do add a new key:
 
 ---
 
+### `INIT`
+
+`config.mountpoint` is the site's content source url (the sidekick's `contentSourceUrl`):
+`https://content.da.live/{org}/{site}/` on DA sites, `https://api.aem.live/{org}/sites/{site}/source`
+on hlx6 (source bus) sites. The portal reads org/site from either shape. A source bus site
+without a url (site config `content.source` is `{ type: 'sourcebus' }`) gets no mountpoint;
+the portal then uses `config.owner` / `config.repo` if nx2 `isHlx6` says the site is on
+Helix 6. It ignores `apiUpgrade`, which the sidekick also sends as `true` for most legacy sites.
+`isHlx6`, not the url shape, decides where the portal opens, uploads and previews the document.
+If the check fails, the portal uses the legacy DA and Helix admin APIs, as before Helix 6 support.
+Quick edit and the canvas both use the document's source URL as the collab room name.
+
 ### `DROP_TARGET`
 
 da-live owns drags that start in another iframe (extension SDK drags and the AEM
@@ -248,6 +260,14 @@ replacement, but deleting or changing the target image does. Replies echo
 upload. An out-of-date/missing index fails instead of choosing an image by URL.
 For older iframes, a URL-only request is accepted only when it identifies
 exactly one image.
+
+Both hosts use nx2 `source.uploadMedia` on Helix 6. On legacy DA, the standalone portal
+posts the multipart upload directly. Both reply with the url the upload returned:
+a `content.da.live` url on DA sites, a media bus url on hlx6 sites (usually
+relative, `./media_…`), which the iframe resolves against the page. In `SET_BODY` the
+standalone portal keeps `./media_` refs relative in `<img>`, `<source srcset>` and linked
+images (`<a data-edit-as="image">`), so the page resolves them against its own url like
+delivered html (da-live's `prose2aem` would otherwise point them at the portal's origin).
 
 Both hosts use `nx2/public/utils/quick-edit-images.js` for document versions,
 image-position resolution, and replacement after upload. It accepts the host's
