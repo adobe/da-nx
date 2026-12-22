@@ -64,7 +64,12 @@ const uniq = (label) => {
   return `${label}-${counter}`;
 };
 
-const PROFILE = { userId: 'uid-1', email: 'test@adobe.com', displayName: 'Test User' };
+const PROFILE = {
+  userId: 'uid-1', authId: 'auth-1', email: 'test@adobe.com', first_name: 'Test', last_name: 'User',
+};
+const REQUEST = {
+  Email: 'test@adobe.com', 'First Name': 'Test', 'Last Name': 'User', 'Country Code': '', Id: 'auth-1',
+};
 const permUrl = (org, site) => `${DA_ADMIN}/source/${org}/${site}/.da/aem-permission-requests.json`;
 const permCalls = (org, site) => calls.filter((c) => c.url === permUrl(org, site));
 const EMPTY_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
@@ -126,7 +131,7 @@ describe('aem-preview-publish.js', () => {
       const site = uniq('site');
       mockIms(PROFILE);
       const existing = JSON.parse(EMPTY_TPL);
-      existing.users.data.push({ Id: 'other-uid', Email: 'other@test.com', Action: 'preview' });
+      existing.users.data.push({ Id: 'other-uid', Email: 'other@test.com', 'Role Request': 'basic_author' });
 
       installFetch([
         new Response(JSON.stringify(existing), { status: 200 }),
@@ -144,9 +149,8 @@ describe('aem-preview-publish.js', () => {
       const text = await blob.text();
       const saved = JSON.parse(text);
 
-      // Verify new user entry for current userId
-      expect(saved.users.data.filter((u) => u.Id === PROFILE.userId)).to.have.length(1);
-      expect(saved.users.data.filter((u) => u.Id === PROFILE.userId)[0].Action).to.equal('preview');
+      // Verify new user entry for the current user
+      expect(saved.users.data[0]).to.deep.equal({ ...REQUEST, 'Role Request': 'basic_author' });
 
       // Verify existing other-uid entry is still present
       expect(saved.users.data.filter((u) => u.Id === 'other-uid')).to.have.length(1);
@@ -155,19 +159,19 @@ describe('aem-preview-publish.js', () => {
       expect(saved.users.data).to.have.length(2);
     });
 
-    it('updates existing entry in place (same userId)', async () => {
+    it('updates existing entry in place (same Id)', async () => {
       const org = uniq('org');
       const site = uniq('site');
       mockIms(PROFILE);
       const existing = JSON.parse(EMPTY_TPL);
-      existing.users.data.push({ Id: PROFILE.userId, Email: PROFILE.email, Action: 'old-action' });
+      existing.users.data.push({ ...REQUEST, 'Role Request': 'basic_author' });
 
       installFetch([
         new Response(JSON.stringify(existing), { status: 200 }),
         new Response('{}', { status: 200 }),
       ]);
 
-      await requestAemRole(org, site, 'preview');
+      await requestAemRole(org, site, 'publish');
 
       // Only one entry expected — verify by checking FormData blob content
       const [, postCall] = permCalls(org, site);
@@ -175,8 +179,7 @@ describe('aem-preview-publish.js', () => {
       const blob = formData.get('data');
       const text = await blob.text();
       const saved = JSON.parse(text);
-      expect(saved.users.data.filter((u) => u.Id === PROFILE.userId)).to.have.length(1);
-      expect(saved.users.data[0].Action).to.equal('preview');
+      expect(saved.users.data).to.deep.equal([{ ...REQUEST, 'Role Request': 'basic_publish' }]);
     });
 
     it('returns failure message when POST fails', async () => {
