@@ -1,6 +1,4 @@
-import { DA_ADMIN } from '../../../../../nx2/utils/utils.js';
 import { Queue } from '../../../../../nx2/public/utils/tree.js';
-import { daFetch } from '../../../../../nx2/utils/api.js';
 
 import {
   copy,
@@ -10,9 +8,25 @@ import {
   findSourceLocation,
   getProjectSourceLocations,
 } from '../../utils/utils.js';
+import { getSource } from '../../utils/source.js';
+import { isStructuredContent } from '../../dnt/structuredContent.js';
 import { MAX_CONCURRENT_READS, MAX_CONCURRENT_WRITES } from '../../project/index.js';
 
 let CONNECTOR;
+
+const parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+async function readSchema(org, site, name) {
+  const resp = await getSource(`/${org}/${site}/.da/forms/schemas/${name}.json`);
+  if (!resp.ok) throw new Error(`Can't read the schema ${name} (${resp.status}).`);
+  return resp.json();
+}
 
 export async function setupConnector(service) {
   const serviceName = service.name.toLowerCase().replaceAll(' ', '-');
@@ -54,14 +68,27 @@ export async function getUrls(
 
   // Only fetch the content if needed
   if (fetchContent) {
-    const config = await fetchConfig(org, site);
+    const config = connector ? await fetchConfig(org, site) : undefined;
+    if (config?.loadError) {
+      formattedUrls.forEach((url) => { url.error = config.loadError; });
+      return { urls: formattedUrls };
+    }
+    const schemas = new Map();
+    const getSchema = (content) => {
+      const json = parseJson(content);
+      if (!isStructuredContent(json)) return undefined;
+      const name = json.metadata?.schemaName;
+      if (!name) throw new Error('It has no schemaName in its metadata.');
+      if (!schemas.has(name)) schemas.set(name, readSchema(org, site, name));
+      return schemas.get(name);
+    };
 
     // Fetch the content and add DNT
-    const fetchUrl = async (url) => {
-      const opts = { headers: { 'Cache-Control': 'no-cache' } };
-      const resp = await daFetch({ url: `${DA_ADMIN}/source/${org}/${site}${url.daDestPath}`, opts });
+    const readUrl = async (url) => {
+      const resp = await getSource(`/${org}/${site}${url.daDestPath}`, { noCache: true })
+        .catch((error) => ({ error }));
       if (!resp.ok) {
-        url.error = `Error fetching content from ${url.daDestPath} - ${resp.status}`;
+        url.error = `Error fetching content from ${url.daDestPath} - ${resp.error?.message ?? resp.status}`;
         return;
       }
 
@@ -70,7 +97,7 @@ export async function getUrls(
       if (content.includes('da-diff-added') || content.includes('da-diff-deleted')
         // TODO: Remove da-loc-* once we've migrated all regional edits to the new loc tags
         || content.includes('da-loc-added') || content.includes('da-loc-deleted')) {
-        url.error = `${url.daBasePath} has unmerged changes. Please resolve before translating.`;
+        url.error = `${url.daDestPath} has unmerged changes. Please resolve before translating.`;
         return;
       }
 
@@ -81,11 +108,22 @@ export async function getUrls(
       url.content = content;
       if (connector) {
         try {
-          const dntOpts = { fileType, path: url.daBasePath.slice(snapshotPrefix.length) };
+          const schema = fileType === 'json' ? await getSchema(content) : undefined;
+          const dntOpts = {
+            fileType, path: url.daBasePath.slice(snapshotPrefix.length), ...(schema && { schema }),
+          };
           url.content = await connector.dnt.addDnt(content, config, dntOpts);
         } catch (error) {
-          url.error = `Error adding DNT to ${url.daBasePath} - ${error.message}`;
+          url.error = `Error adding DNT to ${url.daDestPath} - ${error.message}`;
         }
+      }
+    };
+
+    const fetchUrl = async (url) => {
+      try {
+        await readUrl(url);
+      } catch (error) {
+        url.error = `Error fetching content from ${url.daDestPath} - ${error.message}`;
       }
     };
 
@@ -261,7 +299,7 @@ export async function copySourceLangs(
 
     const copyFn = overwrite ? copy.overwriteCopy : copy.mergeCopy;
     const resp = await copyFn({ sourceContent: url.content, destination }, title);
-    url.status = resp.status;
+    url.saved = !!resp?.ok;
   };
 
   for (const [idx, lang] of langs.entries()) {
@@ -284,7 +322,7 @@ export async function copySourceLangs(
     });
 
     await Promise.allSettled(langUrls.map((url) => queue.push(url)));
-    const success = langUrls.filter((url) => url.status === 200).length;
+    const success = langUrls.filter((url) => url.saved).length;
     lang.copy = {
       saved: success,
       status: success === langUrls.length ? 'complete' : 'error',
@@ -329,15 +367,16 @@ export async function sendAllForTranslation(conf, connector) {
  *  are not mutated (this function builds its own `options` override).
  * @param {Object} connector - The active loc connector.
  * @param {Object} lang - The dependent language to submit; mutated in
- *  place (`translation.status`, and `waitingFor` is deleted). Both are
- *  restored if the connector reports an error or throws and leaves the
- *  language `not started` or `error` without setting `submissionFailed`.
+ *  place (`translation.status`, and `waitingFor` is deleted) only when sent.
+ *  Both are restored if the connector reports an error or throws and leaves
+ *  the language `not started` or `error` without setting `submissionFailed`.
  * @param {Object[]} originalUrls - The project's full supplied urls.
  * @param {string} [sourceLocation] - The project's default source
  *  location, the fallback prefix when a url is under no configured source.
  *  Each url is de-prefixed by its own source location (`conf.sourceLocations`)
  *  before re-prefixing with the dependent language's own source location.
- * @returns {Promise<void>}
+ * @returns {Promise<{ errors: Object[] }|undefined>} `{ errors }` (urls with
+ *  `.error`) when any source page can't be used, leaving the language waiting.
  */
 async function sendLanguageForTranslation(conf, connector, lang, originalUrls, sourceLocation) {
   const { waitingFor } = lang;
@@ -351,7 +390,7 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     if (!prefix || prefix === '/') return url;
     return { ...url, suppliedPath: path.startsWith(prefix) ? path.slice(prefix.length) : path };
   });
-  const { org, site } = conf;
+  const { org, site, snapshot } = conf;
   const { urls } = await getUrls(
     org,
     site,
@@ -360,11 +399,14 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     newSourceLocation,
     baseUrls,
     true,
+    snapshot,
   );
+  const errors = urls.filter((url) => url.error);
+  if (errors.length) return { errors };
+  const { sendMessage, saveState } = conf.actions;
   lang.translation.status = 'not started';
   delete lang.waitingFor;
 
-  const { sendMessage, saveState } = conf.actions;
   let failed = false;
 
   // Connectors persist the options they are given; keep the project's own source language.
@@ -405,6 +447,7 @@ async function sendLanguageForTranslation(conf, connector, lang, originalUrls, s
     lang.translation.status = 'waiting';
     lang.waitingFor = waitingFor;
   }
+  return undefined;
 }
 
 export async function checkWaitingLanguages(conf, connector, originalUrls, originalSourceLocation) {
@@ -418,7 +461,19 @@ export async function checkWaitingLanguages(conf, connector, originalUrls, origi
     }
   }
 
+  const errors = [];
   for (const lang of readyLangs) {
-    await sendLanguageForTranslation(conf, connector, lang, originalUrls, originalSourceLocation);
+    const { name, waitingFor } = lang;
+    const result = await sendLanguageForTranslation(
+      conf,
+      connector,
+      lang,
+      originalUrls,
+      originalSourceLocation,
+    );
+    result?.errors?.forEach(({ error }) => {
+      errors.push({ error: `${name} is waiting on ${waitingFor.name}: ${error}` });
+    });
   }
+  return { errors };
 }

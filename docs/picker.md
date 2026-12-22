@@ -149,6 +149,8 @@ presentation belongs in the consumer's stylesheet; the menu uses shared picker s
 | -------- | ----------- | ---------------------------------------------------------------------------------------- |
 | `change` | `{ value }` | Fired when the user clicks or keyboard-confirms an item. `value` matches the item field. In `multiple` mode: `{ value, values, selected }`. |
 
+The picker does not fire `close`. The `close` event from its internal popover stays inside the picker, so it never reaches a parent dialog that listens for `close`. If focus was in the list when it closes, focus returns to the trigger.
+
 ## Keyboard behaviour
 
 Arrow keys open the picker when focus is on the trigger. When open, arrow keys move focus between items, Enter selects the active item, and Escape closes the picker.

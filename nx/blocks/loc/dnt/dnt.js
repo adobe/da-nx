@@ -2,6 +2,7 @@ import decorateTable from './decorateTable.js';
 import parseQuery from './parseQuery.js';
 import { processAltText, resetAltText } from './processAltText.js';
 import { parseSheetRef } from './sheetRules.js';
+import { VALUE_SELECTOR } from './structuredContent.js';
 
 const DNT_ELEMENTS = ['code', 'body > .da-metadata'];
 
@@ -11,7 +12,7 @@ function removeDntAttributes(document) {
 }
 
 function makeHrefsRelative(document) {
-  const els = document.querySelectorAll('[href^="https://main--"]');
+  const els = document.querySelectorAll(`[href^="https://main--"]:not(${VALUE_SELECTOR} *)`);
   els.forEach((el) => {
     const url = new URL(el.href);
     el.href = `${url.pathname}${url.search}${url.hash}`;
@@ -33,7 +34,7 @@ export function makeIconSpans(html) {
 }
 
 export function resetIcons(doc) {
-  const icons = doc.querySelectorAll('span.icon');
+  const icons = doc.querySelectorAll(`span.icon:not(${VALUE_SELECTOR} *)`);
   icons.forEach((icon) => {
     const parent = icon.parentElement;
     const iconClass = [...icon.classList].find((cls) => cls.startsWith('icon-'));
@@ -45,7 +46,7 @@ export function resetIcons(doc) {
 }
 
 function resetHrefs(doc, org, repo) {
-  const anchors = doc.querySelectorAll('[href^="/"]');
+  const anchors = doc.querySelectorAll(`[href^="/"]:not(${VALUE_SELECTOR} *)`);
   anchors.forEach((a) => {
     const href = a.getAttribute('href');
     a.href = `https://main--${repo}--${org}.aem.page${href}`;
@@ -240,16 +241,17 @@ export async function removeDnt({ org, site, html, ext = 'html' }) {
  * @param {Object} [options] - Options.
  * @param {string} [options.fileType] - `html` (default) or `json`.
  * @param {string} [options.path] - Language-agnostic document path, used to match `/path` rules.
+ * @param {Object} [options.schema] - JSON schema of a structured content document.
  * @returns {Promise<string>} HTML with DNT markup applied.
  */
-export async function addDnt(inputText, config, { fileType = 'html', path } = {}) {
+export async function addDnt(inputText, config, { fileType = 'html', path, schema } = {}) {
   let html = inputText;
   const rules = parseConfig(config);
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('./json2html.js');
-    html = json2html(json, rules, path);
+    html = json2html(json, rules, { path, schema });
   }
 
   if (fileType === 'html') {
