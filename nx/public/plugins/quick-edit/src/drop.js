@@ -20,7 +20,8 @@ export function findDropAnchor({ main, target, y }) {
   const direct = hovered && main.contains(hovered) && getAnchor(hovered);
   const candidates = direct ? [direct] : [...main.querySelectorAll(INDEXED)]
     .map(getAnchor).filter(Boolean)
-    .filter(({ kind, index }, i, all) => kind !== all[i - 1]?.kind || index !== all[i - 1].index);
+    .filter(({ element, kind, index }, i, all) => !element.hasAttribute('data-fragment')
+      || kind !== all[i - 1]?.kind || index !== all[i - 1].index);
   if (!candidates.length) return { element: main, kind: 'main', index: 0, side: 'before' };
   return candidates.reduce((nearest, anchor) => {
     const rect = blockRect(anchor.element);

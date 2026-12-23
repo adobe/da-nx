@@ -33,11 +33,11 @@ const isLinkOnly = (a) => a.closest('[data-prose-index]')?.textContent.trim() ==
 function getSource(el) {
   if (el.matches('.fragment')) {
     const href = el.querySelector('a')?.getAttribute('href') || el.textContent.trim();
-    return { el, href, index: el.getAttribute('data-block-index') };
+    return { el, href, getIndex: () => el.getAttribute('data-block-index') };
   }
   const tracked = !el.closest('[data-block-index]') && isLinkOnly(el);
-  const index = tracked ? el.closest('[data-prose-index]').getAttribute('data-prose-index') : null;
-  return { el, href: el.getAttribute('href'), index };
+  const text = tracked ? el.closest('[data-prose-index]') : null;
+  return { el, href: el.getAttribute('href'), getIndex: () => text?.getAttribute('data-prose-index') ?? null };
 }
 
 function setIndex(el, index) {
@@ -46,20 +46,26 @@ function setIndex(el, index) {
 }
 
 // The source an insertion replaces: removed with it, around it, or removed next to it.
-function findSource({ target, removedNodes, previousSibling, nextSibling }) {
+function findSource({ target, removedNodes, previousSibling, nextSibling }, path) {
   const removed = [...removedNodes];
   const siblings = [previousSibling, nextSibling].filter(Boolean);
   const isGone = ({ el }) => !target.getRootNode().contains(el);
-  return loading.find(({ el }) => removed.some((node) => node.contains(el)))
-    ?? loading.find(({ el }) => el.contains(target))
-    ?? loading.find((source) => isGone(source)
-      && siblings.some((node) => node.contains(source.el)));
+  const found = [
+    ({ el }) => removed.some((node) => node.contains(el)),
+    ({ el }) => el.contains(target),
+    (source) => isGone(source) && siblings.some((node) => node.contains(source.el)),
+  ].map((matches) => loading.filter(matches)).find(({ length }) => length) ?? [];
+  if (found.length < 2) return found[0];
+  const samePath = found.filter(({ href }) => fragmentPath(href) === path);
+  return samePath.length === 1 ? samePath[0] : undefined;
 }
 
-function findOuterFragment({ target, removedNodes }) {
-  const [outer] = [...removedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE)
-    .flatMap((node) => within(node, '[data-fragment]'));
-  return outer ?? (target.closest?.('[data-fragment]'));
+function findOuterFragment({ target, removedNodes }, path) {
+  const hasLink = (el) => within(el, 'a[href]')
+    .some((a) => fragmentPath(a.getAttribute('href')) === path);
+  return [...removedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE)
+    .flatMap((node) => within(node, '[data-fragment]')).find(hasLink)
+    ?? target.closest?.('[data-fragment]');
 }
 
 // Scoped reloads move a source into a detached tree before it loads.
@@ -76,12 +82,14 @@ function indexInserted(records) {
     const added = [...record.addedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE)
       .flatMap((node) => within(node, '[data-fragment]'));
     if (!added.length) return;
-    const source = findSource(record);
-    const outer = source ? null : findOuterFragment(record);
-    if (!source && !outer) return;
-    const index = source ? source.index : outer.getAttribute('data-block-index');
-    added.forEach((el) => setIndex(el, index));
-    if (source) loaded.add(source);
+    added.forEach((el) => {
+      const path = el.getAttribute('data-fragment');
+      const source = findSource(record, path);
+      const outer = source ? null : findOuterFragment(record, path);
+      if (!source && !outer) return;
+      setIndex(el, source ? source.getIndex() : outer.getAttribute('data-block-index'));
+      if (source) loaded.add(source);
+    });
   });
   loading = loading.filter((source) => !loaded.has(source));
   observeSources();
@@ -92,10 +100,12 @@ export function trackFragments(root) {
   const sources = within(root, '.fragment, a[href*="/fragments/"]')
     .filter((el) => el.matches('.fragment') || !el.closest('.fragment'))
     .map(getSource);
-  const tracked = new Set(sources.filter(({ index }) => index != null)
+  const tracked = new Set(sources.filter(({ getIndex }) => getIndex() != null)
     .map(({ href }) => fragmentPath(href)));
   loading = sources.filter(({ href }) => tracked.has(fragmentPath(href)));
-  loading.forEach(({ href, index }) => queue(href, index));
+  // Untracked links last, so the fallback never gives their missing index to a tracked one.
+  [...loading].sort((a, b) => (a.getIndex() == null) - (b.getIndex() == null))
+    .forEach(({ href, getIndex }) => queue(href, getIndex()));
   observer?.disconnect();
   observer = new MutationObserver(indexInserted);
   observeSources();
