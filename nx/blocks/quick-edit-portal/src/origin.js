@@ -74,10 +74,7 @@ export async function isPreviewHost({ origin, org, site }) {
   if (![org, site].every(isValidSiteIdentifier)) return false;
   const key = `${org}/${site}`;
   previewOrigins[key] ??= fetchPreviewOrigin({ org, site });
-  try {
-    return await previewOrigins[key] === origin;
-  } catch {
-    delete previewOrigins[key];
-    return false;
-  }
+  const previewOrigin = await previewOrigins[key].catch(() => undefined);
+  if (!previewOrigin) delete previewOrigins[key];
+  return previewOrigin === origin;
 }

@@ -1,5 +1,6 @@
 import { daFetch, isHlx6, source } from '../../../../nx2/utils/api.js';
 import { AEM_API, DA_ADMIN } from '../../../../nx2/utils/utils.js';
+import { isValidSiteIdentifier } from '../../../../nx2/utils/site-origin.js';
 
 export async function checkSite(org, site) {
   try {
@@ -19,7 +20,7 @@ export function getOrgSite(mountpoint) {
 export async function getInitSite(config) {
   const { mountpoint, owner, repo } = config ?? {};
   if (mountpoint) return getOrgSite(mountpoint);
-  const hlx6 = owner && repo && await checkSite(owner, repo);
+  const hlx6 = [owner, repo].every(isValidSiteIdentifier) && await checkSite(owner, repo);
   return hlx6 ? { org: owner, site: repo } : {};
 }
 
