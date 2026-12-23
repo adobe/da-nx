@@ -122,6 +122,18 @@ Authored fragment URLs that the browser cannot parse are retained unchanged and
 logged as `LINKED_CONTENT_URL_INVALID`. They do not abort indexing of other links
 or create duplicate entries when indexing runs again.
 
+## Media linked by file path
+
+Previewing an uploaded image or video redirects its file path to a
+`media_<hash>` URL, so pages can link to either. The index matches a linked path
+to the upload through its `originalPath` and counts the page as a reference.
+
+These rows keep the linked path as `hash` and store the current `media_` URL as
+`url`. A replaced file gets a new hash while pages still link to the same path, so
+every build resolves the URL again. Videos listed twice by an earlier build are
+repaired by the next build that finds changes; images linked by path need their
+page previewed again or a full rebuild. Image links to other sites are ignored.
+
 ## Hashed-media preview routing
 
 The app and plugin resolve hashed media through the site's standard

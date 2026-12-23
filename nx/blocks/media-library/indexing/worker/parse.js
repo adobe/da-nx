@@ -22,6 +22,7 @@ import {
   extractExternalMediaUrls,
   extractLinks,
   extractSiteMediaPaths,
+  extractSiteImagePaths,
   processConcurrently,
 } from '../parse-utils.js';
 
@@ -67,6 +68,7 @@ export async function buildUsageMap(
     images: new Map(), // Regular images from markdown
     externalMedia: new Map(),
     siteMedia: new Map(), // Helix 6 media bus references (./media_<hash>) and their pages
+    siteImages: new Map(), // Images linked by path on the site's own hosts
     successfulPages: new Set(),
   };
 
@@ -139,6 +141,9 @@ export async function buildUsageMap(
     extractSiteMediaPaths({
       content: md, isHtml, org, repo,
     }).forEach((p) => addToMap(usageMap.siteMedia, p));
+    extractSiteImagePaths({
+      content: md, isHtml, org, repo,
+    }).forEach((p) => addToMap(usageMap.siteImages, p));
   };
 
   for (let batchStart = 0; batchStart < uniquePages.length; batchStart += batchSize) {

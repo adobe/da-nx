@@ -11,6 +11,7 @@ import {
 } from '../core/constants.js';
 import { getExternalMediaTypeInfo } from '../core/media.js';
 import { isDeliveryStandaloneUrl } from '../core/urls.js';
+import { isRasterImage } from './upload-links.js';
 
 const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/gi;
 const MD_REF_DEF_RE = /^\[([^\]]+)\]:\s*(.+)$/gm; // Reference-style link definitions
@@ -222,6 +223,20 @@ export function extractSiteMediaPaths({
       .filter((u) => isSiteRef(u))
       .map((u) => toPath(u))
       .filter((p) => MEDIA_BUS_PATH_RE.test(p)),
+  )];
+}
+
+/**
+ * Extract image links on the site's own hosts as paths, without links to other AEM sites
+ */
+export function extractSiteImagePaths({
+  content, isHtml = false, org, repo,
+}) {
+  return [...new Set(
+    extractUrls(content, isHtml)
+      .filter((u) => isDeliveryStandaloneUrl(u, org, repo))
+      .map((u) => toPath(u).split('?')[0].split('#')[0])
+      .filter((p) => isRasterImage(p)),
   )];
 }
 

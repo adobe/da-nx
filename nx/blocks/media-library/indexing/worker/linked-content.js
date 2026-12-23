@@ -19,7 +19,7 @@ import {
 } from '../parse.js';
 import { normalizePath } from '../parse-utils.js';
 import { buildUsageMap } from './parse.js';
-import { Operation } from '../../core/constants.js';
+import { MediaType, Operation } from '../../core/constants.js';
 import {
   isIndexedExternalMediaOperation,
   isIndexedExternalMediaEntry,
@@ -27,6 +27,7 @@ import {
 } from '../../core/media.js';
 import { canonicalizeMediaUrl } from '../../core/urls.js';
 import { reconcileMediaReferences, removeWithdrawnNamedMedia } from '../medialog.js';
+import { getUploadsByPath, isRasterImage } from '../upload-links.js';
 
 /**
  * Remove invalid external media entries from index
@@ -134,6 +135,11 @@ export async function processLinkedContent(
     usageMap[key]?.forEach((_, path) => allLinkedPaths.add(path));
   });
 
+  const uploads = getUploadsByPath(updatedIndex);
+  usageMap.siteImages?.forEach((_, path) => {
+    if (uploads.get(path)) allLinkedPaths.add(path);
+  });
+
   const parsedPages = usageMap.successfulPages;
   updatedIndex.forEach((e) => {
     const isLinkedContent = e.operation === 'auditlog-parsed' || e.source === 'auditlog-parsed';
@@ -148,6 +154,8 @@ export async function processLinkedContent(
     if (isPdf(filePath)) key = 'pdfs';
     else if (isSvg(filePath)) key = 'svgs';
     else if (isVideo(filePath)) key = 'videos';
+    else if (isRasterImage(filePath)
+      && (uploads.get(filePath) || !isFragmentDoc(filePath))) key = 'siteImages';
 
     const linkedPages = usageMap[key]?.get(filePath) || [];
     const fileEvent = filesByPath.get(filePath) || { timestamp: 0, user: '' };
@@ -166,7 +174,7 @@ export async function processLinkedContent(
         removed += 1;
       });
       const stillHasEntry = updatedIndex.some((e) => isLinkedContent(e));
-      if (!stillHasEntry) {
+      if (!stillHasEntry && !uploads.get(filePath)) {
         updatedIndex.push(toLinkedContentEntry(filePath, '', fileEvent, org, repo));
         added += 1;
       }
@@ -184,6 +192,7 @@ export async function processLinkedContent(
       linkedPages.forEach((doc) => {
         const existingIdx = updatedIndex.findIndex(isLinkedForDoc(doc));
         const freshEntry = toLinkedContentEntry(filePath, doc, fileEvent, org, repo);
+        if (key === 'siteImages') freshEntry.type = MediaType.IMAGE;
         if (existingIdx !== -1) {
           updatedIndex[existingIdx] = freshEntry;
         } else {
