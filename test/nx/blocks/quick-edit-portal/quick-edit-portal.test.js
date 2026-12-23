@@ -64,4 +64,41 @@ describe('quick-edit portal', () => {
       second.port1.close();
     }
   });
+
+  it('ignores INIT from origins that may not open the requested site', async () => {
+    const calls = [];
+    const replies = [];
+    const savedFetch = window.fetch;
+    const payload = {
+      config: { mountpoint: 'https://content.da.live/org/site/' },
+      location: { pathname: '/page' },
+    };
+    const channels = ['https://example.com', 'https://main--other--org.aem.page']
+      .map((origin) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = ({ data }) => replies.push(data);
+        return { origin, channel };
+      });
+
+    try {
+      window.fetch = async (url) => {
+        calls.push(new URL(url).pathname);
+        return new Response('');
+      };
+      channels.forEach(({ origin, channel }) => {
+        window.dispatchEvent(new MessageEvent('message', {
+          data: { type: MESSAGE_TYPES.INIT, payload },
+          origin,
+          ports: [channel.port2],
+        }));
+      });
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+
+      expect(calls.filter((path) => !path.startsWith('/ping/'))).to.deep.equal([]);
+      expect(replies).to.deep.equal([]);
+    } finally {
+      window.fetch = savedFetch;
+      channels.forEach(({ channel }) => channel.port1.close());
+    }
+  });
 });

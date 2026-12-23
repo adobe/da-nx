@@ -5,6 +5,7 @@ import {
   updateDocument, updateCursors, updateState, handleUndoRedo, getEditor, handleCursorMove,
 } from './src/render.js';
 import { handleImageReplace } from './src/images.js';
+import { getOriginScope, isSiteInScope } from './src/origin.js';
 import { MESSAGE_TYPES } from '../../utils/message-types.js';
 
 function onMessage(e, ctx) {
@@ -69,13 +70,16 @@ export default async function decorate(el) {
   async function initPort(e) {
     const isInit = e.data?.type === MESSAGE_TYPES.INIT;
     if (isInit) {
+      const scope = getOriginScope(e.origin);
+      if (!scope) return;
+
       const [port] = e.ports;
 
       const { config, location } = e.data.payload ?? {};
       const path = location?.pathname;
       const { org: owner, site: repo } = await getInitSite(config);
 
-      if (!owner || !repo) {
+      if (!owner || !repo || !isSiteInScope(scope, owner, repo)) {
         return;
       }
 
