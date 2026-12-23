@@ -187,34 +187,20 @@ const toCards = (index) => {
       expect(toCards(renamed)).to.deep.equal({ [VIDEO]: ['/docs/a.md'], [IMAGE]: ['/docs/a.md'] });
     });
 
-    it('drops the reference when a file is deleted while its page still links to it', async () => {
-      const first = await build({
-        medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD], pages: { '/docs/a': linkBoth },
-      });
-      const deleted = await build({
-        index: first,
-        log: ['/media/clip.mp4', '/media/photo.png'].map((path) => ({ ...preview(path, 6), method: 'DELETE' })),
-        files: [],
-      });
+    [['shortly before', [preview('/docs/a', 5)]], ['long before', []]].forEach(([when, pageLog]) => {
+      it(`drops the reference when the page was previewed ${when} the file was deleted`, async () => {
+        const path = '/media/my%20clip.mp4';
+        const pages = { '/docs/a': `[clip](${SITE}${path})\n\n[photo](${SITE}/media/photo.png)\n` };
+        const first = await build({
+          medialog: [upload({ media: VIDEO, path: '/media/my clip.mp4' }), IMAGE_UPLOAD], pages,
+        });
+        const deletions = [path, '/media/photo.png'].map((file) => ({ ...preview(file, 6), method: 'DELETE' }));
+        const deleted = await build({
+          index: first, pages, log: [...pageLog, ...deletions], files: [],
+        });
 
-      expect(toCards(deleted)).to.deep.equal({ [VIDEO]: [], [IMAGE]: [] });
-    });
-
-    it('drops the reference when the page was previewed shortly before the file was deleted', async () => {
-      const path = '/media/my%20clip.mp4';
-      const pages = { '/docs/a': `[clip](${SITE}${path})\n\n[photo](${SITE}/media/photo.png)\n` };
-      const first = await build({
-        medialog: [upload({ media: VIDEO, path: '/media/my clip.mp4' }), IMAGE_UPLOAD], pages,
+        expect(toCards(deleted)).to.deep.equal({ [VIDEO]: [], [IMAGE]: [] });
       });
-      const deleted = await build({
-        index: first,
-        pages,
-        log: [preview('/docs/a', 5), ...[path, '/media/photo.png']
-          .map((file) => ({ ...preview(file, 6), method: 'DELETE' }))],
-        files: [],
-      });
-
-      expect(deleted.filter((row) => row.doc)).to.deep.equal([]);
     });
 
     it('counts the link when the page was previewed before the file', async () => {
