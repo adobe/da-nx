@@ -94,7 +94,8 @@ The portal accepts `INIT` only from trusted origins (`src/origin.js`) and ignore
 
 - Any site: `https://da.live`, `https://da.page`, `https://author.aem.live`,
   `https://experience.adobe.com`, `https://{branch}--da-live--adobe.aem.live` and `.aem.page`.
-  `localhost` too, except when the portal runs on `https://da.live`.
+  `localhost` too, except when the portal runs on `https://da.live`. On `localhost`, `?quick-edit=on`
+  opens the main branch portal (`main--da-live--adobe.aem.live`), same as `?quick-edit=main`.
 - Only their own site: `https://{ref}--{site}--{org}` on `.aem.page`, `.aem.live`, `.aem.network`,
   `.preview.da.live` and `.stage-preview.da.live`, and `https://{snapshot}--{ref}--{site}--{org}.aem.reviews`.
   The host's org/site must equal the org/site resolved from `INIT`.
