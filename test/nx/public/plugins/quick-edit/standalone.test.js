@@ -35,6 +35,13 @@ describe('standalone quick-edit shell', () => {
     );
   });
 
+  it('opens the main branch portal for quick-edit=on on localhost', () => {
+    expect(getQuickEditPortalSrc('http://localhost:3000/path?quick-edit=on'))
+      .to.equal('https://main--da-live--adobe.aem.live/plugins/quick-edit?nx=main');
+    expect(getQuickEditPortalSrc('http://localhost:3000/path?quick-edit=feature'))
+      .to.equal('https://main--da-live--adobe.aem.live/plugins/quick-edit?nx=feature');
+  });
+
   it('builds an embedded controller=parent preview URL', () => {
     expect(getQuickEditPreviewSrc(
       'https://main--site--org.aem.page/path?quick-edit=feature%2Fqe#section',

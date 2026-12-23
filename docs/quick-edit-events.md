@@ -101,6 +101,19 @@ Helix 6. It ignores `apiUpgrade`, which the sidekick also sends as `true` for mo
 If the check fails, the portal uses the legacy DA and Helix admin APIs, as before Helix 6 support.
 Quick edit and the canvas both use the document's source URL as the collab room name.
 
+The portal accepts `INIT` only from trusted origins (`src/origin.js`) and ignores the rest:
+
+- Any site: `https://da.live`, `https://da.page`, `https://author.aem.live`,
+  `https://experience.adobe.com`, `https://{branch}--da-live--adobe.aem.live` and `.aem.page`.
+  `localhost` too, except when the portal runs on `https://da.live`. On `localhost`, `?quick-edit=on`
+  opens the main branch portal (`main--da-live--adobe.aem.live`), same as `?quick-edit=main`.
+- Only their own site: `https://{ref}--{site}--{org}` on `.aem.page`, `.aem.live`, `.aem.network`,
+  `.preview.da.live` and `.stage-preview.da.live`, and `https://{snapshot}--{ref}--{site}--{org}.aem.reviews`.
+  The host's org/site must equal the org/site resolved from `INIT`.
+- Only their own site: `https://{previewHost}`, the custom preview host (`cdn.preview.host`) in the
+  sidekick config of the org/site resolved from `INIT`. The portal reads that config only when no
+  other rule matches the origin.
+
 ### `DROP_TARGET`
 
 da-live owns drags that start in another iframe (extension SDK drags and the AEM

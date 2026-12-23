@@ -7,7 +7,7 @@ import { daFetch, aem, source } from './api.js';
 
 const AEM_PERMISSION_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
 
-async function fetchSidekickHosts(org, site) {
+export async function fetchSidekickHosts(org, site) {
   const path = `/${org}/${site}/config.json`;
   const [owner, repo, ...parts] = path.slice(1).split('/');
   const name = parts.pop() || repo || owner;
