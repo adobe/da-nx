@@ -8,50 +8,52 @@ import { DA_ADMIN } from '../../../nx/utils/utils.js';
 const SITE = 'https://main--blog--adobe.aem.page';
 const JOBS = 'https://jobs.example';
 const HASH = `1${'a'.repeat(40)}`;
-const IMAGE = `![](${SITE}/media_${HASH}.png)`;
 const UPLOAD = {
-  operation: 'ingest',
-  mediaHash: HASH,
-  path: `${SITE}/media_${HASH}.png`,
-  originalFilename: '/media/photo.png',
-  contentType: 'image/png',
-  timestamp: 2,
+  mediaHash: HASH, path: `${SITE}/media_${HASH}.png`, originalFilename: '/de/photo.png',
 };
+// Web paths of the previewed pages, as in the status job and the audit log, and their markdown
+const PAGES = { '/': '/index.md', '/de/': '/de/index.md', '/de': '/de.md' };
 
 [['Helix 5', DA_ADMIN], ['Helix 6', AEM_API_ORIGIN]].forEach(([name, sourceOrigin]) => {
-  describe(`index pages on ${name} sites`, () => {
+  describe(`folder index pages on ${name} sites`, () => {
     let fetchStub;
-    let pages;
+    let jobs;
+    let discoveryPhase;
     let auditLog;
     let index;
 
-    const preview = (path, method = 'POST') => ({
-      path, method, route: 'preview', timestamp: 3, status: 200,
-    });
-    const toDocs = (rows) => rows.map(({ doc }) => doc).filter(Boolean).sort();
     const context = {
       imsToken: 'test', sourceOrigin, daEtcOrigin: 'https://etc.example', IndexConfig,
     };
-    const buildFull = () => buildFullIndex('/adobe/blog', 'adobe', 'blog', 'main', () => {}, null, context);
-    const buildIncremental = () => buildIncrementalIndex('/adobe/blog', 'adobe', 'blog', 'main', () => {}, () => {}, null, context);
+    const toDocs = (rows) => rows.map(({ doc }) => doc).filter(Boolean).sort();
+    const buildFull = async (sitePath) => toDocs(
+      await buildFullIndex(sitePath, 'adobe', 'blog', 'main', () => {}, null, context),
+    );
+    const buildIncremental = async () => toDocs(
+      await buildIncrementalIndex('/adobe/blog', 'adobe', 'blog', 'main', () => {}, () => {}, null, context),
+    );
+
+    const getJobResources = ({ paths, pathsOnly }) => {
+      const found = Object.keys(PAGES).filter((page) => paths.some((path) => (
+        path.endsWith('/*') ? page.startsWith(path.slice(0, -1)) : page === path)));
+      return pathsOnly
+        ? { phase: discoveryPhase, resources: { preview: found } }
+        : { phase: 'completed', resources: found.map((path) => ({ path, previewLastModified: 1 })) };
+    };
 
     beforeEach(() => {
-      auditLog = [];
-      index = [];
+      jobs = [];
+      discoveryPhase = 'completed';
       fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
         if (url.includes('/status/')) {
-          const self = `${JOBS}/${JSON.parse(options.body).pathsOnly ? 'paths' : 'resources'}`;
-          return Response.json({ job: { state: 'created' }, links: { self } });
+          jobs.push(JSON.parse(options.body));
+          return Response.json({ job: { state: 'created' }, links: { self: `${JOBS}/${jobs.length - 1}` } });
         }
         if (url.startsWith(JOBS)) {
-          const paths = Object.keys(pages);
-          const resources = url.startsWith(`${JOBS}/paths`)
-            ? { preview: paths }
-            : paths.map((path) => ({ path, previewLastModified: 1 }));
-          return Response.json({ state: 'stopped', data: { phase: 'completed', resources } });
+          return Response.json({ state: 'stopped', data: getJobResources(jobs[url.split('/')[3]]) });
         }
         if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
-        if (/\/medialog[/?]/.test(url)) return Response.json({ entries: index.length ? [] : [UPLOAD] });
+        if (/\/medialog[/?]/.test(url)) return Response.json({ entries: [UPLOAD] });
         if (/\/log[/?]/.test(url)) return Response.json({ entries: auditLog });
         if (url.includes('/list/')) return Response.json([]);
         if (url.includes('index-meta.json')) {
@@ -60,8 +62,7 @@ const UPLOAD = {
         if (url.includes('index.json')) return Response.json({ media: { data: index } });
         if (url.startsWith('https://etc.example/cors')) {
           const { pathname } = new URL(new URL(url).searchParams.get('url'));
-          const page = pages[pathname.replace(/index\.md$/, '').replace(/\.md$/, '')];
-          return new Response(page, { status: page === undefined ? 404 : 200 });
+          return new Response(`![](${UPLOAD.path})`, { status: Object.values(PAGES).includes(pathname) ? 200 : 404 });
         }
         throw new Error(`Unexpected fetch: ${url}`);
       });
@@ -69,25 +70,27 @@ const UPLOAD = {
 
     afterEach(() => fetchStub.restore());
 
-    it('reads them in a full build, next to pages of the same name', async () => {
-      pages = { '/': IMAGE, '/de/': IMAGE, '/de': IMAGE, '/en/page': IMAGE };
-      expect(toDocs(await buildFull())).to.deep.equal(['/de.md', '/de/index.md', '/en/page.md', '/index.md']);
+    it('reads them in a full build', async () => {
+      expect(await buildFull('/adobe/blog')).to.deep.equal(['/de.md', '/de/index.md', '/index.md']);
+    });
+
+    it('reads them in a full build that splits the status job', async () => {
+      discoveryPhase = 'collecting';
+      expect(await buildFull('/adobe/blog/de')).to.deep.equal(['/de.md', '/de/index.md']);
     });
 
     it('reads them in an incremental build when they are previewed', async function test() {
       this.timeout(5000);
-      pages = { '/de/': IMAGE };
-      auditLog = [preview('/de/')];
-      expect(toDocs(await buildIncremental())).to.deep.equal(['/de/index.md']);
+      index = [];
+      auditLog = [{ path: '/de/', method: 'POST', route: 'preview', timestamp: 3 }];
+      expect(await buildIncremental()).to.deep.equal(['/de/index.md']);
     });
 
     it('drops their references in an incremental build when their preview is removed', async function test() {
       this.timeout(5000);
-      pages = { '/de/': IMAGE };
-      index = await buildFull();
-      auditLog = [preview('/de/', 'DELETE')];
-      expect(toDocs(index)).to.deep.equal(['/de/index.md']);
-      expect(toDocs(await buildIncremental())).to.deep.equal([]);
+      index = [{ hash: HASH, url: UPLOAD.path, doc: '/de/index.md', type: 'image' }];
+      auditLog = [{ path: '/de/', method: 'DELETE', route: 'preview', timestamp: 3 }];
+      expect(await buildIncremental()).to.deep.equal([]);
     });
   });
 });
