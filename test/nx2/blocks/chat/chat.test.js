@@ -1,5 +1,7 @@
 import { expect } from '@esm-bundle/chai';
-import { buildAttachmentPayload, buildSlashMessage } from '../../../../nx2/blocks/chat/utils/chat-helpers.js';
+import {
+  buildAttachmentPayload, buildSelectionContext, buildSlashMessage,
+} from '../../../../nx2/blocks/chat/utils/chat-helpers.js';
 
 // Build a minimal chat-like object with just enough state to exercise
 // the _onSlashSelect orchestration (menu close, sendMessage call, items reset).
@@ -61,6 +63,19 @@ describe('buildAttachmentPayload', () => {
     const items = [{ id: '1', fileName: 'a.png', mediaType: 'image/png', sizeBytes: 42, dataBase64: 'abc' }];
     const result = buildAttachmentPayload(items);
     expect(result[0].sizeBytes).to.equal(42);
+  });
+});
+
+describe('buildSelectionContext', () => {
+  it('passes the selected data inside a block through to the agent', () => {
+    const context = buildSelectionContext([
+      { type: 'block', blockName: 'cards', proseIndex: 4, blockSelectedData: 'item-1' },
+      { type: 'block', blockName: 'hero', proseIndex: 9 },
+    ]);
+    expect(context).to.deep.equal([
+      { type: 'block', proseIndex: 4, blockName: 'cards', blockSelectedData: 'item-1' },
+      { type: 'block', proseIndex: 9, blockName: 'hero' },
+    ]);
   });
 });
 

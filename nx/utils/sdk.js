@@ -41,7 +41,11 @@ export function createHostActions({ port, capabilities = {} }) {
   const turnSubscribers = new Set();
   let lastHtml;
   let lastBlockIndex;
+  let lastBlockSelectedData = null;
   let lastEditable;
+  const liveSelection = () => (lastBlockSelectedData
+    ? { blockIndex: lastBlockIndex, blockSelectedData: lastBlockSelectedData }
+    : { blockIndex: lastBlockIndex });
 
   const onLiveMessage = ({ data }) => {
     if (data?.action !== 'liveDocument' && data?.action !== 'liveSelection') return;
@@ -54,11 +58,12 @@ export function createHostActions({ port, capabilities = {} }) {
       lastEditable = typeof data.editable === 'boolean' ? data.editable : undefined;
     } else if (lastHtml === undefined) return;
     lastBlockIndex = selection.blockIndex;
+    lastBlockSelectedData = typeof selection.blockSelectedData === 'string' && selection.blockSelectedData ? selection.blockSelectedData : null;
     documentSubscribers.forEach(({ callback }) => {
       try {
         callback({
           html: lastHtml,
-          selection: { blockIndex: lastBlockIndex },
+          selection: liveSelection(),
           ...(lastEditable === undefined ? {} : { editable: lastEditable }),
         });
       } catch (error) {
@@ -183,6 +188,7 @@ export function createHostActions({ port, capabilities = {} }) {
         port.removeEventListener('message', onLiveMessage);
         lastHtml = undefined;
         lastBlockIndex = undefined;
+        lastBlockSelectedData = null;
         lastEditable = undefined;
         try {
           port.postMessage({ action: 'unsubscribeLiveDocument' });
@@ -194,7 +200,7 @@ export function createHostActions({ port, capabilities = {} }) {
         try {
           callback({
             html: lastHtml,
-            selection: { blockIndex: lastBlockIndex },
+            selection: liveSelection(),
             ...(lastEditable === undefined ? {} : { editable: lastEditable }),
           });
         } catch (error) {
