@@ -169,6 +169,24 @@ describe('fragment fetch tagging', () => {
       expect(indices()).to.deep.equal(['2', '30']);
     });
 
+    it('keeps different fragments apart when they are inserted together', async () => {
+      const [first, second] = render(`<div>${bareLink(2)}${bareLink(30, '/fragments/nested')}</div>`);
+      const contents = await Promise.all([first, second].map((a) => load(a.getAttribute('href'))));
+      main.firstElementChild.replaceChildren(...contents.flatMap(({ children }) => [...children]));
+      await settle();
+      expect(indices('[data-fragment="/fragments/promo"]').every((index) => index === '2')).to.equal(true);
+      expect(indices('[data-fragment="/fragments/nested"]')).to.deep.equal(['30']);
+    });
+
+    it('uses the index the source has when its content lands', async () => {
+      const [link] = render(bareLink(30));
+      const fragment = await load(link.getAttribute('href'));
+      link.parentElement.setAttribute('data-prose-index', '33');
+      link.parentElement.replaceWith(...fragment.children);
+      await settle();
+      expect(indices()).to.deep.equal(['33']);
+    });
+
     it('leaves the links alone', () => {
       const html = `${bareLink(2)}${fragmentBlock(30, '/fragments/promo?a=b')}`;
       render(html);

@@ -72,6 +72,13 @@ describe('quick-edit drop targets', () => {
     expect(drop(last, 350)).to.deep.equal(['after', '600px']);
   });
 
+  it('finds a visible target next to its hidden duplicate', () => {
+    document.querySelector('main').innerHTML = '<p data-prose-index="5" hidden></p><p data-prose-index="5" style="height:20px"></p>';
+    hit.returns(document.querySelector('main'));
+    handleDropTarget({ phase: 'resolve', kind: 'html', x: 20, y: 900, requestId: 'html' }, ctx);
+    expect(sent.at(-1).payload.target.anchor.index).to.equal(5);
+  });
+
   it('highlights hover targets and clears them on leave', () => {
     handleDropTarget({ phase: 'hover', kind: 'html', x: 20, y: 100 }, ctx);
     expect(document.querySelector('#qe-drop-indicator').style.top).to.equal('110px');
