@@ -88,6 +88,24 @@ describe('standalone quick-edit image replacement', () => {
     expect(posted.at(-1).payload.requestId).to.equal('upload-2');
   });
 
+  it('keeps the uploaded file name', async () => {
+    await handleImageReplace({ ...request(), fileName: 'My photo (1) 50%.png' }, ctx);
+
+    expect(uploads.map(({ url }) => url)).to.deep.equal([`${DA_ADMIN}/source/org/site/.page/My photo (1) 50%.png`]);
+  });
+
+  it('rejects a file name that is not a single path segment', async () => {
+    const fileNames = [undefined, '', '.', '..', 'a/b.png', 'a\\b.png', 'a%2Fb.png'];
+    for (const fileName of fileNames) {
+      // eslint-disable-next-line no-await-in-loop
+      await handleImageReplace({ ...request(), fileName }, ctx);
+      expect(posted.at(-1).payload.error).to.equal('The image file name is not valid.');
+    }
+
+    expect(uploads).to.have.length(0);
+    expect(changed).to.equal(null);
+  });
+
   it('rejects a stale image version before upload', async () => {
     const stale = getImageDocumentVersion(doc);
     ctx.view.dispatch(state.tr.insertText('new ', 2));
