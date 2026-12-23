@@ -30,6 +30,7 @@ import {
   mergeSourceAliases,
 } from '../medialog.js';
 import { reconcileSourceAliases } from './source-aliases.js';
+import { resolveUploadLinks } from '../upload-links.js';
 import { mergeOriginalPaths, getOriginalDisplayName } from '../../core/files.js';
 import {
   isPage,
@@ -539,6 +540,8 @@ export async function buildIncrementalIndex(
       imagePathsInMarkdown: imageToPages.size,
     };
   }
+
+  resolveUploadLinks({ index: updatedIndex, org, repo });
 
   onProgress({
     stage: 'processing',

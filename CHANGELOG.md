@@ -1,3 +1,10 @@
+## [1.85.4](https://github.com/adobe/da-nx/compare/v1.85.3...v1.85.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** correct linked file references, site switching and blocked preview checks ([#1189](https://github.com/adobe/da-nx/issues/1189)) ([78a57ba](https://github.com/adobe/da-nx/commit/78a57bae8d6177c813946c0f6d41f0b591fc70ea)), closes [#1184](https://github.com/adobe/da-nx/issues/1184) [#1185](https://github.com/adobe/da-nx/issues/1185)
+
 ## [1.85.3](https://github.com/adobe/da-nx/compare/v1.85.2...v1.85.3) (2026-12-23)
 
 
