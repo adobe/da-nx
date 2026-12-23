@@ -25,6 +25,21 @@ export function getQuickEditPreviewSrc(href) {
   return url.href;
 }
 
+const NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
+const PAGE_HOST = new RegExp(`^${NAME}--(${NAME})--(${NAME})\\.(?:aem\\.page|preview\\.da\\.live)$`);
+
+export function withPageDefaults({ detail, href }) {
+  if (detail.config?.mountpoint) return detail;
+  const url = new URL(href);
+  const [, site, org] = url.hostname.match(PAGE_HOST) ?? [];
+  if (!site) return detail;
+  return {
+    ...detail,
+    config: { ...detail.config, mountpoint: `https://content.da.live/${org}/${site}/` },
+    location: detail.location ?? { pathname: url.pathname },
+  };
+}
+
 export function getStandaloneConfig(config) {
   return {
     ...config,

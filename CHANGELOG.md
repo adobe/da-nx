@@ -1,3 +1,10 @@
+## [1.85.3](https://github.com/adobe/da-nx/compare/v1.85.2...v1.85.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **quick-edit:** start on standalone previews ([#1171](https://github.com/adobe/da-nx/issues/1171)) ([0417285](https://github.com/adobe/da-nx/commit/04172856c7a4a061764b594aa4d16c543276852a))
+
 ## [1.85.2](https://github.com/adobe/da-nx/compare/v1.85.1...v1.85.2) (2026-12-22)
 
 
