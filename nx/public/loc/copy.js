@@ -53,7 +53,7 @@ export function createConfigLoader({ fetch, daOrigin }) {
 }
 
 export function createCopy({
-  fetch, daOrigin, loadConfig = createConfigLoader({ fetch, daOrigin }), saveSource,
+  fetch, daOrigin, loadConfig = createConfigLoader({ fetch, daOrigin }), saveSource, createVersion,
 }) {
   if (typeof fetch !== 'function' || typeof loadConfig !== 'function' || !daOrigin) {
     throw new TypeError('Copy requires authenticated fetch, loadConfig, and daOrigin');
@@ -72,12 +72,22 @@ export function createCopy({
     };
   };
 
+  const requestVersion = (path, label) => {
+    if (!createVersion) {
+      return fetch(`${daOrigin}/versionsource${path}`, {
+        method: 'POST', body: JSON.stringify({ label }),
+      });
+    }
+    const [, org, site, ...parts] = path.split('/');
+    return Promise.resolve(createVersion({
+      org, site, path: `/${parts.join('/')}`, comment: label,
+    }));
+  };
+
   const saveVersion = (path, label) => {
     if (!VERSION_SAVE_EXTS.has(path.split('.').pop()?.toLowerCase())) return undefined;
     if (!versionSaving.has(path)) {
-      const promise = fetch(`${daOrigin}/versionsource${path}`, {
-        method: 'POST', body: JSON.stringify({ label }),
-      }).then((response) => {
+      const promise = requestVersion(path, label).then((response) => {
         if (!response.ok) throw responseError(response, 'Version save');
       }).finally(() => versionSaving.delete(path));
       versionSaving.set(path, promise);
