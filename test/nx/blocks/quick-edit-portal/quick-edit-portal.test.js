@@ -202,7 +202,9 @@ describe('quick-edit portal', () => {
     const replies = [];
     const savedFetch = window.fetch;
     const config = { mountpoint: 'https://content.da.live/org/paths/' };
-    const channels = [undefined, '', 'page', '/docs/../page', '/docs/%2E%2e/page', '/docs%2fpage', '/docs%252Fpage', '/docs\\page', '/page?a=1', '/page#a', '/pa\tge']
+    const channels = [
+      undefined, '', 'page', '/docs/../page', '/docs/%2E%2e/page', '/docs%2fpage', '/docs%252Fpage', '/%252%65%252%65/page', '/docs\\page', '/page?a=1', '/page#a', '/pa\tge',
+    ]
       .map((pathname) => {
         const channel = new MessageChannel();
         channel.port1.onmessage = ({ data }) => replies.push(data);

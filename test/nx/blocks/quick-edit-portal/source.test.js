@@ -85,6 +85,13 @@ describe('quick-edit portal source', () => {
       expect(await getInitSite({ owner: 'scdemos', repo: 'demo?a=1' })).to.deep.equal({});
       expect(calls.length).to.equal(0);
     });
+
+    it('finds no site for a malformed mountpoint', async () => {
+      installFetch({ pingHlx6: true });
+      expect(await getInitSite({ mountpoint: 'not-a-url' })).to.deep.equal({});
+      expect(await getInitSite({ mountpoint: 'https://content.da.live/org/site%2F../' })).to.deep.equal({});
+      expect(calls.length).to.equal(0);
+    });
   });
 
   describe('loadDocSource', () => {

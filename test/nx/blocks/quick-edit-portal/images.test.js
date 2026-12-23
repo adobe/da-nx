@@ -95,7 +95,9 @@ describe('standalone quick-edit image replacement', () => {
   });
 
   it('rejects a file name that is not a single path segment', async () => {
-    const fileNames = [undefined, '', '.', '..', 'a/b.png', 'a\\b.png', 'a%2Fb.png'];
+    const fileNames = [
+      undefined, '', '.', '..', '.. ', '..?x', '..#x', '.\t.', 'a/b.png', 'a\\b.png', 'a?b.png', '#1.png', 'a%2Fb.png', '%252e%252e',
+    ];
     for (const fileName of fileNames) {
       // eslint-disable-next-line no-await-in-loop
       await handleImageReplace({ ...request(), fileName }, ctx);
