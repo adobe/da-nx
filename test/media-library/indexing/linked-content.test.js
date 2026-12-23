@@ -25,6 +25,13 @@ describe('verified linked references', () => {
       .to.equal('https://main--blog--adobe.aem.page/fragments/card');
   });
 
+  it('keeps the path of a file with media_ in its name, and the bare hash of a media_ URL', () => {
+    const toHash = (path) => toLinkedContentEntry(path, '/docs/source.md', { timestamp: 1 }, 'adobe', 'blog').hash;
+    expect(toHash('/images/social_media_pic.png')).to.equal('/images/social_media_pic.png');
+    expect(toHash('/images/media_kit.pdf')).to.equal('/images/media_kit.pdf');
+    expect(toHash('/media_1abc.mp4')).to.equal('1abc');
+  });
+
   it('retains malformed fragment URLs when creating entries and logs the invalid input', () => {
     const errorStub = sinon.stub(console, 'error');
     try {
