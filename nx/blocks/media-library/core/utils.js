@@ -213,7 +213,8 @@ export async function checkPreviewImage(href) {
 
 export async function verifyPreviewImage(href, org, repo) {
   const siteResult = await checkSiteImageAccess(href);
-  if (!siteResult.requiresAuth) return siteResult;
+  // Networks can block the proxy this check needs; the preview login answers without it.
+  if (!siteResult.requiresAuth && !siteResult.error) return siteResult;
   const loginResult = await requestPreviewLogin(org, repo);
   if (!loginResult.ok) return loginResult;
   const result = await checkPreviewImage(href.replace(Domains.AEM_PAGE, Domains.PREVIEW_DA_LIVE));

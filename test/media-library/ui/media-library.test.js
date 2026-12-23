@@ -354,9 +354,10 @@ describe('media-library startup', () => {
 
   [
     { error: 'Failed to verify authentication.', status: 503 },
+    { error: 'Failed to verify authentication.', status: 0 },
     { requiresAuth: true, authFailed: true, status: 401 },
   ].forEach((authInfo) => {
-    it(`blocks all previews when authentication ${authInfo.error ? 'is inconclusive' : 'fails'}`, async () => {
+    it(`blocks all previews when authentication ${authInfo.error ? 'is inconclusive' : 'fails'} (${authInfo.status})`, async () => {
       sinon.stub(el, 'initialize');
       el.siteAuthInfo = authInfo;
       document.body.append(el);
@@ -380,7 +381,9 @@ describe('media-library startup', () => {
           .to.equal('https://main--site--org.aem.page/');
       } else {
         expect(el.shadowRoot.textContent).to.include('Unable to verify preview access');
-        expect(el.shadowRoot.textContent).to.include('Check your connection and select Refresh to try again.');
+        expect(el.shadowRoot.textContent).to.include(authInfo.status
+          ? 'The preview site returned an error (503).'
+          : 'may be blocking *.preview.da.live');
         expect(el.shadowRoot.textContent).not.to.include(authInfo.error);
         expect(el.shadowRoot.querySelector('.preview-auth-state a')).to.equal(null);
       }

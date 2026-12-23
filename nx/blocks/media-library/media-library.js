@@ -936,6 +936,13 @@ class NxMediaLibrary extends LitElement {
     return this._previewCheckPromise;
   }
 
+  getPreviewAccessHint() {
+    const { authFailed, status } = this.siteAuthInfo;
+    if (authFailed) return getMessage('UI_PREVIEW_ACCESS_HINT');
+    if (status >= 400) return getMessage('UI_PREVIEW_CHECK_ERROR_HINT', { status });
+    return getMessage('UI_PREVIEW_CHECK_HINT');
+  }
+
   render() {
     if (!this.sitePath) {
       return html`<nx-media-onboard @site-selected=${this.handleSiteSelected}></nx-media-onboard>`;
@@ -961,7 +968,7 @@ class NxMediaLibrary extends LitElement {
         <div class="preview-auth-state">
           <section class="preview-auth-dialog" role="dialog" aria-labelledby="preview-auth-heading">
             <h2 id="preview-auth-heading">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_DENIED' : 'UI_PREVIEW_CHECK_FAILED')}</h2>
-            <p role="alert">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_HINT' : 'UI_PREVIEW_CHECK_HINT')}</p>
+            <p role="alert">${this.getPreviewAccessHint()}</p>
             <div class="preview-auth-actions">
               ${this.siteAuthInfo.authFailed ? html`
                 <a class="view-btn" href="https://main--${this.repo}--${this.org}.aem.page/"

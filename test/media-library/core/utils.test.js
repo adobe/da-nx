@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import {
-  checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl,
+  checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl, verifyPreviewImage,
   sortMediaData, deduplicateMediaByHash, formatDateTime,
 } from '../../../nx/blocks/media-library/core/utils.js';
 
@@ -68,6 +68,42 @@ describe('utils', () => {
       expect(await checkPreviewImage(href)).to.include({ status: 0 });
       expect(await checkPreviewImage(href)).to.deep.equal({ ok: true, status: 200 });
       expect(fetchStub.firstCall.args[1]).to.include({ credentials: 'include', cache: 'no-store' });
+    });
+  });
+
+  describe('verifyPreviewImage when the anonymous check is blocked', () => {
+    const href = 'https://main--site--org.aem.page/media_123.png';
+    let fetchStub;
+
+    const verify = ({ login = 200, image }) => {
+      fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => {
+        const status = url.includes('gimme_cookie') ? login : image;
+        if (!url.includes('.preview.da.live/') || status === 'blocked') {
+          throw new TypeError('Failed to fetch');
+        }
+        return new Response(null, { status, headers: { 'content-type': 'image/png' } });
+      });
+      return verifyPreviewImage(href, 'org', 'site');
+    };
+
+    afterEach(() => fetchStub.restore());
+
+    it('uses the preview site when the login and image check succeed', async () => {
+      expect(await verify({ image: 200 }))
+        .to.deep.equal({ requiresAuth: true, ok: true, status: 200 });
+    });
+
+    it('reports denied access, not a failed check, when the preview site refuses the image', async () => {
+      expect(await verify({ image: 401 })).to.include({ authFailed: true, status: 401 });
+    });
+
+    it('stays inconclusive when the preview site is blocked or failing too', async () => {
+      const blocked = await verify({ login: 'blocked' });
+      fetchStub.restore();
+      const failing = await verify({ image: 503 });
+
+      expect(blocked).to.include({ status: 0, error: 'Failed to verify authentication.' });
+      expect(failing).to.include({ status: 503, error: 'Failed to verify authentication.' });
     });
   });
 

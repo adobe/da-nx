@@ -155,6 +155,9 @@ the image again. A 401 or 403 from preview login or the image check shows an
 "Unable to access previews" message instead of previews. Later failed
 site-owned images are also checked; external images and missing images do not
 trigger the access message.
+The anonymous check usually needs the `da-etc.adobeaem.workers.dev` proxy, which some
+company networks block. If that check is inconclusive, the library goes on to the
+preview login and image check, and uses their answer instead.
 When no site-owned images are available, the library opens without this check.
 
 Protected raster-image verification requests use a 96px rendition rather than
@@ -164,9 +167,10 @@ the image optimizer does not provide SVG renditions.
 The message links to the site's `.aem.page` preview and advises checking access
 with a site administrator. Opening `.aem.page` does not itself establish a
 `.preview.da.live` session. Select Refresh to retry without reopening the
-plugin. A network or other inconclusive verification failure shows a separate retry
-message rather than assuming sign-in is required. Redirects that cannot be
-verified through the browser or proxy are also treated as inconclusive.
+plugin. If the preview login or image check is also inconclusive, a separate retry
+message shows the HTTP status, or says that `*.preview.da.live` may be blocked, rather
+than assuming sign-in is required. Redirects that cannot be verified through the
+browser or proxy are also treated as inconclusive.
 
 For authentication diagnostics, add `debug=auth` to the Media Library URL and
 filter the browser console for `[MediaLibrary:Auth]`. Logs include the site
