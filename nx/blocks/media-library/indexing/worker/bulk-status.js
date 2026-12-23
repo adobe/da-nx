@@ -125,7 +125,7 @@ function buildPathPartitions(paths, base = null) {
     const segments = relPath.split('/').filter(Boolean);
 
     if (!segments.length) {
-      rootPaths.add(base || path);
+      rootPaths.add(path);
       return;
     }
 
