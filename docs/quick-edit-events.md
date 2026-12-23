@@ -99,6 +99,9 @@ The portal accepts `INIT` only from trusted origins (`src/origin.js`) and ignore
 - Only their own site: `https://{ref}--{site}--{org}` on `.aem.page`, `.aem.live`, `.aem.network`,
   `.preview.da.live` and `.stage-preview.da.live`, and `https://{snapshot}--{ref}--{site}--{org}.aem.reviews`.
   The host's org/site must equal the org/site resolved from `INIT`.
+- Only their own site: `https://{previewHost}`, the custom preview host (`cdn.preview.host`) in the
+  sidekick config of the org/site resolved from `INIT`. The portal reads that config only when no
+  other rule matches the origin.
 
 ### `DROP_TARGET`
 

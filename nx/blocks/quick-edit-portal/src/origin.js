@@ -1,7 +1,11 @@
+import { fetchSidekickHosts } from '../../../../nx2/utils/aem-preview-publish.js';
+import { isValidSiteIdentifier } from '../../../../nx2/utils/site-origin.js';
+
 /**
  * Origins that may send INIT to the quick-edit portal.
  * DA and Experience Workspace origins may open any site; a site's own hosts
- * (`{ref}--{site}--{org}.{domain}`) may only open that site.
+ * (`{ref}--{site}--{org}.{domain}`, or the preview host in its sidekick config)
+ * may only open that site.
  */
 
 const LABEL = '[a-z0-9]+(?:-[a-z0-9]+)*';
@@ -50,4 +54,30 @@ export function isSiteInScope(scope, org, site) {
   if (!scope) return false;
   if (scope.any) return true;
   return scope.org === org?.toLowerCase() && scope.site === site?.toLowerCase();
+}
+
+const previewOrigins = {};
+
+const fetchPreviewOrigin = async ({ org, site }) => {
+  const { previewHost } = await fetchSidekickHosts(org, site);
+  return previewHost && `https://${previewHost.toLowerCase()}`;
+};
+
+/**
+ * @param {Object} opts
+ * @param {string} opts.origin - The INIT message's origin
+ * @param {string} opts.org - The org INIT asks to open
+ * @param {string} opts.site - The site INIT asks to open
+ * @returns {Promise<boolean>} True when the site's sidekick config names the origin as preview host
+ */
+export async function isPreviewHost({ origin, org, site }) {
+  if (![org, site].every(isValidSiteIdentifier)) return false;
+  const key = `${org}/${site}`;
+  previewOrigins[key] ??= fetchPreviewOrigin({ org, site });
+  try {
+    return await previewOrigins[key] === origin;
+  } catch {
+    delete previewOrigins[key];
+    return false;
+  }
 }
