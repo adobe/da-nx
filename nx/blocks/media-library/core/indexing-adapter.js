@@ -11,6 +11,7 @@ import { clearProcessDataCache } from '../ui/filters.js';
 import { getDedupeKey } from './urls.js';
 import { getCanonicalMediaTimestamp } from './utils.js';
 import { IndexingEventType, IndexingErrorCode } from '../indexing/events.js';
+import { isPendingImageLink } from '../indexing/upload-links.js';
 import { ErrorCodes } from './errors.js';
 import { mergeOriginalPaths, getOriginalDisplayName } from './files.js';
 
@@ -43,7 +44,7 @@ function handleProgressiveData(mediaData) {
 
   const prevMax = maxProgressiveCount;
 
-  for (const item of mediaData) {
+  for (const item of mediaData.filter((entry) => !isPendingImageLink(entry))) {
     const key = item?.url ? getDedupeKey(item.url) : (item?.hash || '');
     const existing = progressiveMap.get(key);
     const itemTs = getCanonicalMediaTimestamp(item);

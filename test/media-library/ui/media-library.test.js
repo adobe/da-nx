@@ -354,9 +354,10 @@ describe('media-library startup', () => {
 
   [
     { error: 'Failed to verify authentication.', status: 503 },
+    { error: 'Failed to verify authentication.', status: 0 },
     { requiresAuth: true, authFailed: true, status: 401 },
   ].forEach((authInfo) => {
-    it(`blocks all previews when authentication ${authInfo.error ? 'is inconclusive' : 'fails'}`, async () => {
+    it(`blocks all previews when authentication ${authInfo.error ? 'is inconclusive' : 'fails'} (${authInfo.status})`, async () => {
       sinon.stub(el, 'initialize');
       el.siteAuthInfo = authInfo;
       document.body.append(el);
@@ -380,7 +381,9 @@ describe('media-library startup', () => {
           .to.equal('https://main--site--org.aem.page/');
       } else {
         expect(el.shadowRoot.textContent).to.include('Unable to verify preview access');
-        expect(el.shadowRoot.textContent).to.include('Check your connection and select Refresh to try again.');
+        expect(el.shadowRoot.textContent).to.include(authInfo.status
+          ? 'The preview site returned an error (503).'
+          : 'may be blocking *.preview.da.live');
         expect(el.shadowRoot.textContent).not.to.include(authInfo.error);
         expect(el.shadowRoot.querySelector('.preview-auth-state a')).to.equal(null);
       }
@@ -542,6 +545,18 @@ describe('media-library startup', () => {
     expect(el.shadowRoot.querySelector('.preview-auth-state')).to.equal(null);
     expect(el._previewChecked).to.equal(true);
     expect(getAppState().mediaData).to.have.lengthOf(1);
+  });
+
+  it('hides image links that no upload matches yet', async () => {
+    sinon.stub(el, 'initialize');
+    sinon.stub(el, 'checkPreviewAccess').resolves(true);
+    document.body.append(el);
+    await el.setMediaData([
+      { hash: '/media/photo.png', url: 'https://main--site--org.aem.page/media/photo.png', type: 'image', operation: 'auditlog-parsed', doc: '/a.md' },
+      { hash: '1', url: 'https://main--site--org.aem.page/media_1.png', type: 'image', operation: 'ingest', doc: '' },
+    ]);
+
+    expect(getAppState().mediaData.map(({ hash }) => hash)).to.deep.equal(['1']);
   });
 
   it('skips missing and external images and checks the next site image', async () => {
