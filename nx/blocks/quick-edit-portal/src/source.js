@@ -24,6 +24,16 @@ export async function getInitSite(config) {
   return hlx6 ? { org: owner, site: repo } : {};
 }
 
+/**
+ * @param {unknown} pathname
+ * @returns {boolean} True for a page path as `window.location.pathname` reports it
+ */
+export function isPagePath(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return false;
+  if (/%(?:25)*(?:2e|2f|5c)/i.test(pathname)) return false;
+  return new URL(`https://localhost${pathname}`).pathname === pathname;
+}
+
 const getDocPath = (pathname) => (pathname.endsWith('/') ? `${pathname}index.html` : `${pathname}.html`);
 
 export async function loadDocSource({ org, site, pathname }) {

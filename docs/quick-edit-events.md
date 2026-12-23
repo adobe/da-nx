@@ -114,6 +114,9 @@ The portal accepts `INIT` only from trusted origins (`src/origin.js`) and ignore
   sidekick config of the org/site resolved from `INIT`. The portal reads that config only when no
   other rule matches the origin.
 
+`location.pathname` must be a page path as `window.location.pathname` reports it. A portal serves
+one document: after it accepts an `INIT`, it ignores any for another org, site or path.
+
 ### `DROP_TARGET`
 
 da-live owns drags that start in another iframe (extension SDK drags and the AEM

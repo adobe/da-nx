@@ -1,5 +1,5 @@
 /* eslint-disable import/prefer-default-export */
-import { uploadImage } from './source.js';
+import { isPagePath, uploadImage } from './source.js';
 import { MESSAGE_TYPES } from '../../../utils/message-types.js';
 import {
   resolveImagePosition, updateImageInDocument,
@@ -34,6 +34,9 @@ export async function handleImageReplace(payload, ctx) {
     payload: { ...result, proseIndex, originalSrc, requestId },
   });
   try {
+    if (!fileName || !isPagePath(`/${encodeURIComponent(fileName)}`)) {
+      throw new Error('The image file name is not valid.');
+    }
     view = ctx.view;
     if (!view) throw new Error('Image editor is unavailable. Please try again.');
     const originalDoc = view.state.doc;
