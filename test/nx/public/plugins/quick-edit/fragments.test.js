@@ -155,6 +155,20 @@ describe('fragment fetch tagging', () => {
       expect(inner.map((el) => el.getAttribute('data-block-index'))).to.deep.equal(['2', '30']);
     });
 
+    it('gives a nested copy the index of its outer fragment when it lands last', async () => {
+      const [outer, link] = render(`${bareLink(2)}${bareLink(30, '/fragments/nested')}`);
+      await loadLink(outer);
+      await settle();
+      const nested = main.querySelector('a');
+      const fragment = await load(nested.getAttribute('href'));
+      await loadLink(link);
+      await settle();
+      nested.parentElement.replaceWith(...fragment.children);
+      await settle();
+      const inner = [...main.querySelectorAll('p')].filter((el) => el.textContent === 'inner');
+      expect(inner.map((el) => el.getAttribute('data-block-index'))).to.deep.equal(['2', '30']);
+    });
+
     it('follows a source that is decorated outside the page', async () => {
       const [first, second] = render(`${fragmentBlock(2)}${bareLink(30)}`);
       const detached = mainOf('<div></div>');
