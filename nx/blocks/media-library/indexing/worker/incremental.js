@@ -214,7 +214,7 @@ export async function buildIncrementalIndex(
     onProgressiveData(existingIndex);
   }
 
-  const lastLogReadTime = meta.logReadTime ?? lastFetchTime;
+  const lastLogReadTime = meta.lastLogReadTime ?? lastFetchTime;
   const bufferedSince = Math.max(0, lastLogReadTime - IndexConfig.AUDITLOG_BUFFER_MS);
 
   log(`Fetching auditlog + medialog since ${new Date(lastLogReadTime).toISOString()} (parallel)`);
@@ -356,7 +356,7 @@ export async function buildIncrementalIndex(
   }
 
   log(`Auditlog: ${auditlogEntries.length} entries, ${pages.length} pages (path-scoped: ${!!pathPrefix})`);
-  log(`Medialog: ${medialogScoped.length} entries (all since lastFetchTime)`);
+  log(`Medialog: ${medialogScoped.length} entries (all since last log read)`);
   const pg = pages.length;
   const mg = medialogScoped.length;
   const procMsg = `Processing ${pg} pages with ${mg} medialog entries...`;
@@ -582,7 +582,7 @@ export async function buildIncrementalIndex(
 
   const metaResp = await saveIndexMeta({
     lastFetchTime: Date.now(),
-    logReadTime: medialogStart,
+    lastLogReadTime: medialogStart,
     entriesCount: updatedIndex.length,
     mediaCount: mediaSheet.length,
     lastRefreshBy: 'media-indexer',

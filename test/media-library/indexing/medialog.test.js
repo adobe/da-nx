@@ -224,80 +224,63 @@ describe('medialog indexing', () => {
     }
   });
 
-  describe('uploads logged while a slow build runs', () => {
-    const MINUTE = 60_000;
-    const start = Date.parse('2026-12-01T10:00:00.000Z');
-    const upload = (name, timestamp) => ({
-      operation: 'ingest',
-      path: `https://main--blog--adobe.aem.page/media_${name}.png`,
-      mediaHash: name,
-      originalFilename: `/media/${name}.png`,
-      contentType: 'image/png',
-      timestamp,
-    });
-    const uploads = [upload('before', start - MINUTE), upload('during', start + 2 * MINUTE)];
-    const context = {
-      imsToken: 'test', sourceOrigin: 'https://admin.da.live', daEtcOrigin: 'https://etc.example', IndexConfig,
-    };
-    let clock;
-    let fetchStub;
-    let files;
-
-    beforeEach(() => {
-      clock = sinon.useFakeTimers({ now: start, toFake: ['Date'] });
-      files = {
-        'index-meta.json': { data: [{ lastFetchTime: start - 60 * MINUTE, schemaVersion: 2 }] },
+  ['incremental', 'full'].forEach((mode) => {
+    it(`reads uploads logged during a slow ${mode} build in the next build`, async () => {
+      const start = Date.parse('2026-12-01T10:00:00.000Z');
+      const during = start + 2 * 60_000;
+      const finish = start + 10 * 60_000;
+      const uploads = [start - 60_000, during].map((timestamp, i) => ({
+        ...aliasEvents[i], mediaHash: `hash${i}`, path: `/media_hash${i}.png`, timestamp,
+      }));
+      const files = {
+        'index-meta.json': { data: [{ lastFetchTime: start - 60 * 60_000, schemaVersion: 2 }] },
         'index.json': { media: { data: [] } },
       };
-      fetchStub = sinon.stub(window, 'fetch').callsFake(async (href, options = {}) => {
-        const url = new URL(href);
-        const name = url.pathname.split('/').pop();
-        if (url.pathname.startsWith('/source/')) {
+      const context = {
+        imsToken: 'test',
+        sourceOrigin: 'https://admin.da.live',
+        daEtcOrigin: 'https://etc.example',
+        IndexConfig,
+      };
+      const clock = sinon.useFakeTimers({ now: start, toFake: ['Date'] });
+      const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+        if (url.includes('/source/')) {
+          const name = url.split('/').pop();
           if (!options.body) return Response.json(files[name]);
           files[name] = JSON.parse(await options.body.get('data').text());
           return new Response(null);
         }
-        if (url.pathname.startsWith('/list/')) {
-          return Response.json(uploads.map(({ originalFilename }) => ({ path: `/adobe/blog${originalFilename}` })));
-        }
-        if (url.pathname.startsWith('/status/')) {
+        if (url.includes('/list/')) return Response.json([]);
+        if (url.includes('/status/')) {
           return Response.json({ job: { state: 'created' }, links: { self: 'https://jobs.example/job' } });
         }
-        if (url.host === 'jobs.example') {
+        if (url.includes('jobs.example')) {
           return Response.json({ state: 'stopped', data: { phase: 'completed', resources: { preview: [] } } });
         }
-        const [from, to] = ['from', 'to'].map((param) => Date.parse(url.searchParams.get(param)));
-        const entries = url.pathname.startsWith('/medialog/')
-          ? uploads.filter(({ timestamp }) => timestamp >= from && timestamp <= to)
-          : [];
-        if (url.pathname.startsWith('/medialog/')) clock.tick(10 * MINUTE);
-        return Response.json({ entries });
+        if (url.includes('/medialog/')) {
+          const { searchParams } = new URL(url);
+          const [from, to] = ['from', 'to'].map((name) => Date.parse(searchParams.get(name)));
+          clock.setSystemTime(finish);
+          return Response.json({
+            entries: uploads.filter(({ timestamp }) => timestamp >= from && timestamp <= to),
+          });
+        }
+        if (url.includes('/log/')) return Response.json({ entries: [] });
+        throw new Error(`Unexpected fetch: ${url}`);
       });
-    });
-
-    afterEach(() => {
-      fetchStub.restore();
-      clock.restore();
-    });
-
-    const buildNext = async () => {
-      const index = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, context);
-      return index.map(({ hash }) => hash);
-    };
-
-    it('are read by the build after an incremental build', async () => {
-      expect(await buildNext()).to.deep.equal(['before']);
-      expect(await buildNext()).to.have.members(['before', 'during']);
-    });
-
-    it('are read by the build after a full build', async () => {
-      await buildFullIndex('/adobe/blog', org, repo, 'main', () => {}, null, context);
-      expect(await buildNext()).to.have.members(['before', 'during']);
-    });
-
-    it('keep the finish time as the last refresh', async () => {
-      await buildNext();
-      expect(files['index-meta.json'].data[0].lastFetchTime).to.equal(start + 10 * MINUTE);
+      const buildNext = () => buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, context);
+      try {
+        const first = await (mode === 'full'
+          ? buildFullIndex('/adobe/blog', org, repo, 'main', () => {}, null, context)
+          : buildNext());
+        expect(first).to.have.lengthOf(1);
+        expect(files['index-meta.json'].data[0].lastFetchTime).to.equal(finish);
+        const next = await buildNext();
+        expect(next.map(({ hash }) => hash)).to.have.members(['hash0', 'hash1']);
+      } finally {
+        fetchStub.restore();
+        clock.restore();
+      }
     });
   });
 
