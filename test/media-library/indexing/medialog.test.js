@@ -9,10 +9,11 @@ import {
   processPageMediaUpdates,
   removeOrOrphanMedia,
 } from '../../../nx/blocks/media-library/indexing/medialog.js';
+import { buildFullIndex } from '../../../nx/blocks/media-library/indexing/worker/full.js';
 import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
 import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
 import { reconcileSourceAliases } from '../../../nx/blocks/media-library/indexing/worker/source-aliases.js';
-import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
+import { AEM_API_ORIGIN, IndexConfig } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
@@ -221,6 +222,83 @@ describe('medialog indexing', () => {
     } finally {
       fetchStub.restore();
     }
+  });
+
+  describe('uploads logged while a slow build runs', () => {
+    const MINUTE = 60_000;
+    const start = Date.parse('2026-12-01T10:00:00.000Z');
+    const upload = (name, timestamp) => ({
+      operation: 'ingest',
+      path: `https://main--blog--adobe.aem.page/media_${name}.png`,
+      mediaHash: name,
+      originalFilename: `/media/${name}.png`,
+      contentType: 'image/png',
+      timestamp,
+    });
+    const uploads = [upload('before', start - MINUTE), upload('during', start + 2 * MINUTE)];
+    const context = {
+      imsToken: 'test', sourceOrigin: 'https://admin.da.live', daEtcOrigin: 'https://etc.example', IndexConfig,
+    };
+    let clock;
+    let fetchStub;
+    let files;
+
+    beforeEach(() => {
+      clock = sinon.useFakeTimers({ now: start, toFake: ['Date'] });
+      files = {
+        'index-meta.json': { data: [{ lastFetchTime: start - 60 * MINUTE, schemaVersion: 2 }] },
+        'index.json': { media: { data: [] } },
+      };
+      fetchStub = sinon.stub(window, 'fetch').callsFake(async (href, options = {}) => {
+        const url = new URL(href);
+        const name = url.pathname.split('/').pop();
+        if (url.pathname.startsWith('/source/')) {
+          if (!options.body) return Response.json(files[name]);
+          files[name] = JSON.parse(await options.body.get('data').text());
+          return new Response(null);
+        }
+        if (url.pathname.startsWith('/list/')) {
+          return Response.json(uploads.map(({ originalFilename }) => ({ path: `/adobe/blog${originalFilename}` })));
+        }
+        if (url.pathname.startsWith('/status/')) {
+          return Response.json({ job: { state: 'created' }, links: { self: 'https://jobs.example/job' } });
+        }
+        if (url.host === 'jobs.example') {
+          return Response.json({ state: 'stopped', data: { phase: 'completed', resources: { preview: [] } } });
+        }
+        const [from, to] = ['from', 'to'].map((param) => Date.parse(url.searchParams.get(param)));
+        const entries = url.pathname.startsWith('/medialog/')
+          ? uploads.filter(({ timestamp }) => timestamp >= from && timestamp <= to)
+          : [];
+        if (url.pathname.startsWith('/medialog/')) clock.tick(10 * MINUTE);
+        return Response.json({ entries });
+      });
+    });
+
+    afterEach(() => {
+      fetchStub.restore();
+      clock.restore();
+    });
+
+    const buildNext = async () => {
+      const index = await buildIncrementalIndex('/adobe/blog', org, repo, 'main', () => {}, () => {}, null, context);
+      return index.map(({ hash }) => hash);
+    };
+
+    it('are read by the build after an incremental build', async () => {
+      expect(await buildNext()).to.deep.equal(['before']);
+      expect(await buildNext()).to.have.members(['before', 'during']);
+    });
+
+    it('are read by the build after a full build', async () => {
+      await buildFullIndex('/adobe/blog', org, repo, 'main', () => {}, null, context);
+      expect(await buildNext()).to.have.members(['before', 'during']);
+    });
+
+    it('keep the finish time as the last refresh', async () => {
+      await buildNext();
+      expect(files['index-meta.json'].data[0].lastFetchTime).to.equal(start + 10 * MINUTE);
+    });
   });
 
   it('checks all listing pages before removing a source alias', async () => {
