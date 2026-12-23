@@ -27,13 +27,15 @@ const within = (root, selector) => [
   ...root.querySelectorAll(selector),
 ];
 
+const isLinkOnly = (a) => a.closest('[data-prose-index]').textContent.trim() === a.textContent.trim();
+
 export function trackFragments(root) {
   pending.clear();
   within(root, '.fragment[data-block-index], [data-prose-index] a[href*="/fragments/"]').forEach((el) => {
     if (el.matches('.fragment')) {
       const href = el.querySelector('a')?.getAttribute('href') || el.textContent.trim();
       queue(href, el.getAttribute('data-block-index'));
-    } else if (!el.closest('[data-block-index]')) {
+    } else if (!el.closest('[data-block-index]') && isLinkOnly(el)) {
       queue(el.getAttribute('href'), el.closest('[data-prose-index]').getAttribute('data-prose-index'));
     }
   });

@@ -71,6 +71,11 @@ describe('fragment fetch tagging', () => {
     expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal(['9']);
   });
 
+  it('ignores a fragment link inside a sentence', async () => {
+    trackFragments(mainOf('<div><p data-prose-index="9">Read <a href="/fragments/promo">our promo</a> first.</p></div>'));
+    expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal([]);
+  });
+
   it('ignores fragment links inside other blocks', async () => {
     trackFragments(mainOf('<div><div class="cards" data-block-index="3"><div><div><p data-prose-index="4"><a href="/fragments/promo">p</a></p></div></div></div></div>'));
     expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal([]);
