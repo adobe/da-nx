@@ -398,6 +398,24 @@ describe('quick-edit comments', () => {
     expect(Math.abs(box.top - shown.top)).to.be.below(4);
   });
 
+  it('a comment inside a fragment link marks and scrolls to its fragment', () => {
+    document.querySelector('main').insertAdjacentHTML('beforeend', `
+      <div id="promo" data-block-index="80" data-fragment="/fragments/promo">promo</div>
+      <div class="cards" data-block-index="90">cards</div>`);
+    const ctx = { port: { postMessage() {} } };
+    const mark = (from) => setCommentMarkers({
+      markers: [{ threadId: 't3', anchorType: 'text', from, to: from + 2, anchorText: 'om' }],
+    }, ctx);
+    mark(82);
+    expect(document.querySelectorAll('.qe-comment-bubble')).to.have.lengthOf(1);
+    mark(93);
+    expect(document.querySelectorAll('.qe-comment-bubble')).to.have.lengthOf(0);
+    let scrolled = false;
+    document.getElementById('promo').scrollIntoView = () => { scrolled = true; };
+    scrollToProseIndex(82);
+    expect(scrolled).to.equal(true);
+  });
+
   it('nested text comments are hit-testable inside a commented block', () => {
     document.body.innerHTML = `
       <main>
