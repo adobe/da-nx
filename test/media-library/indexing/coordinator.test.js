@@ -679,6 +679,50 @@ describe('coordinator after switching sites', () => {
         expect(newEvents).not.to.include(IndexingEventType.BUILD_STARTED);
       });
 
+      it('reports nothing from a build of the previous site', async () => {
+        const [before, after] = [createSite(getUrl), createSite(getUrl)];
+        after.lock = heldLock;
+        serve(name, [before, after]);
+        const serveSites = globalThis.fetch;
+        globalThis.fetch = async (url, options) => (String(url).includes('/worker/worker.js')
+          ? new Response('') : serveSites(url, options));
+        const { adobeIMS } = window;
+        window.adobeIMS = { getAccessToken: () => ({ token: 'test-token' }) };
+        let worker;
+        const workerStub = sinon.stub(window, 'Worker').callsFake(function FakeWorker() {
+          worker = this;
+          this.postMessage = () => {};
+          this.terminate = () => {};
+        });
+        const media = [{ hash: 'old-site', url: 'https://example.com/old-site.png' }];
+        const report = (data) => worker.onmessage({ data });
+        try {
+          const oldEvents = visit(before);
+          while (!worker?.onmessage) {
+            // eslint-disable-next-line no-await-in-loop
+            await settle(500);
+          }
+          report({ type: 'progress', data: { stage: 'fetching' } });
+          report({ type: 'progressive', data: media });
+          expect(oldEvents).to.include.members([
+            IndexingEventType.BUILD_PROGRESS, IndexingEventType.BUILD_DATA,
+          ]);
+
+          const events = visit(after);
+          await settle(3000);
+          const eventsBeforeReport = [...events];
+          report({ type: 'progress', data: { stage: 'saving' } });
+          report({ type: 'progressive', data: media });
+          report({ type: 'success', data: { mediaData: media, duration: '1.0s', hasChanges: true } });
+          await settle(3000);
+
+          expect(events).to.deep.equal(eventsBeforeReport);
+        } finally {
+          workerStub.restore();
+          window.adobeIMS = adobeIMS;
+        }
+      });
+
       it('starts one build when an earlier visit is still checking the lock', async () => {
         const site = createSite(getUrl);
         serve(name, [site]);

@@ -990,4 +990,18 @@ describe('nx-media-grid', () => {
       fetchStub.restore();
     }
   });
+
+  it('requests a fresh access check if a later site image cannot be checked', async () => {
+    const fetchStub = sinon.stub(window, 'fetch').rejects(new TypeError('Failed to fetch'));
+    try {
+      const events = [];
+      el.addEventListener('preview-access-error', (event) => events.push(event.detail));
+      const media = { url: 'https://main--site--org.aem.page/other.png' };
+      el.handleImageLoadError(media, media.url, media.url);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(events).to.deep.equal([{ recheckMedia: media }]);
+    } finally {
+      fetchStub.restore();
+    }
+  });
 });
