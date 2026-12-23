@@ -208,6 +208,21 @@ function matchesRepoDeliveryHost(hostname, org, repo) {
 }
 
 /**
+ * True for a URL on another AEM site, on any branch. The site's own branches are not other sites.
+ */
+export function isOtherSiteUrl(mediaUrl, org, repo) {
+  if (!mediaUrl || !org || !repo) return false;
+  const href = mediaUrl.startsWith('//') ? `https:${mediaUrl}` : mediaUrl;
+  if (!URL.canParse(href)) return false;
+  const { hostname } = new URL(href);
+  if (!Domains.SAME_ORIGIN.some((domain) => hostname.endsWith(domain))) return false;
+  const parts = hostname.split('.')[0].split('--');
+  if (parts.length < 3) return false;
+  const [site, owner] = parts.slice(-2);
+  return site !== repo.toLowerCase() || owner !== org.toLowerCase();
+}
+
+/**
  * True for this site's preview/live delivery URLs or repo-relative paths only.
  * Pass the **raw** path/URL from medialog or audit — not a value already passed through
  * canonicalizeMediaUrl(), which rewrites some internal marketing URLs onto the delivery host.
