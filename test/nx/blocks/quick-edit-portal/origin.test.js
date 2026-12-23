@@ -109,15 +109,17 @@ describe('quick-edit portal origins', () => {
       respond(() => Response.json({}));
       expect(await isPreviewHost({ origin: 'https://undefined', org: 'org', site: 'nohost' })).to.be.false;
       respond(() => new Response('', { status: 404 }));
-      expect(await isPreviewHost({ origin: 'https://undefined', org: 'org', site: 'noconfig' })).to.be.false;
+      expect(await isPreviewHost({ origin, org: 'org', site: 'noconfig' })).to.be.false;
     });
 
     it('asks again after a failed request', async () => {
       respond(() => { throw new TypeError('Failed to fetch'); });
       expect(await isPreviewHost({ origin, org: 'org', site: 'retry' })).to.be.false;
+      respond(() => new Response('', { status: 503 }));
+      expect(await isPreviewHost({ origin, org: 'org', site: 'retry' })).to.be.false;
       respond(() => Response.json({ previewHost: 'preview.example.com' }));
       expect(await isPreviewHost({ origin, org: 'org', site: 'retry' })).to.be.true;
-      expect(urls).to.have.length(2);
+      expect(urls).to.have.length(3);
     });
 
     it('sends no request for an org or site that could change the path', async () => {

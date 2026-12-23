@@ -78,6 +78,13 @@ describe('quick-edit portal source', () => {
       expect(await getInitSite(undefined)).to.deep.equal({});
       expect(calls.length).to.equal(0);
     });
+
+    it('sends no upgrade check for an owner or repo that could change the path', async () => {
+      installFetch({ pingHlx6: true });
+      expect(await getInitSite({ owner: '..', repo: 'config' })).to.deep.equal({});
+      expect(await getInitSite({ owner: 'scdemos', repo: 'demo?a=1' })).to.deep.equal({});
+      expect(calls.length).to.equal(0);
+    });
   });
 
   describe('loadDocSource', () => {
