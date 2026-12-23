@@ -3,6 +3,8 @@ import { handleIndexingEvent } from '../../../nx/blocks/media-library/core/index
 import { getAppState, updateAppState } from '../../../nx/blocks/media-library/core/state.js';
 import {
   createBuildCompleteEvent,
+  createBuildDataEvent,
+  createBuildStartedEvent,
   createBuildErrorEvent,
   createIndexLoadedEvent,
 } from '../../../nx/blocks/media-library/indexing/events.js';
@@ -43,5 +45,19 @@ describe('indexing adapter on a busy site', () => {
     handleIndexingEvent(createBuildCompleteEvent([{ hash: 'a' }], 1000, true, false), () => {});
 
     expect(getAppState().siteBusy).to.equal(false);
+  });
+});
+
+describe('image links that no upload matches yet', () => {
+  const link = {
+    hash: '/media/photo.png', url: 'https://main--site--org.aem.page/media/photo.png', type: 'image', operation: 'auditlog-parsed', doc: '/a.md',
+  };
+  const image = { hash: '1', url: 'https://main--site--org.aem.page/media_1.png', type: 'image', operation: 'ingest', doc: '' };
+
+  it('stay hidden while a build is running', () => {
+    handleIndexingEvent(createBuildStartedEvent('full'));
+    handleIndexingEvent(createBuildDataEvent([link, image]));
+
+    expect(getAppState().progressiveMediaData.map(({ hash }) => hash)).to.deep.equal(['1']);
   });
 });

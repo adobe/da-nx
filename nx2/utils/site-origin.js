@@ -33,13 +33,15 @@ export function getSiteOrigin({ org, site, ref = 'main', domain }) {
  * Exchanges the IMS token for a preview session cookie via /gimme_cookie.
  * @param {Object} opts - getSiteOrigin options plus `token`
  * @param {string} opts.token
+ * @param {AbortSignal} [opts.signal]
  * @returns {Promise<Response>} Rejects without sending the token if the origin is invalid
  */
 export async function previewLogin({
-  org, site, ref, domain, token,
+  org, site, ref, domain, token, signal,
 }) {
   return fetch(`${getSiteOrigin({ org, site, ref, domain })}/gimme_cookie`, {
     credentials: 'include',
     headers: { Authorization: `Bearer ${token}` },
+    signal,
   });
 }
