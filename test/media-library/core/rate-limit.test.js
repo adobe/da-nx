@@ -170,6 +170,30 @@ describe('createSitePacedFetch', () => {
     expect(countAtGiveUp).to.equal(1);
   });
 
+  it('gives up a waiting request at once when another request pauses the site past its wait', async () => {
+    const {
+      now, wait, timeout, runAll, settle,
+    } = fakeTimers();
+    let count = 0;
+    const fetchFn = async () => {
+      count += 1;
+      return count === 1 ? response(429, { 'retry-after': '60' }) : response(200);
+    };
+    const siteFetch = createSitePacedFetch({
+      fetchFn, wait, now, timeout,
+    });
+
+    const first = siteFetch(href('a'));
+    const second = siteFetch(href('b'), { method: 'HEAD' }, { maxWaitMs: 5000 })
+      .then((r) => r.status, (e) => [e.name, now(), count]);
+    await settle();
+    const outcome = await Promise.race([second, settle().then(() => 'still waiting')]);
+    await runAll();
+    await first;
+
+    expect(outcome).to.deep.equal(['AbortError', 0, 1]);
+  });
+
   it('gives up waiting for a free slot once the wait the caller allows has passed', async () => {
     const {
       now, wait, timeout, runUntil, runAll, settle,
