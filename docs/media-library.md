@@ -122,6 +122,24 @@ Authored fragment URLs that the browser cannot parse are retained unchanged and
 logged as `LINKED_CONTENT_URL_INVALID`. They do not abort indexing of other links
 or create duplicate entries when indexing runs again.
 
+## Media linked by file path
+
+Previewing an uploaded image or video redirects its file path to a
+`media_<hash>` URL, so pages can link to either. The index matches a linked path
+to the upload through its `originalPath` and counts the page as a reference.
+
+These rows keep the linked path as `hash` and store the current `media_` URL as
+`url`. A replaced file gets a new hash while pages still link to the same path, so
+every build resolves the URL again. Videos listed twice by an earlier build are
+repaired by the next build that finds changes; images linked by path need their
+page previewed again or a full rebuild. Links around an image and links with a title
+count too. Links to other AEM sites are ignored, but links to the site's own branches
+count.
+
+A page can be previewed before the image it links to. The index keeps such a link
+without an upload, and the library hides it until a later build finds the upload.
+Deleting or renaming the file removes the rows for its old path.
+
 ## Hashed-media preview routing
 
 The app and plugin resolve hashed media through the site's standard
@@ -141,8 +159,13 @@ The app and plugin check a site-owned image anonymously before rendering the
 grid. If preview access is protected, they request a preview login and verify
 the image again. A 401 or 403 from preview login or the image check shows an
 "Unable to access previews" message instead of previews. Later failed
-site-owned images are also checked; external images and missing images do not
+site-owned images are checked the same way; external images and missing images do not
 trigger the access message.
+The anonymous check usually needs the `da-etc.adobeaem.workers.dev` proxy, which some
+company networks block. If the proxy can't be reached or doesn't answer within 5
+seconds, the library goes on to the preview login and image check, and uses their answer
+instead. An HTTP error such as 503 is final and shows the retry message. The library logs
+in at most once per check, and gives up on the login or image after 15 seconds.
 When no site-owned images are available, the library opens without this check.
 
 Protected raster-image verification requests use a 96px rendition rather than
@@ -152,9 +175,10 @@ the image optimizer does not provide SVG renditions.
 The message links to the site's `.aem.page` preview and advises checking access
 with a site administrator. Opening `.aem.page` does not itself establish a
 `.preview.da.live` session. Select Refresh to retry without reopening the
-plugin. A network or other inconclusive verification failure shows a separate retry
-message rather than assuming sign-in is required. Redirects that cannot be
-verified through the browser or proxy are also treated as inconclusive.
+plugin. If the preview login or image check is also inconclusive, a separate retry
+message shows the HTTP status, or says that `*.preview.da.live` may be blocked, rather
+than assuming sign-in is required. Redirects that cannot be verified through the
+browser or proxy are also treated as inconclusive.
 
 For authentication diagnostics, add `debug=auth` to the Media Library URL and
 filter the browser console for `[MediaLibrary:Auth]`. Logs include the site

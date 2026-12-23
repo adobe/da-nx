@@ -5,6 +5,7 @@ import {
   getStandaloneConfig,
   isStandaloneShell,
   relayControllerMessage,
+  withPageDefaults,
 } from '../../../../../nx/public/plugins/quick-edit/src/standalone.js';
 
 describe('standalone quick-edit shell', () => {
@@ -79,5 +80,59 @@ describe('standalone quick-edit shell', () => {
     expect(source.queue).to.deep.equal([]);
     expect(target.queue).to.deep.equal([{ type: 'ready' }]);
     expect(posted).to.deep.equal([['source', { type: 'set-body' }]]);
+  });
+
+  it('derives the mountpoint and path from a preview.da.live page', () => {
+    expect(withPageDefaults({
+      detail: {},
+      href: 'https://main--frescopa--exp-workspace.preview.da.live/drafts/page?quick-edit=on',
+    })).to.deep.equal({
+      config: { mountpoint: 'https://content.da.live/exp-workspace/frescopa/' },
+      location: { pathname: '/drafts/page' },
+    });
+  });
+
+  it('derives the mountpoint and path from an aem.page page', () => {
+    expect(withPageDefaults({
+      detail: {},
+      href: 'https://feat-x--my-site--my-org.aem.page/?quick-edit=on',
+    })).to.deep.equal({
+      config: { mountpoint: 'https://content.da.live/my-org/my-site/' },
+      location: { pathname: '/' },
+    });
+  });
+
+  it('keeps payload fields next to the derived mountpoint', () => {
+    expect(withPageDefaults({
+      detail: { config: { canWrite: false }, location: { pathname: '/other' }, extra: 1 },
+      href: 'https://main--site--org.aem.page/path?quick-edit=on',
+    })).to.deep.equal({
+      config: { canWrite: false, mountpoint: 'https://content.da.live/org/site/' },
+      location: { pathname: '/other' },
+      extra: 1,
+    });
+  });
+
+  it('leaves a payload with a mountpoint unchanged', () => {
+    const detail = { config: { mountpoint: 'https://content.da.live/a/b/' } };
+    expect(withPageDefaults({
+      detail,
+      href: 'https://main--site--org.aem.page/path?quick-edit=on',
+    })).to.equal(detail);
+  });
+
+  it('leaves the payload unchanged on other hosts', () => {
+    [
+      'https://www.example.com/path?quick-edit=on',
+      'https://main--site--org.aem.live/path?quick-edit=on',
+      'https://da.live/plugins/quick-edit',
+      'https://site--org.aem.page/path?quick-edit=on',
+      'https://main--a--b--c.aem.page/path?quick-edit=on',
+      'https://main--site---org.preview.da.live/path?quick-edit=on',
+      'http://localhost:3000/path?quick-edit=on',
+    ].forEach((href) => {
+      const detail = {};
+      expect(withPageDefaults({ detail, href })).to.equal(detail);
+    });
   });
 });
