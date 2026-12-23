@@ -1,3 +1,10 @@
+## [1.85.5](https://github.com/adobe/da-nx/compare/v1.85.4...v1.85.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** keep the library open when an image check is slow ([#1197](https://github.com/adobe/da-nx/issues/1197)) ([b5bf830](https://github.com/adobe/da-nx/commit/b5bf8306007d84d9aeeb4a23ae4c1bef61cb41c6))
+
 ## [1.85.4](https://github.com/adobe/da-nx/compare/v1.85.3...v1.85.4) (2026-12-23)
 
 

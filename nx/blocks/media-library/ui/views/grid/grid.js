@@ -621,7 +621,7 @@ class NxMediaGrid extends LitElement {
       check.then((result) => {
         if (result.authFailed || result.error || result.requiresAuth) {
           this.dispatchEvent(new CustomEvent('preview-access-error', {
-            detail: result.requiresAuth ? { recheckMedia: media } : result,
+            detail: this.usePreviewDaLive ? result : { recheckMedia: media },
             bubbles: true,
             composed: true,
           }));
