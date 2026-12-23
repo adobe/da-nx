@@ -220,7 +220,7 @@ export async function buildFullIndex(
       stage: 'fetching',
       message: `Status job polling, Medialog: ${totalMedialogEntries} entries...`,
     });
-  }, imsToken, { fullHistory: true });
+  }, imsToken, { sourceOrigin, fullHistory: true });
 
   // Note: Auditlog NOT fetched for full builds - Status API provides all files
   // (fragments, PDFs, SVGs) with accurate timestamps. Auditlog only needed for

@@ -30,9 +30,6 @@ const MESSAGES = {
   DA_WRITE_DENIED: "Couldn't save your media results. You can still browse current results, but your changes weren't saved. Try again, refresh the page, or contact your admin for write access.",
   DA_SAVE_FAILED: "Couldn't save your media results. You can still browse current results, but your changes weren't saved. Try again, refresh the page, or contact your admin.",
   PARTIAL_SAVE: "Some save steps didn't complete. Media results may be incomplete or out of date. Try refreshing the page.",
-  EDS_LOG_DENIED: 'You need one of these roles in the EDS project: author, publish, or admin. Contact your project admin to add you to one of these roles. You can still browse existing media.',
-  EDS_LOG_DENIED_HINT: 'The author role (or higher: publish, admin) is required for log:read permission. Note: basic_author and basic_publish do NOT have log:read access.',
-  EDS_AUTH_EXPIRED: 'Session expired. Sign in again.',
   DATA_LOAD_FAILED: 'Failed to load media data. Please ensure you are signed in.',
 
   NOTIFY_SIGN_IN: 'Sign in to run discovery.',
