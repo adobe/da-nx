@@ -4,6 +4,7 @@ import { getAppState, updateAppState } from '../../../nx/blocks/media-library/co
 import {
   createBuildCompleteEvent,
   createBuildErrorEvent,
+  createBuildProgressEvent,
   createIndexLoadedEvent,
 } from '../../../nx/blocks/media-library/indexing/events.js';
 
@@ -43,5 +44,15 @@ describe('indexing adapter on a busy site', () => {
     handleIndexingEvent(createBuildCompleteEvent([{ hash: 'a' }], 1000, true, false), () => {});
 
     expect(getAppState().siteBusy).to.equal(false);
+  });
+});
+
+describe('indexing adapter on an incomplete build', () => {
+  it('shows a warning', () => {
+    handleIndexingEvent(createBuildProgressEvent('incomplete', '3 pages could not be read'));
+
+    expect(getAppState().notification).to.deep.equal({
+      heading: 'Warning', message: '3 pages could not be read', type: 'danger',
+    });
   });
 });
