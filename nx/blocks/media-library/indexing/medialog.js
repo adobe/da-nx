@@ -7,6 +7,7 @@ import {
   computeCanonicalMetadata,
 } from './parse.js';
 import { normalizePath } from './parse-utils.js';
+import { isLinkRow, isMediaBusUrl } from './upload-links.js';
 import { canonicalizeMediaUrl } from '../core/urls.js';
 import { isIndexedExternalMediaOperation } from '../core/media.js';
 import { AEM_API_ORIGIN } from '../core/constants.js';
@@ -522,7 +523,9 @@ export function removeWithdrawnNamedMedia({ index, files }) {
   });
   let removed = 0;
   for (let i = index.length - 1; i >= 0; i -= 1) {
-    const path = getDedupeKey(index[i].url);
+    const row = index[i];
+    const path = isLinkRow(row) && row.hash?.startsWith('/') && isMediaBusUrl(row.url)
+      ? row.hash : getDedupeKey(row.url);
     if (path.startsWith('/') && !path.startsWith('/media_')
       && latest.get(path)?.method === 'DELETE') {
       index.splice(i, 1);

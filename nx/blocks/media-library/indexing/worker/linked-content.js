@@ -136,9 +136,7 @@ export async function processLinkedContent(
   });
 
   const uploads = getUploadsByPath(updatedIndex);
-  usageMap.siteImages?.forEach((_, path) => {
-    if (uploads.get(path)) allLinkedPaths.add(path);
-  });
+  usageMap.siteImages?.forEach((_, path) => allLinkedPaths.add(path));
 
   const parsedPages = usageMap.successfulPages;
   updatedIndex.forEach((e) => {
@@ -174,7 +172,7 @@ export async function processLinkedContent(
         removed += 1;
       });
       const stillHasEntry = updatedIndex.some((e) => isLinkedContent(e));
-      if (!stillHasEntry && !uploads.get(filePath)) {
+      if (!stillHasEntry) {
         updatedIndex.push(toLinkedContentEntry(filePath, '', fileEvent, org, repo));
         added += 1;
       }

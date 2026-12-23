@@ -132,7 +132,13 @@ These rows keep the linked path as `hash` and store the current `media_` URL as
 `url`. A replaced file gets a new hash while pages still link to the same path, so
 every build resolves the URL again. Videos listed twice by an earlier build are
 repaired by the next build that finds changes; images linked by path need their
-page previewed again or a full rebuild. Image links to other sites are ignored.
+page previewed again or a full rebuild. Links around an image and links with a title
+count too. Links to other AEM sites are ignored, but links to the site's own branches
+count.
+
+A page can be previewed before the image it links to. The index keeps such a link
+without an upload, and the library hides it until a later build finds the upload.
+Deleting or renaming the file removes the rows for its old path.
 
 ## Hashed-media preview routing
 
@@ -156,8 +162,10 @@ the image again. A 401 or 403 from preview login or the image check shows an
 site-owned images are also checked; external images and missing images do not
 trigger the access message.
 The anonymous check usually needs the `da-etc.adobeaem.workers.dev` proxy, which some
-company networks block. If that check is inconclusive, the library goes on to the
-preview login and image check, and uses their answer instead.
+company networks block. If the proxy can't be reached or doesn't answer within 5
+seconds, the library goes on to the preview login and image check, and uses their answer
+instead. An HTTP error such as 503 is final and shows the retry message. The library logs
+in at most once per check, and gives up on the login or image after 15 seconds.
 When no site-owned images are available, the library opens without this check.
 
 Protected raster-image verification requests use a 96px rendition rather than

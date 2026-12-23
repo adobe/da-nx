@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { buildIncrementalIndex } from '../../../nx/blocks/media-library/indexing/worker/incremental.js';
 import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 import { getDedupeKey } from '../../../nx/blocks/media-library/core/urls.js';
+import { isPendingImageLink } from '../../../nx/blocks/media-library/indexing/upload-links.js';
 
 const SITE = 'https://main--blog--adobe.aem.page';
 const DA_ADMIN = 'https://admin.da.live';
@@ -30,7 +31,7 @@ const preview = (path, timestamp = 3) => ({
 // Media Library cards: one per dedupe key, with the pages that reference it
 const toCards = (index) => {
   const cards = {};
-  index.forEach(({ url, doc }) => {
+  index.filter((row) => !isPendingImageLink(row)).forEach(({ url, doc }) => {
     const key = getDedupeKey(url);
     cards[key] ??= [];
     if (doc) cards[key].push(doc);
@@ -40,7 +41,9 @@ const toCards = (index) => {
 
 [['Helix 5', DA_ADMIN], ['Helix 6', AEM_API_ORIGIN]].forEach(([name, sourceOrigin]) => {
   describe(`media linked by file path on ${name} sites`, () => {
-    async function build({ index = [], medialog = [], pages = {}, log } = {}) {
+    async function build({
+      index = [], medialog = [], pages = {}, log, files = ['clip.mp4', 'my clip.mp4', 'photo.png'],
+    } = {}) {
       const existing = structuredClone(index);
       const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
         if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
@@ -53,8 +56,8 @@ const toCards = (index) => {
           return Response.json({ entries: log ?? Object.keys(pages).map((path) => preview(path)) });
         }
         if (url.startsWith(`${DA_ADMIN}/list/`)) {
-          return Response.json(['clip.mp4', 'my clip.mp4', 'photo.png'].map((file) => ({
-            name: file.split('.')[0], ext: file.split('.')[1], path: `/adobe/blog/media/${file}`,
+          return Response.json(files.map((file) => ({
+            name: file.split('.')[0], ext: file.split('.')[1], path: `${url.slice(`${DA_ADMIN}/list`.length)}/${file}`,
           })));
         }
         if (url.startsWith('https://etc.example/cors')) {
@@ -140,13 +143,107 @@ const toCards = (index) => {
       expect(toCards(index)).to.deep.equal({ [VIDEO]: ['/docs/a.md'] });
     });
 
-    it('ignores image links to other sites and to images that were not uploaded', async () => {
+    it('ignores links to other sites and to images that were not uploaded', async () => {
+      const other = 'https://main--other--adobe.aem.page';
       const index = await build({
-        medialog: [IMAGE_UPLOAD],
-        pages: { '/docs/a': `[other](https://main--other--adobe.aem.page/media/photo.png)\n\n[icon](${SITE}/icons/logo.png)\n` },
+        medialog: [IMAGE_UPLOAD, VIDEO_UPLOAD],
+        pages: { '/docs/a': `[other](${other}/media/photo.png)\n\n[video](${other}/media/clip.mp4)\n\n[icon](${SITE}/icons/logo.png)\n` },
       });
 
-      expect(toCards(index)).to.deep.equal({ [IMAGE]: [] });
+      expect(toCards(index)).to.deep.equal({ [IMAGE]: [], [VIDEO]: [] });
+    });
+
+    it('counts links to the site\'s own branches', async () => {
+      const branch = SITE.replace('main--', 'my-branch--');
+      const index = await build({
+        medialog: [IMAGE_UPLOAD, VIDEO_UPLOAD],
+        pages: { '/docs/a': linkBoth.replaceAll(SITE, branch) },
+      });
+
+      expect(toCards(index)).to.deep.equal({ [IMAGE]: ['/docs/a.md'], [VIDEO]: ['/docs/a.md'] });
+    });
+
+    it('leaves no entry for the old path when a linked file is deleted or renamed', async () => {
+      const first = await build({
+        medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD], pages: { '/docs/a': linkBoth },
+      });
+      const deletions = ['/media/clip.mp4', '/media/photo.png']
+        .map((path) => ({ ...preview(path, 6), method: 'DELETE' }));
+      const deleted = await build({
+        index: first, pages: { '/docs/a': 'No links\n' }, log: [preview('/docs/a', 5), ...deletions], files: [],
+      });
+      const renamed = await build({
+        index: first,
+        medialog: [
+          upload({ media: VIDEO, path: '/media/new.mp4', timestamp: 5 }),
+          upload({ media: IMAGE, path: '/media/new.png', timestamp: 5 }),
+        ],
+        pages: { '/docs/a': `[clip](${SITE}/media/new.mp4)\n\n[photo](${SITE}/media/new.png)\n` },
+        log: [preview('/docs/a', 5), ...deletions],
+        files: ['new.mp4', 'new.png'],
+      });
+
+      expect(deleted.map(({ url }) => getDedupeKey(url))).to.have.members([VIDEO, IMAGE]);
+      expect(toCards(renamed)).to.deep.equal({ [VIDEO]: ['/docs/a.md'], [IMAGE]: ['/docs/a.md'] });
+    });
+
+    it('drops the reference when a file is deleted while its page still links to it', async () => {
+      const first = await build({
+        medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD], pages: { '/docs/a': linkBoth },
+      });
+      const deleted = await build({
+        index: first,
+        log: ['/media/clip.mp4', '/media/photo.png'].map((path) => ({ ...preview(path, 6), method: 'DELETE' })),
+        files: [],
+      });
+
+      expect(toCards(deleted)).to.deep.equal({ [VIDEO]: [], [IMAGE]: [] });
+    });
+
+    it('counts the link when the page was previewed before the file', async () => {
+      const first = await build({ pages: { '/docs/a': linkBoth } });
+      expect(first.filter((row) => row.type === 'image').every(isPendingImageLink)).to.equal(true);
+
+      const uploaded = await build({ index: first, medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD] });
+
+      expect(toCards(uploaded)).to.deep.equal({ [VIDEO]: ['/docs/a.md'], [IMAGE]: ['/docs/a.md'] });
+    });
+
+    it('leaves no entry when a link to a file that was never uploaded is removed', async () => {
+      const pages = { '/docs/a': `[icon](${SITE}/icons/logo.png)\n\n[clip](${SITE}/media/clip.mp4)\n` };
+      const first = await build({ pages });
+      const unlinked = await build({ index: first, pages: { '/docs/a': 'No links\n' } });
+
+      expect(unlinked).to.deep.equal([]);
+    });
+
+    it('lists an image in a fragments folder as an image once it is uploaded', async () => {
+      const path = '/fragments/card/photo.png';
+      const first = await build({ pages: { '/docs/a': `[photo](${SITE}${path})\n` } });
+      const uploaded = await build({ index: first, medialog: [upload({ media: IMAGE, path })], files: ['photo.png'] });
+
+      const [linked] = uploaded.filter((row) => row.doc);
+      expect(linked.type).to.equal('image');
+    });
+
+    it('counts links around an image and links with a title', async () => {
+      const index = await build({
+        medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD],
+        pages: { '/docs/a': `[![thumb][image0]](${SITE}/media/photo.png)\n\n[clip](${SITE}/media/clip.mp4 "My clip")\n\n[image0]: https://example.com/thumb.png "Thumb"\n` },
+      });
+
+      const cards = toCards(index);
+      expect(cards[IMAGE]).to.deep.equal(['/docs/a.md']);
+      expect(cards[VIDEO]).to.deep.equal(['/docs/a.md']);
+      expect(cards['https://example.com/thumb.png']).to.deep.equal(['/docs/a.md']);
+    });
+
+    it('keeps the uploader on linked files, so user: search finds them', async () => {
+      const index = await build({
+        medialog: [VIDEO_UPLOAD, IMAGE_UPLOAD], pages: { '/docs/a': linkBoth },
+      });
+
+      expect(index.map((row) => row.user)).to.deep.equal(index.map(() => 'author@example.com'));
     });
   });
 });

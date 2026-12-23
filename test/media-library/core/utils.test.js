@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import {
-  checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl, verifyPreviewImage,
+  checkSiteImageAccess, checkPreviewImage, getSitePreviewImageUrl, createPreviewVerifier,
   sortMediaData, deduplicateMediaByHash, formatDateTime,
 } from '../../../nx/blocks/media-library/core/utils.js';
 
@@ -71,7 +71,7 @@ describe('utils', () => {
     });
   });
 
-  describe('verifyPreviewImage when the anonymous check is blocked', () => {
+  describe('createPreviewVerifier when the anonymous check is blocked', () => {
     const href = 'https://main--site--org.aem.page/media_123.png';
     let fetchStub;
 
@@ -83,7 +83,7 @@ describe('utils', () => {
         }
         return new Response(null, { status, headers: { 'content-type': 'image/png' } });
       });
-      return verifyPreviewImage(href, 'org', 'site');
+      return createPreviewVerifier('org', 'site')(href);
     };
 
     afterEach(() => fetchStub.restore());
@@ -104,6 +104,51 @@ describe('utils', () => {
 
       expect(blocked).to.include({ status: 0, error: 'Failed to verify authentication.' });
       expect(failing).to.include({ status: 503, error: 'Failed to verify authentication.' });
+    });
+
+    it('logs in once for many missing images', async () => {
+      await verify({ image: 404 });
+      fetchStub.resetHistory();
+      const check = createPreviewVerifier('org', 'site');
+      for (let i = 0; i < 5; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        expect(await check(`https://main--site--org.aem.page/media_${i}.png`)).to.include({ status: 404 });
+      }
+
+      const urls = fetchStub.getCalls().map(({ args }) => String(args[0]));
+      expect(urls.filter((url) => url.includes('gimme_cookie'))).to.have.length(1);
+      expect(urls.filter((url) => url.includes('/cors?'))).to.have.length(1);
+    });
+
+    it('gives up on a proxy that never answers', async () => {
+      const timeout = sinon.stub(AbortSignal, 'timeout').callsFake(() => AbortSignal.abort());
+      fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, { signal } = {}) => {
+        if (url.includes('.preview.da.live/')) return new Response(null, { headers: { 'content-type': 'image/png' } });
+        if (!signal) return new Promise(() => {});
+        throw signal.reason;
+      });
+      try {
+        expect(await createPreviewVerifier('org', 'site')(href)).to.include({ ok: true });
+        const signals = fetchStub.getCalls().map(({ args }) => !!args[1].signal);
+        expect(signals).to.deep.equal([true, true, true, true]);
+      } finally {
+        timeout.restore();
+      }
+    });
+  });
+
+  describe('createPreviewVerifier when the site answers with an error', () => {
+    it('reports that error without trying the preview login', async () => {
+      const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url) => (
+        new Response(null, { status: url.includes('gimme_cookie') ? 403 : 503 })));
+      try {
+        const result = await createPreviewVerifier('org', 'site')('https://main--site--org.aem.page/media_1.png');
+        expect(result).to.include({ status: 503, error: 'Failed to verify authentication.' });
+        expect(result.authFailed).to.equal(undefined);
+        expect(fetchStub.callCount).to.equal(1);
+      } finally {
+        fetchStub.restore();
+      }
     });
   });
 

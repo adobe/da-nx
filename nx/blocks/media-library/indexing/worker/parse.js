@@ -68,7 +68,7 @@ export async function buildUsageMap(
     images: new Map(), // Regular images from markdown
     externalMedia: new Map(),
     siteMedia: new Map(), // Helix 6 media bus references (./media_<hash>) and their pages
-    siteImages: new Map(), // Images linked by path on the site's own hosts
+    siteImages: new Map(), // Images linked by file path
     successfulPages: new Set(),
   };
 
@@ -109,7 +109,7 @@ export async function buildUsageMap(
     const fragments = extractFragmentReferences(md, isHtml);
     const pdfs = extractLinks(md, /\.pdf$/, isHtml);
     const svgs = extractLinks(md, /\.svg$/, isHtml);
-    const videos = extractVideoUrls(md, isHtml);
+    const videos = extractVideoUrls(md, isHtml, { org, repo });
     const images = extractImageUrls(md, isHtml);
     const externalUrls = extractExternalMediaUrls(md, isHtml);
     const addToMap = (map, path) => {

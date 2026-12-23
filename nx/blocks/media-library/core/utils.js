@@ -114,15 +114,24 @@ export function debugLog(message, data) {
   }
 }
 
+// The anonymous check has a fallback, so give up on it sooner than on the preview site.
+const SITE_CHECK_TIMEOUT_MS = 5000;
+const PREVIEW_CHECK_TIMEOUT_MS = 15_000;
+
 export async function checkSiteImageAccess(href) {
-  const options = { method: 'HEAD', credentials: 'omit', cache: 'no-store' };
+  const getOptions = () => ({
+    method: 'HEAD',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(SITE_CHECK_TIMEOUT_MS),
+  });
   let response;
   try {
-    response = await fetch(href, options);
+    response = await fetch(href, getOptions());
   } catch (error) {
     debugLog('Direct anonymous image check failed; trying proxy', { message: error.message });
     try {
-      response = await etcFetch(href, 'cors', options);
+      response = await etcFetch(href, 'cors', getOptions());
       if (response.url && !response.url.startsWith(`${DA_ETC_ORIGIN}/cors?`)) {
         throw new Error('Proxy redirected away from the image endpoint');
       }
@@ -151,7 +160,11 @@ async function requestPreviewLogin(owner, repo) {
     debugLog('Requesting preview login', { owner, repo, tokenAvailable: !!accessToken?.token });
 
     const response = await previewLogin({
-      org: owner, site: repo, domain: Domains.PREVIEW_DA_LIVE.slice(1), token: accessToken?.token,
+      org: owner,
+      site: repo,
+      domain: Domains.PREVIEW_DA_LIVE.slice(1),
+      token: accessToken?.token,
+      signal: AbortSignal.timeout(PREVIEW_CHECK_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -193,7 +206,9 @@ export function getSitePreviewImageUrl(media, org, repo, { rasterOnly = false } 
 export async function checkPreviewImage(href) {
   try {
     const imageHref = optimizeImageUrls(href, LIST_IMAGE_WIDTHS)?.fallbackUrl || href;
-    const response = await fetch(imageHref, { credentials: 'include', cache: 'no-store' });
+    const response = await fetch(imageHref, {
+      credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(PREVIEW_CHECK_TIMEOUT_MS),
+    });
     debugLog('Preview image access check', { status: response.status });
     if (response.status === 401 || response.status === 403) {
       return { authFailed: true, status: response.status };
@@ -211,14 +226,25 @@ export async function checkPreviewImage(href) {
   }
 }
 
-export async function verifyPreviewImage(href, org, repo) {
-  const siteResult = await checkSiteImageAccess(href);
-  // Networks can block the proxy this check needs; the preview login answers without it.
-  if (!siteResult.requiresAuth && !siteResult.error) return siteResult;
-  const loginResult = await requestPreviewLogin(org, repo);
-  if (!loginResult.ok) return loginResult;
-  const result = await checkPreviewImage(href.replace(Domains.AEM_PAGE, Domains.PREVIEW_DA_LIVE));
-  return { requiresAuth: true, ...result };
+/**
+ * Returns a check for one image after another. It logs in to the preview site at most once, and
+ * then checks further images there.
+ */
+export function createPreviewVerifier(org, repo) {
+  let login;
+  return async (href) => {
+    if (!login) {
+      const siteResult = await checkSiteImageAccess(href);
+      // Networks can block the proxy this check needs; the preview login answers without it.
+      // An HTTP error comes from the site itself, so that one is final.
+      const isBlocked = siteResult.error && siteResult.status < 400;
+      if (!siteResult.requiresAuth && !isBlocked) return siteResult;
+      login = await requestPreviewLogin(org, repo);
+    }
+    if (!login.ok) return login;
+    const result = await checkPreviewImage(href.replace(Domains.AEM_PAGE, Domains.PREVIEW_DA_LIVE));
+    return { requiresAuth: true, ...result };
+  };
 }
 
 export function getMediaLibraryHostMode() {

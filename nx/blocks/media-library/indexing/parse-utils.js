@@ -10,11 +10,12 @@ import {
   Domains,
 } from '../core/constants.js';
 import { getExternalMediaTypeInfo } from '../core/media.js';
-import { isDeliveryStandaloneUrl } from '../core/urls.js';
+import { isDeliveryStandaloneUrl, isOtherSiteUrl } from '../core/urls.js';
 import { isRasterImage } from './upload-links.js';
 
-const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/gi;
-const MD_REF_DEF_RE = /^\[([^\]]+)\]:\s*(.+)$/gm; // Reference-style link definitions
+// Also matches links around an image, and links with a title
+const MD_LINK_RE = /\]\(\s*(?:<([^>]*)>|([^)\s]+))[^)]*\)/g;
+const MD_REF_DEF_RE = /^\[[^\]]+\]:\s*(?:<([^>]*)>|(\S+))/gm; // Reference-style link definitions
 const MD_AUTOLINK_RE = /<(https?:\/\/[^>]+|\/[^>\s]*)>/g;
 const HTML_MEDIA_ATTR_RE = /<(?:img|video|audio|source|iframe)\b[^>]*\b(src|srcset|poster)=["']([^"']+)["'][^>]*>/gi;
 const HTML_ANCHOR_RE = /<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi;
@@ -112,17 +113,17 @@ function toPath(href) {
 function extractUrlsFromMarkdown(md) {
   const urls = [];
 
-  // Standard markdown links: [text](url)
+  // Standard markdown links: [text](url), [text](<url>), [text](url "title")
   let match;
   // eslint-disable-next-line no-cond-assign
   while ((match = MD_LINK_RE.exec(md)) !== null) {
-    urls.push(match[1]);
+    urls.push(match[1] ?? match[2]);
   }
 
   // Reference-style link definitions: [id]: url
   // eslint-disable-next-line no-cond-assign
   while ((match = MD_REF_DEF_RE.exec(md)) !== null) {
-    urls.push(match[2].trim());
+    urls.push(match[1] ?? match[2]);
   }
 
   // Autolinks: <url>
@@ -182,15 +183,16 @@ export function extractFragmentReferences(content, isHtml = false) {
 }
 
 /**
- * Extract video URLs from content
+ * Extract video URLs from content, without links to other AEM sites when org and repo are set
  */
-export function extractVideoUrls(content, isHtml = false) {
+export function extractVideoUrls(content, isHtml = false, { org, repo } = {}) {
   const urls = extractUrls(content, isHtml);
   const pathPart = (u) => u.split('?')[0].split('#')[0];
   const videoPattern = /\.(mp4|webm|mov|avi|m4v)([?#]|$)/i;
   return [...new Set(
     urls
-      .filter((u) => videoPattern.test(pathPart(u)) && !isExternalUrl(u))
+      .filter((u) => videoPattern.test(pathPart(u)) && !isExternalUrl(u)
+        && !isOtherSiteUrl(u, org, repo))
       .map((u) => toPath(u)),
   )];
 }
@@ -227,16 +229,16 @@ export function extractSiteMediaPaths({
 }
 
 /**
- * Extract image links on the site's own hosts as paths, without links to other AEM sites
+ * Extract links to image files by path, without media_ URLs and links to other AEM sites
  */
 export function extractSiteImagePaths({
   content, isHtml = false, org, repo,
 }) {
   return [...new Set(
     extractUrls(content, isHtml)
-      .filter((u) => isDeliveryStandaloneUrl(u, org, repo))
+      .filter((u) => !isExternalUrl(u) && !isOtherSiteUrl(u, org, repo))
       .map((u) => toPath(u).split('?')[0].split('#')[0])
-      .filter((p) => isRasterImage(p)),
+      .filter((p) => p.startsWith('/') && isRasterImage(p) && !MEDIA_BUS_PATH_RE.test(p)),
   )];
 }
 

@@ -15,7 +15,7 @@ import {
   sortMediaData,
   deduplicateMediaByHash,
   getSitePreviewImageUrl,
-  verifyPreviewImage,
+  createPreviewVerifier,
 } from './core/utils.js';
 import {
   getDedupeKey, setMediaHashRuntimeHosts, clearMediaHashRuntimeHost, canonicalizeMediaUrl,
@@ -43,6 +43,7 @@ import { getMessage } from './core/messages.js';
 import { isSignInRedirectPending } from './core/ims-adapter.js';
 import { initService, disposeService, triggerBuild } from './indexing/coordinator.js';
 import { handleIndexingEvent } from './core/indexing-adapter.js';
+import { isPendingImageLink } from './indexing/upload-links.js';
 import './ui/views/topbar/topbar.js';
 import './ui/views/sidebar/sidebar.js';
 import './ui/views/grid/grid.js';
@@ -856,7 +857,8 @@ class NxMediaLibrary extends LitElement {
       const url = canonicalizeMediaUrl(item.url, this.org, this.repo);
       return url === item.url ? item : { ...item, url };
     }).filter((item) => (
-      !isIndexedExternalMediaOperation(item) || isIndexedExternalMediaEntry(item)
+      (!isIndexedExternalMediaOperation(item) || isIndexedExternalMediaEntry(item))
+        && !isPendingImageLink(item)
     ));
 
     const filteredMediaData = basePath
@@ -912,8 +914,9 @@ class NxMediaLibrary extends LitElement {
     const generation = this._previewGeneration;
     this._previewChecking = true;
     this._previewCheckPromise = (async () => {
+      const verify = createPreviewVerifier(this.org, this.repo);
       for (const href of hrefs) {
-        const result = await verifyPreviewImage(href, this.org, this.repo);
+        const result = await verify(href);
         if (generation !== this._previewGeneration) return false;
         if (result.authFailed || result.error) {
           this.siteAuthInfo = { ...result };

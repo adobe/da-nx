@@ -524,4 +524,204 @@ describe('coordinator after switching sites', () => {
       expect(newLockReads).to.be.greaterThan(readsAfterRelease);
     });
   });
+
+  // A site whose lock and index-meta reads can be held back
+  const createSite = (getUrl) => {
+    const org = uniqueOrg();
+    const site = {
+      sitePath: `/${org}/site`, lock: () => new Response('', { status: 404 }), held: [], hold: '', reads: [], lockWrites: 0,
+    };
+    site.respond = (href, method) => {
+      const file = ['index-lock.json', 'index-meta.json', 'index.json'].find((name) => href === getUrl(org, name));
+      if (!file) return undefined;
+      if (method !== 'GET') {
+        site.lockWrites += file === 'index-lock.json' && method !== 'DELETE' ? 1 : 0;
+        return new Response('');
+      }
+      site.reads.push(file);
+      const answer = () => {
+        if (file === 'index-lock.json') return site.lock();
+        return file === 'index.json' ? sheet(org) : new Response('', { status: 404 });
+      };
+      if (site.hold !== file) return answer();
+      return new Promise((resolve) => { site.held.push(() => resolve(answer())); });
+    };
+    return site;
+  };
+
+  const serve = (name, sites) => {
+    globalThis.fetch = async (url, { method = 'GET' } = {}) => {
+      const href = String(url);
+      if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+        return new Response('', { headers: name === 'Helix 6' ? { 'x-api-upgrade-available': 'true' } : {} });
+      }
+      return sites.map((site) => site.respond(href, method)).find(Boolean) ?? new Response('', { status: 404 });
+    };
+  };
+
+  const settle = async (ms) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += 500) {
+      // eslint-disable-next-line no-await-in-loop
+      await clock.tickAsync(500);
+      // eslint-disable-next-line no-await-in-loop
+      await flushResponses();
+    }
+  };
+
+  const visit = ({ sitePath }) => {
+    const events = [];
+    disposeService();
+    initService(sitePath, { onEvent: ({ type }) => events.push(type), mode: 'app' });
+    return events;
+  };
+
+  const release = (site) => {
+    site.hold = '';
+    site.held.splice(0).forEach((answer) => answer());
+  };
+
+  const count = (list, item) => list.filter((entry) => entry === item).length;
+
+  Object.entries(sourceUrl).forEach(([name, getUrl]) => {
+    describe(`on ${name}`, () => {
+      it('starts no checks for the previous site when its build ends', async () => {
+        const [before, after] = [createSite(getUrl), createSite(getUrl)];
+        serve(name, [before, after]);
+        const startHeldBuild = async (site) => {
+          const events = visit(site);
+          while (!events.includes(IndexingEventType.BUILD_STARTED)) {
+            // Hold the build's own lock read, not the one on startup
+            if (count(site.reads, 'index-lock.json')) site.hold = 'index-lock.json';
+            // eslint-disable-next-line no-await-in-loop
+            await clock.tickAsync(20);
+            // eslint-disable-next-line no-await-in-loop
+            await flushResponses();
+          }
+          await settle(1500);
+          expect(site.held).to.have.length(1);
+          return events;
+        };
+        await startHeldBuild(before);
+        const events = await startHeldBuild(after);
+
+        before.lock = heldLock;
+        release(before);
+        await settle(2000);
+        before.reads.length = 0;
+        await settle(65_000);
+
+        expect(before.reads).to.deep.equal([]);
+        expect(events).not.to.include(IndexingEventType.LOCK_DETECTED);
+        release(after);
+        await settle(3000);
+      });
+
+      it('checks the new index while a check of the previous site still waits', async () => {
+        const [before, after] = [createSite(getUrl), createSite(getUrl)];
+        [before, after].forEach((site) => { site.lock = heldLock; });
+        serve(name, [before, after]);
+        visit(before);
+        await settle(3000);
+        before.hold = 'index-meta.json';
+        await settle(61_000);
+        expect(before.held).to.have.length(1);
+
+        visit(after);
+        await settle(3000);
+        after.reads.length = 0;
+        await settle(61_000);
+
+        expect(count(after.reads, 'index-meta.json')).to.be.at.least(1);
+        release(before);
+        await settle(1000);
+      });
+
+      it('ignores a late startup check of the previous site', async () => {
+        const [before, after] = [createSite(getUrl), createSite(getUrl)];
+        [before, after].forEach((site) => { site.lock = heldLock; });
+        serve(name, [before, after]);
+        before.hold = 'index-lock.json';
+        visit(before);
+        await settle(1000);
+        const events = visit(after);
+        await settle(3000);
+
+        release(before);
+        await settle(1000);
+        before.reads.length = 0;
+        after.reads.length = 0;
+        await settle(12_000);
+
+        expect(before.reads).to.deep.equal([]);
+        expect(count(after.reads, 'index-lock.json')).to.be.at.least(2);
+        expect(count(events, IndexingEventType.LOCK_DETECTED)).to.equal(1);
+      });
+
+      it('starts no build for a site the user leaves right after it opens', async () => {
+        const [before, after] = [createSite(getUrl), createSite(getUrl)];
+        after.lock = heldLock;
+        serve(name, [before, after]);
+        const events = visit(before);
+        // The build starts 100 ms after the startup checks
+        while (!before.reads.includes('index.json')) {
+          // eslint-disable-next-line no-await-in-loop
+          await clock.tickAsync(20);
+          // eslint-disable-next-line no-await-in-loop
+          await flushResponses();
+        }
+        await flushResponses();
+        expect(events).not.to.include(IndexingEventType.BUILD_STARTED);
+
+        const newEvents = visit(after);
+        await settle(6000);
+
+        expect(before.lockWrites).to.equal(0);
+        expect(newEvents).not.to.include(IndexingEventType.BUILD_STARTED);
+      });
+
+      it('starts one build when an earlier visit is still checking the lock', async () => {
+        const site = createSite(getUrl);
+        serve(name, [site]);
+        site.hold = 'index-lock.json';
+        visit(site);
+        await settle(1000);
+        const [answerFirstVisit] = site.held.splice(0);
+        site.hold = '';
+        visit(site);
+        await settle(6000);
+        expect(site.lockWrites).to.be.at.least(1);
+        const writes = site.lockWrites;
+
+        answerFirstVisit();
+        await settle(6000);
+
+        expect(site.lockWrites).to.equal(writes);
+      });
+
+      it('shows a running build after a refresh instead of starting another', async () => {
+        const site = createSite(getUrl);
+        serve(name, [site]);
+        const first = visit(site);
+        while (!first.includes(IndexingEventType.BUILD_STARTED)) {
+          if (count(site.reads, 'index-lock.json')) site.hold = 'index-lock.json';
+          // eslint-disable-next-line no-await-in-loop
+          await clock.tickAsync(20);
+          // eslint-disable-next-line no-await-in-loop
+          await flushResponses();
+        }
+        await settle(1500);
+        const [answerBuild] = site.held.splice(0);
+        site.hold = '';
+        const events = visit(site);
+        await settle(4000);
+        expect(site.lockWrites).to.equal(0);
+        expect(count(events, IndexingEventType.BUILD_STARTED)).to.equal(1);
+
+        answerBuild();
+        await settle(6000);
+        expect(count(events, IndexingEventType.BUILD_STARTED)).to.equal(1);
+        expect(events).to.include(IndexingEventType.BUILD_ERROR);
+      });
+    });
+  });
 });

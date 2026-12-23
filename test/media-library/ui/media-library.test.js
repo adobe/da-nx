@@ -547,6 +547,18 @@ describe('media-library startup', () => {
     expect(getAppState().mediaData).to.have.lengthOf(1);
   });
 
+  it('hides image links that no upload matches yet', async () => {
+    sinon.stub(el, 'initialize');
+    sinon.stub(el, 'checkPreviewAccess').resolves(true);
+    document.body.append(el);
+    await el.setMediaData([
+      { hash: '/media/photo.png', url: 'https://main--site--org.aem.page/media/photo.png', type: 'image', operation: 'auditlog-parsed', doc: '/a.md' },
+      { hash: '1', url: 'https://main--site--org.aem.page/media_1.png', type: 'image', operation: 'ingest', doc: '' },
+    ]);
+
+    expect(getAppState().mediaData.map(({ hash }) => hash)).to.deep.equal(['1']);
+  });
+
   it('skips missing and external images and checks the next site image', async () => {
     sinon.stub(el, 'initialize');
     document.body.append(el);
