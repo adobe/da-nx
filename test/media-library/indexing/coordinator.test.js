@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
-import { HLX_ADMIN } from '../../../nx/utils/utils.js';
+import { DA_ADMIN, HLX_ADMIN } from '../../../nx/utils/utils.js';
 import { setImsDetails } from '../../../nx/blocks/media-library/core/ims-adapter.js';
 import {
   initService,
@@ -426,5 +426,102 @@ describe('coordinator polling on a busy Helix 6 site', () => {
 
     const errors = events.filter((e) => e.type === IndexingEventType.BUILD_ERROR);
     expect(errors.length).to.equal(0);
+  });
+});
+
+describe('coordinator after switching sites', () => {
+  const FOLDER = '.da/media-insights';
+  let counter = 0;
+  let originalFetch;
+  let clock;
+
+  const uniqueOrg = () => {
+    counter += 1;
+    return `switch${counter}${Date.now()}`;
+  };
+
+  const json = (body) => new Response(JSON.stringify(body), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+  const heldLock = () => json({
+    data: [{ locked: true, lastUpdated: Date.now(), ownerId: 'another-browser' }],
+  });
+  const sheet = (name) => json({ media: { data: [{ hash: name, url: `https://example.com/${name}.png` }] } });
+
+  // Response bodies resolve on real tasks, which the fake clock doesn't wait for
+  const flushResponses = () => new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = resolve;
+    port2.postMessage(null);
+  });
+
+  const sourceUrl = {
+    'Helix 5': (org, file) => `${DA_ADMIN}/source/${org}/site/${FOLDER}/${file}`,
+    'Helix 6': (org, file) => `https://api.aem.live/${org}/sites/site/source/${FOLDER}/${file}`,
+  };
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    setImsDetails('test-token');
+    clock = sinon.useFakeTimers({
+      now: Date.now(),
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+  });
+
+  afterEach(() => {
+    disposeService();
+    clock.restore();
+    globalThis.fetch = originalFetch;
+  });
+
+  Object.entries(sourceUrl).forEach(([name, getUrl]) => {
+    it(`ignores a late lock check for the previous site and keeps checking the new one on ${name}`, async () => {
+      const [oldOrg, newOrg] = [uniqueOrg(), uniqueOrg()];
+      let holdOldLock = false;
+      let releaseOldLock;
+      let newLockReads = 0;
+      globalThis.fetch = async (url) => {
+        const href = String(url);
+        if (href.startsWith(`${HLX_ADMIN}/ping/`)) {
+          return new Response('', { headers: name === 'Helix 6' ? { 'x-api-upgrade-available': 'true' } : {} });
+        }
+        if (href === getUrl(oldOrg, 'index-lock.json')) {
+          return holdOldLock ? new Promise((resolve) => { releaseOldLock = resolve; }) : heldLock();
+        }
+        if (href === getUrl(newOrg, 'index-lock.json')) {
+          newLockReads += 1;
+          return heldLock();
+        }
+        if (href === getUrl(oldOrg, 'index.json')) return sheet('old-site');
+        return new Response('', { status: 404 });
+      };
+      const start = async (org, events) => {
+        const init = initService(`/${org}/site`, { onEvent: (e) => events.push(e), mode: 'app' });
+        await clock.tickAsync(2000);
+        await init;
+      };
+
+      await start(oldOrg, []);
+      holdOldLock = true;
+      await clock.tickAsync(6000);
+      expect(releaseOldLock).to.be.a('function');
+
+      disposeService();
+      const newEvents = [];
+      await start(newOrg, newEvents);
+      await clock.tickAsync(6000);
+      const readsBeforeRelease = newLockReads;
+
+      releaseOldLock(json({ data: [{ locked: false }] }));
+      await clock.tickAsync(2000);
+      const readsAfterRelease = newLockReads;
+      await clock.tickAsync(11_000);
+      await flushResponses();
+
+      expect(newEvents.filter((e) => e.type === IndexingEventType.INDEX_LOADED)).to.have.length(0);
+      expect(readsBeforeRelease).to.be.at.least(2);
+      expect(newLockReads).to.be.greaterThan(readsAfterRelease);
+    });
   });
 });

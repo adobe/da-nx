@@ -54,6 +54,21 @@ function emit(event) {
   }
 }
 
+/**
+ * Ties async work to the site it started for: once the user switches sites, isCurrent() is false
+ * and emit() does nothing.
+ */
+function bindToCurrentService() {
+  const key = currentServiceKey;
+  const isCurrent = () => currentServiceKey === key;
+  return {
+    isCurrent,
+    emit: (event) => {
+      if (isCurrent()) emit(event);
+    },
+  };
+}
+
 const runningPolls = new Set();
 
 // On a busy site one tick can wait minutes, also past a pause and resume of its interval.
@@ -80,7 +95,8 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
     console.log(`[perf] Starting checkIndex polling (60s interval) for ${sitePath}`);
   }
 
-  inwardPollingInterval = setInterval(skipWhileRunning('index', async () => {
+  const service = bindToCurrentService();
+  inwardPollingInterval = setInterval(skipWhileRunning(`index:${sitePath}`, async () => {
     try {
       const key = `${sitePath.replace(/\//g, '-')}-media-lastupdated`;
       const hadPreviousTimestamp = !!localStorage.getItem(key);
@@ -102,11 +118,11 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
       }
 
       if (indexMissing) {
-        emit(createIndexMissingEvent(sitePath));
+        service.emit(createIndexMissingEvent(sitePath));
       }
 
       if (hasChanged) {
-        emit(createIndexLoadedEvent(mediaData || []));
+        service.emit(createIndexLoadedEvent(mediaData || []));
       }
     } catch (error) {
       const persistentCodes = [
@@ -117,7 +133,7 @@ export async function startCheckingIndexChanges(sitePath, org, repo) {
 
       logMediaLibraryError(ErrorCodes.POLLING_FAILED, { error: error?.message });
       if (error?.code === ErrorCodes.RATE_LIMITED) return;
-      emit(createBuildErrorEvent(
+      service.emit(createBuildErrorEvent(
         IndexingErrorCode.BUILD_FAILED,
         error?.message || 'Polling failed',
         { context: 'polling' },
@@ -223,9 +239,11 @@ function stopLockCheckPolling() {
 function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
   stopLockCheckPolling();
 
-  lockCheckInterval = setInterval(skipWhileRunning('lock', async () => {
+  const service = bindToCurrentService();
+  lockCheckInterval = setInterval(skipWhileRunning(`lock:${sitePath}`, async () => {
     try {
       const lock = await checkIndexLock(sitePath);
+      if (!service.isCurrent()) return;
 
       if (!isFreshIndexLock(lock)) {
         stopLockCheckPolling();
@@ -234,10 +252,10 @@ function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
           const { data, indexMissing } = await loadMediaSheet(sitePath);
 
           if (indexMissing) {
-            emit(createIndexMissingEvent(sitePath));
+            service.emit(createIndexMissingEvent(sitePath));
             return;
           }
-          emit(createIndexLoadedEvent(data || []));
+          service.emit(createIndexLoadedEvent(data || []));
           return;
         }
 
@@ -247,9 +265,9 @@ function startLockCheckPolling(sitePath, org, repo, hasMediaData) {
           indexMissing,
         } = await loadMediaIfUpdated(sitePath, org, repo);
         if (hasChanged) {
-          emit(createIndexLoadedEvent(mediaData || []));
+          service.emit(createIndexLoadedEvent(mediaData || []));
         } else if (indexMissing) {
-          emit(createIndexMissingEvent(sitePath));
+          service.emit(createIndexMissingEvent(sitePath));
         }
       }
     } catch {
@@ -266,18 +284,19 @@ export async function triggerBuild(sitePath, org, repo, ref = 'main') {
     return;
   }
 
+  const service = bindToCurrentService();
   pauseCheckingIndexChanges();
   pauseCheckingChanges();
 
   const forceFull = isFullRebuildRequested();
   const buildMode = forceFull ? 'full' : 'incremental';
 
-  emit(createBuildStartedEvent(buildMode, forceFull));
+  service.emit(createBuildStartedEvent(buildMode, forceFull));
 
   try {
     // Progress callback - emit neutral progress events
     const onProgress = (progressInfo) => {
-      emit(createBuildProgressEvent(
+      service.emit(createBuildProgressEvent(
         progressInfo.stage,
         progressInfo.message || '',
       ));
@@ -286,7 +305,7 @@ export async function triggerBuild(sitePath, org, repo, ref = 'main') {
     // Progressive data callback - emit raw batches for display to handle
     const onProgressiveData = (mediaData) => {
       if (mediaData && Array.isArray(mediaData) && mediaData.length > 0) {
-        emit(createBuildDataEvent(mediaData));
+        service.emit(createBuildDataEvent(mediaData));
       }
     };
 
@@ -302,16 +321,17 @@ export async function triggerBuild(sitePath, org, repo, ref = 'main') {
 
     const duration = parseFloat(result.duration) * 1000; // Convert "7.4s" to ms
 
-    emit(createBuildCompleteEvent(
+    service.emit(createBuildCompleteEvent(
       result.mediaData || [],
       duration,
       result.hasChanges,
       result.lockRemoveFailed,
     ));
   } catch (error) {
+    if (!service.isCurrent()) return;
     if (error?.code === ErrorCodes.LOCK_HELD_BY_OTHER) {
       // Another browser is building - start lock polling
-      emit(createLockDetectedEvent(
+      service.emit(createLockDetectedEvent(
         error.details?.ownerId || 'unknown',
         Date.now(),
         true,
@@ -338,7 +358,7 @@ export async function triggerBuild(sitePath, org, repo, ref = 'main') {
       }
 
       const errorCode = isMediaLibError ? error.code : IndexingErrorCode.BUILD_FAILED;
-      emit(createBuildErrorEvent(
+      service.emit(createBuildErrorEvent(
         errorCode,
         error.message || 'Build failed',
         { ...error.context },
@@ -346,8 +366,10 @@ export async function triggerBuild(sitePath, org, repo, ref = 'main') {
       ));
     }
   } finally {
-    resumeCheckingIndexChanges(sitePath, org, repo);
-    resumeCheckingChanges(sitePath, org, repo, ref);
+    if (service.isCurrent()) {
+      resumeCheckingIndexChanges(sitePath, org, repo);
+      resumeCheckingChanges(sitePath, org, repo, ref);
+    }
   }
 }
 
@@ -384,6 +406,7 @@ export async function initService(sitePath, options = {}) {
 
   if (!sitePath) return;
 
+  const service = bindToCurrentService();
   const [org, repo] = sitePath.split('/').slice(1, 3);
 
   // Plugin mode: Load data once, no polling
@@ -406,13 +429,14 @@ export async function initService(sitePath, options = {}) {
 
   try {
     const lock = await checkIndexLock(sitePath);
+    if (!service.isCurrent()) return;
     const ownerId = getIndexLockOwnerId();
     const ownsLock = lock.ownerId && lock.ownerId === ownerId;
     const freshLock = isFreshIndexLock(lock);
 
     if (freshLock && !ownsLock) {
       // Another browser is building
-      emit(createLockDetectedEvent(lock.ownerId, lock.timestamp, true));
+      service.emit(createLockDetectedEvent(lock.ownerId, lock.timestamp, true));
       startLockCheckPolling(sitePath, org, repo, hasMediaData);
       return;
     }
@@ -421,8 +445,9 @@ export async function initService(sitePath, options = {}) {
     // This handles the case where loadMediaData ran before initService
     if (!hasMediaData && !freshLock) {
       const { indexMissing } = await loadMediaSheet(sitePath);
+      if (!service.isCurrent()) return;
       if (indexMissing) {
-        emit(createIndexMissingEvent(sitePath));
+        service.emit(createIndexMissingEvent(sitePath));
         return; // App layer will handle auto-trigger via index-missing event
       }
     }
@@ -436,7 +461,7 @@ export async function initService(sitePath, options = {}) {
       }
       // Use setTimeout to avoid blocking initialization
       setTimeout(() => {
-        triggerBuild(sitePath, org, repo);
+        if (service.isCurrent()) triggerBuild(sitePath, org, repo);
       }, 100);
     }
   } catch (error) {
