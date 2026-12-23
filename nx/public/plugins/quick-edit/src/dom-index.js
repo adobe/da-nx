@@ -39,9 +39,16 @@ export function findBlock(from, root = document) {
   return findNearestIndexed('data-block-index', from, root);
 }
 
-export function findFragment(index, root = document) {
-  return [...root.querySelectorAll(`[data-fragment][data-block-index="${index}"]`)]
-    .find((el) => el.getBoundingClientRect().height > 0) ?? null;
+const sourceIndex = (el) => parseIndex(el.getAttribute('data-block-index') ?? el.getAttribute('data-prose-index'));
+
+// The first visible element of the fragment whose source holds the position.
+export function findFragment(from, root = document) {
+  const indexed = [...root.querySelectorAll('[data-block-index], [data-prose-index]')]
+    .map((el) => ({ el, index: sourceIndex(el) }))
+    .filter(({ index }) => index != null && index <= from);
+  const nearest = Math.max(...indexed.map(({ index }) => index));
+  return indexed.find(({ el, index }) => index === nearest && el.hasAttribute('data-fragment')
+    && el.getBoundingClientRect().height > 0)?.el ?? null;
 }
 
 export function restoreBlockIndices(sourceRoot, liveRoot = document) {
