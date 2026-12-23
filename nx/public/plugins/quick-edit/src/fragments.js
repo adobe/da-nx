@@ -1,6 +1,8 @@
 const PLAIN_SUFFIX = '.plain.html';
 
 const pending = new Map();
+let loading = [];
+let observer = null;
 let fetchInstalled = false;
 
 export function fragmentPath(href) {
@@ -14,38 +16,96 @@ export function fragmentPath(href) {
 
 function queue(href, index) {
   const path = fragmentPath(href);
-  if (!path || index == null) return;
+  if (!path) return;
   if (!pending.has(path)) pending.set(path, []);
   pending.get(path).push(index);
 }
 
 const isFragmentLink = (a) => a.closest('.fragment') || a.getAttribute('href')?.includes('/fragments/');
 
-// ponytail: same path twice is matched by fetch order, which follows decoration order.
 const within = (root, selector) => [
   ...(root.matches?.(selector) ? [root] : []),
   ...root.querySelectorAll(selector),
 ];
 
-const isLinkOnly = (a) => a.closest('[data-prose-index]').textContent.trim() === a.textContent.trim();
+const isLinkOnly = (a) => a.closest('[data-prose-index]')?.textContent.trim() === a.textContent.trim();
+
+function getSource(el) {
+  if (el.matches('.fragment')) {
+    const href = el.querySelector('a')?.getAttribute('href') || el.textContent.trim();
+    return { el, href, index: el.getAttribute('data-block-index') };
+  }
+  const tracked = !el.closest('[data-block-index]') && isLinkOnly(el);
+  const index = tracked ? el.closest('[data-prose-index]').getAttribute('data-prose-index') : null;
+  return { el, href: el.getAttribute('href'), index };
+}
+
+function setIndex(el, index) {
+  if (index == null) el.removeAttribute('data-block-index');
+  else el.setAttribute('data-block-index', index);
+}
+
+// The source an insertion replaces: removed with it, around it, or removed next to it.
+function findSource({ target, removedNodes, previousSibling, nextSibling }) {
+  const removed = [...removedNodes];
+  const siblings = [previousSibling, nextSibling].filter(Boolean);
+  const isGone = ({ el }) => !target.getRootNode().contains(el);
+  return loading.find(({ el }) => removed.some((node) => node.contains(el)))
+    ?? loading.find(({ el }) => el.contains(target))
+    ?? loading.find((source) => isGone(source)
+      && siblings.some((node) => node.contains(source.el)));
+}
+
+function findOuterFragment({ target, removedNodes }) {
+  const [outer] = [...removedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE)
+    .flatMap((node) => within(node, '[data-fragment]'));
+  return outer ?? (target.closest?.('[data-fragment]'));
+}
+
+// Scoped reloads move a source into a detached tree before it loads.
+function observeSources() {
+  loading.forEach(({ el }) => {
+    observer.observe(el.getRootNode(), { childList: true, subtree: true });
+  });
+}
+
+// The same path can load in any order, so the index comes from where the content lands.
+function indexInserted(records) {
+  const loaded = new Set();
+  records.forEach((record) => {
+    const added = [...record.addedNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE)
+      .flatMap((node) => within(node, '[data-fragment]'));
+    if (!added.length) return;
+    const source = findSource(record);
+    const outer = source ? null : findOuterFragment(record);
+    if (!source && !outer) return;
+    const index = source ? source.index : outer.getAttribute('data-block-index');
+    added.forEach((el) => setIndex(el, index));
+    if (source) loaded.add(source);
+  });
+  loading = loading.filter((source) => !loaded.has(source));
+  observeSources();
+}
 
 export function trackFragments(root) {
   pending.clear();
-  within(root, '.fragment[data-block-index], [data-prose-index] a[href*="/fragments/"]').forEach((el) => {
-    if (el.matches('.fragment')) {
-      const href = el.querySelector('a')?.getAttribute('href') || el.textContent.trim();
-      queue(href, el.getAttribute('data-block-index'));
-    } else if (!el.closest('[data-block-index]') && isLinkOnly(el)) {
-      queue(el.getAttribute('href'), el.closest('[data-prose-index]').getAttribute('data-prose-index'));
-    }
-  });
+  const sources = within(root, '.fragment, a[href*="/fragments/"]')
+    .filter((el) => el.matches('.fragment') || !el.closest('.fragment'))
+    .map(getSource);
+  const tracked = new Set(sources.filter(({ index }) => index != null)
+    .map(({ href }) => fragmentPath(href)));
+  loading = sources.filter(({ href }) => tracked.has(fragmentPath(href)));
+  loading.forEach(({ href, index }) => queue(href, index));
+  observer?.disconnect();
+  observer = new MutationObserver(indexInserted);
+  observeSources();
 }
 
 export function tagFragmentHtml({ html, index, path }) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   [...tpl.content.children].flatMap((section) => [...section.children]).forEach((el) => {
-    el.setAttribute('data-block-index', index);
+    setIndex(el, index);
     el.setAttribute('data-fragment', path);
   });
   tpl.content.querySelectorAll('a[href]').forEach((a) => {
@@ -59,8 +119,8 @@ function takeTracked(input) {
   const { pathname } = new URL(url, window.location.href);
   if (!pathname.endsWith(PLAIN_SUFFIX)) return null;
   const path = pathname.slice(0, -PLAIN_SUFFIX.length);
-  const index = pending.get(path)?.shift();
-  return index == null ? null : { index, path };
+  const indices = pending.get(path);
+  return indices?.length ? { index: indices.shift(), path } : null;
 }
 
 export function installFragmentFetch() {
