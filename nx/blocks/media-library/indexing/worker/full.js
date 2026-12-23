@@ -17,6 +17,7 @@ import {
   processLinkedContent,
 } from './linked-content.js';
 import { buildUsageMap } from './parse.js';
+import { keepIndexedReferences } from './indexed-references.js';
 import {
   buildCanonicalTimestampMap,
   buildPageMediaFromMedialog,
@@ -43,6 +44,7 @@ import {
 import { buildMediaSheet } from '../sheets.js';
 import { canonicalizeMediaUrl } from '../../core/urls.js';
 import { IndexFiles } from '../../core/constants.js';
+import { getMessage } from '../../core/messages.js';
 
 const PERF_TAG = 'phase3-split-sheets';
 const INDEX_SCHEMA_VERSION = 2;
@@ -494,8 +496,28 @@ export async function buildFullIndex(
     onBatchComplete,
     usageMapContext,
   );
+  const hasReadPages = usageMap.successfulPages.size > 0;
+  const unreadPages = new Set();
+  usageMap.failedPages?.forEach((status, page) => {
+    // A 404 page has no preview, so it references nothing, unless the whole site answers 404
+    const isGone = status === 404 && hasReadPages;
+    (isGone ? usageMap.successfulPages : unreadPages).add(page);
+  });
+  if (unreadPages.size > 0) {
+    await keepIndexedReferences({
+      index,
+      pages: unreadPages,
+      sitePath,
+      org,
+      repo,
+      schemaVersion: INDEX_SCHEMA_VERSION,
+      sourceOrigin,
+      imsToken,
+    });
+  }
 
   perf.markdownParse.pages = pages.length;
+  perf.markdownParse.unreadPages = unreadPages.size;
   perf.markdownParse.uniquePages = uniquePagePaths.size;
   if (duplicateCount > 0) {
     perf.markdownParse.duplicatePageEvents = duplicateCount;
@@ -678,6 +700,13 @@ export async function buildFullIndex(
   };
   if (payloadSizeMB >= 1) {
     perf.saveBreakdown.payloadSizeMB = payloadSizeMB;
+  }
+
+  if (unreadPages.size > 0) {
+    onProgress({
+      stage: 'incomplete',
+      message: getMessage('PAGES_UNREAD', { count: unreadPages.size }),
+    });
   }
 
   onProgress({
