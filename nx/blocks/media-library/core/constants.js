@@ -72,6 +72,7 @@ export const Storage = Object.freeze({
   DA_ORGS: 'da-orgs',
   PINNED_FOLDERS_PREFIX: 'media-library-pinned-folders-',
   DA_CONTENT: 'da-content',
+  MEDIA_VIEW: 'media-library-view',
 });
 
 export const DA_LIVE_EDIT_BASE = 'https://da.live/edit#/';
@@ -126,6 +127,8 @@ const DA_ETC_ENVS = {
   local: 'http://localhost:8787',
   prod: 'https://da-etc.adobeaem.workers.dev',
 };
+
+export const AEM_API_ORIGIN = 'https://api.aem.live';
 
 /**
  * Resolve DA admin origin from location (worker-safe)

@@ -1,3 +1,5 @@
+import { getMessage } from './messages.js';
+
 export const ErrorCodes = Object.freeze({
   VALIDATION_SITE_PATH_MISSING: 'VALIDATION_SITE_PATH_MISSING',
   VALIDATION_SITE_NOT_FOUND: 'VALIDATION_SITE_NOT_FOUND',
@@ -14,6 +16,7 @@ export const ErrorCodes = Object.freeze({
   LOCK_REMOVE_FAILED: 'LOCK_REMOVE_FAILED',
   LOCK_HELD_BY_OTHER: 'LOCK_HELD_BY_OTHER',
   MARKDOWN_FETCH_PARTIAL: 'MARKDOWN_FETCH_PARTIAL',
+  LINKED_CONTENT_URL_INVALID: 'LINKED_CONTENT_URL_INVALID',
   INDEX_PARSE_ERROR: 'INDEX_PARSE_ERROR',
   INDEX_LOAD_FAILED: 'INDEX_LOAD_FAILED',
   INDEX_MISSING: 'INDEX_MISSING',
@@ -43,4 +46,12 @@ export function logMediaLibraryError(code, details = {}) {
   if (safe) parts.push(safe);
   // eslint-disable-next-line no-console
   console.error(parts.join(' '));
+}
+
+// The service is busy or failing, so its answer says nothing about the site.
+export const isUnavailable = ({ status }) => status === 429 || status >= 500;
+
+export function rateLimitedError(path) {
+  logMediaLibraryError(ErrorCodes.RATE_LIMITED, { path });
+  return new MediaLibraryError(ErrorCodes.RATE_LIMITED, getMessage('SITE_BUSY'), { path });
 }

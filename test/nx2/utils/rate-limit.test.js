@@ -501,3 +501,23 @@ describe('pacedFetch', () => {
     expect(getSitePause(newSite()).pausedFor()).to.equal(0);
   });
 });
+
+describe('rate-limit.js in a worker', () => {
+  it('loads without window, so a worker can pace its requests', async () => {
+    const moduleHref = new URL('../../../nx2/utils/rate-limit.js', import.meta.url).href;
+    const source = `import { createLimiter } from '${moduleHref}'; postMessage(typeof createLimiter);`;
+    const blobHref = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    const worker = new Worker(blobHref, { type: 'module' });
+    const loaded = await new Promise((resolve) => {
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onerror = (e) => {
+        e.preventDefault();
+        resolve('error');
+      };
+    });
+    worker.terminate();
+    URL.revokeObjectURL(blobHref);
+
+    expect(loaded).to.equal('function');
+  });
+});

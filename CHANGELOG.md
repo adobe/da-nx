@@ -1,3 +1,55 @@
+## [1.85.2](https://github.com/adobe/da-nx/compare/v1.85.1...v1.85.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **media-library:** support hlx6 sites ([#944](https://github.com/adobe/da-nx/issues/944)) ([6d36e49](https://github.com/adobe/da-nx/commit/6d36e497553e2b4d5531e163697148a7d3038d9e))
+
+## [1.85.1](https://github.com/adobe/da-nx/compare/v1.85.0...v1.85.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **loc:** detect fragments linked by relative paths ([#1144](https://github.com/adobe/da-nx/issues/1144)) ([d9c85b8](https://github.com/adobe/da-nx/commit/d9c85b802cc4f112f1dcc95481c8aead9211f0e7))
+* **loc:** explain why a dependent language is still waiting ([#996](https://github.com/adobe/da-nx/issues/996)) ([9701880](https://github.com/adobe/da-nx/commit/97018803fd8467bf91ed85f8c964b13c65a51162))
+* **loc:** name globallink json sheet uploads as html ([#1001](https://github.com/adobe/da-nx/issues/1001)) ([0e9dbc6](https://github.com/adobe/da-nx/commit/0e9dbc6107da7dc4ae49b0643ef301b96fe94d95))
+
+# [1.85.0](https://github.com/adobe/da-nx/compare/v1.84.0...v1.85.0) (2026-12-22)
+
+
+### Features
+
+* **quick-edit:** report and follow split view scrolling ([#1178](https://github.com/adobe/da-nx/issues/1178)) ([447ab4e](https://github.com/adobe/da-nx/commit/447ab4e15d838496be3302cbccdcd67333aa196a))
+
+# [1.84.0](https://github.com/adobe/da-nx/compare/v1.83.1...v1.84.0) (2026-12-22)
+
+
+### Features
+
+* send the user's IMS org to fullscreen apps in the SDK handshake ([#1136](https://github.com/adobe/da-nx/issues/1136)) ([b5222b4](https://github.com/adobe/da-nx/commit/b5222b4820476d9dcee25ccf0bfafeb48ae22563)), closes [adobe/da-live#1850](https://github.com/adobe/da-live/issues/1850)
+
+## [1.83.1](https://github.com/adobe/da-nx/compare/v1.83.0...v1.83.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **quick-edit:** open pages on Helix 6 sites ([#1080](https://github.com/adobe/da-nx/issues/1080)) ([8b02cad](https://github.com/adobe/da-nx/commit/8b02cad226216a4ddd65770c18005fb734f2cd1e))
+
+# [1.83.0](https://github.com/adobe/da-nx/compare/v1.82.13...v1.83.0) (2026-12-18)
+
+
+### Features
+
+* **media-library:** add list view and sortable results ([#1149](https://github.com/adobe/da-nx/issues/1149)) ([027deb1](https://github.com/adobe/da-nx/commit/027deb1fa145ff7e732a69fd278c23939a0d4a7f))
+
+## [1.82.13](https://github.com/adobe/da-nx/compare/v1.82.12...v1.82.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* **api:** clean file names for hlx6 media uploads ([#1173](https://github.com/adobe/da-nx/issues/1173)) ([0d74f8b](https://github.com/adobe/da-nx/commit/0d74f8b56c5553928e6fb599463bb6f595602d10))
+* **popover:** keep Escape and picker close inside parent dialogs ([a76306c](https://github.com/adobe/da-nx/commit/a76306c752292dc42e2484c7a4ebe76533024419))
+
 ## [1.82.12](https://github.com/adobe/da-nx/compare/v1.82.11...v1.82.12) (2026-12-17)
 
 
