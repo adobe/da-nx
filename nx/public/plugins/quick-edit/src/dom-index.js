@@ -39,6 +39,11 @@ export function findBlock(from, root = document) {
   return findNearestIndexed('data-block-index', from, root);
 }
 
+export function findFragment(index, root = document) {
+  return [...root.querySelectorAll(`[data-fragment][data-block-index="${index}"]`)]
+    .find((el) => el.getBoundingClientRect().height > 0) ?? null;
+}
+
 export function restoreBlockIndices(sourceRoot, liveRoot = document) {
   const sourceBlocks = [...sourceRoot.querySelectorAll('[data-block-index]')];
   if (!sourceBlocks.length) return;
