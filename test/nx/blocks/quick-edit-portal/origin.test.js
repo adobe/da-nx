@@ -1,5 +1,12 @@
 import { expect } from '@esm-bundle/chai';
-import { getOriginScope, isSiteInScope } from '../../../../nx/blocks/quick-edit-portal/src/origin.js';
+import { getOriginScope, isPreviewHost, isSiteInScope } from '../../../../nx/blocks/quick-edit-portal/src/origin.js';
+import { HLX_ADMIN } from '../../../../nx2/utils/utils.js';
+
+window.localStorage.setItem('nx-ims', 'true');
+window.adobeIMS = {
+  getAccessToken: () => ({ token: 'test-token' }),
+  getProfile: async () => ({}),
+};
 
 const PROD = 'https://da.live';
 const BRANCH = 'https://main--da-live--adobe.aem.live';
@@ -65,6 +72,59 @@ describe('quick-edit portal origins', () => {
     ].forEach((origin) => {
       expect(getOriginScope(origin, BRANCH), origin).to.be.null;
       expect(isSiteInScope(getOriginScope(origin, BRANCH), 'org', 'site'), origin).to.be.false;
+    });
+  });
+
+  describe('configured preview host', () => {
+    const origin = 'https://preview.example.com';
+    let savedFetch;
+    let urls;
+
+    const respond = (reply) => {
+      window.fetch = async (url) => {
+        urls.push(url);
+        return reply();
+      };
+    };
+
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      urls = [];
+    });
+
+    afterEach(() => { window.fetch = savedFetch; });
+
+    it('accepts only the preview host of the requested site', async () => {
+      respond(() => Response.json({ previewHost: 'Preview.example.com', host: 'www.example.com' }));
+
+      expect(await isPreviewHost({ origin, org: 'org', site: 'custom' })).to.be.true;
+      expect(await isPreviewHost({ origin: 'http://preview.example.com', org: 'org', site: 'custom' })).to.be.false;
+      expect(await isPreviewHost({ origin: 'https://preview.example.com:8443', org: 'org', site: 'custom' })).to.be.false;
+      expect(await isPreviewHost({ origin: 'https://preview.example.com.evil.com', org: 'org', site: 'custom' })).to.be.false;
+      expect(await isPreviewHost({ origin: 'https://www.example.com', org: 'org', site: 'custom' })).to.be.false;
+      expect(urls).to.deep.equal([`${HLX_ADMIN}/sidekick/org/custom/main/config.json`]);
+    });
+
+    it('rejects when the site has no preview host or no readable config', async () => {
+      respond(() => Response.json({}));
+      expect(await isPreviewHost({ origin: 'https://undefined', org: 'org', site: 'nohost' })).to.be.false;
+      respond(() => new Response('', { status: 404 }));
+      expect(await isPreviewHost({ origin: 'https://undefined', org: 'org', site: 'noconfig' })).to.be.false;
+    });
+
+    it('asks again after a failed request', async () => {
+      respond(() => { throw new TypeError('Failed to fetch'); });
+      expect(await isPreviewHost({ origin, org: 'org', site: 'retry' })).to.be.false;
+      respond(() => Response.json({ previewHost: 'preview.example.com' }));
+      expect(await isPreviewHost({ origin, org: 'org', site: 'retry' })).to.be.true;
+      expect(urls).to.have.length(2);
+    });
+
+    it('sends no request for an org or site that could change the path', async () => {
+      respond(() => Response.json({ previewHost: 'preview.example.com' }));
+      expect(await isPreviewHost({ origin, org: 'org', site: 'x/../../evil/site' })).to.be.false;
+      expect(await isPreviewHost({ origin, org: '..', site: 'site' })).to.be.false;
+      expect(urls).to.deep.equal([]);
     });
   });
 });

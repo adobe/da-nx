@@ -94,11 +94,49 @@ describe('quick-edit portal', () => {
       });
       await new Promise((resolve) => { setTimeout(resolve, 100); });
 
-      expect(calls.filter((path) => !path.startsWith('/ping/'))).to.deep.equal([]);
+      expect(calls.filter((path) => !path.startsWith('/ping/'))).to.deep.equal(['/sidekick/org/site/main/config.json']);
       expect(replies).to.deep.equal([]);
     } finally {
       window.fetch = savedFetch;
       channels.forEach(({ channel }) => channel.port1.close());
+    }
+  });
+
+  it('opens the document for the preview host in the sidekick config', async () => {
+    const calls = [];
+    const savedFetch = window.fetch;
+    const channel = new MessageChannel();
+    const payload = {
+      config: { mountpoint: 'https://content.da.live/org/custom/' },
+      location: { pathname: '/page' },
+    };
+
+    try {
+      await decorate(document.createElement('div'));
+      const opened = new Promise((resolve) => {
+        window.fetch = async (url) => {
+          const { pathname } = new URL(url);
+          calls.push(pathname);
+          if (pathname.startsWith('/sidekick/')) return Response.json({ previewHost: 'preview.example.com' });
+          if (pathname.startsWith('/source/')) resolve(pathname);
+          return new Response(null, { status: 404 });
+        };
+      });
+      const ready = new Promise((resolve) => {
+        channel.port1.onmessage = ({ data }) => resolve(data);
+      });
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: MESSAGE_TYPES.INIT, payload },
+        origin: 'https://preview.example.com',
+        ports: [channel.port2],
+      }));
+
+      expect(await ready).to.deep.equal({ type: MESSAGE_TYPES.READY });
+      expect(await opened).to.equal('/source/org/custom/page.html');
+      expect(calls[0]).to.equal('/sidekick/org/custom/main/config.json');
+    } finally {
+      window.fetch = savedFetch;
+      channel.port1.close();
     }
   });
 });
