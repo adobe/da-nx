@@ -11,7 +11,13 @@ export async function checkSite(org, site) {
 }
 
 export function getOrgSite(mountpoint) {
-  const segments = new URL(mountpoint).pathname.split('/').filter(Boolean);
+  let url;
+  try {
+    url = new URL(mountpoint);
+  } catch {
+    return {};
+  }
+  const segments = url.pathname.split('/').filter(Boolean);
   const [org, sites, site, store] = segments;
   if (segments.length === 4 && sites === 'sites' && store === 'source') return { org, site };
   return { org, site: sites };
@@ -19,9 +25,22 @@ export function getOrgSite(mountpoint) {
 
 export async function getInitSite(config) {
   const { mountpoint, owner, repo } = config ?? {};
-  if (mountpoint) return getOrgSite(mountpoint);
+  if (mountpoint) {
+    const { org, site } = getOrgSite(mountpoint);
+    return [org, site].every(isValidSiteIdentifier) ? { org, site } : {};
+  }
   const hlx6 = [owner, repo].every(isValidSiteIdentifier) && await checkSite(owner, repo);
   return hlx6 ? { org: owner, site: repo } : {};
+}
+
+/**
+ * @param {unknown} pathname
+ * @returns {boolean} True for a page path as `window.location.pathname` reports it
+ */
+export function isPagePath(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return false;
+  if (/%(?:25|2e|2f|5c)/i.test(pathname)) return false;
+  return new URL(`https://localhost${pathname}`).pathname === pathname;
 }
 
 const getDocPath = (pathname) => (pathname.endsWith('/') ? `${pathname}index.html` : `${pathname}.html`);

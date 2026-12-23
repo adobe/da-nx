@@ -18,6 +18,11 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([uint8Array], { type: mimeType });
 }
 
+const isFileName = (fileName) => typeof fileName === 'string'
+  && fileName.length > 0
+  && fileName === fileName.trim()
+  && !/[\\/?#\p{Cc}]|^\.{1,2}$|%(?:25|2e|2f|5c)/iu.test(fileName);
+
 function getPageName(currentPath) {
   if (currentPath.endsWith('/')) return `${currentPath.replace(/^\//, '')}index`;
   // Remove leading slash and .html extension if present
@@ -34,6 +39,9 @@ export async function handleImageReplace(payload, ctx) {
     payload: { ...result, proseIndex, originalSrc, requestId },
   });
   try {
+    if (!isFileName(fileName)) {
+      throw new Error('The image file name is not valid.');
+    }
     view = ctx.view;
     if (!view) throw new Error('Image editor is unavailable. Please try again.');
     const originalDoc = view.state.doc;

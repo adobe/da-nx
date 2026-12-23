@@ -1,5 +1,5 @@
 import { signIn, handlePreview, getImageCookie } from './src/utils.js';
-import { getInitSite, loadDocSource } from './src/source.js';
+import { getInitSite, isPagePath, loadDocSource } from './src/source.js';
 import createProse from './src/prose.js';
 import {
   updateDocument, updateCursors, updateState, handleUndoRedo, getEditor, handleCursorMove,
@@ -74,6 +74,8 @@ export default async function decorate(el) {
 
       const { config, location } = e.data.payload ?? {};
       const path = location?.pathname;
+      if (!isPagePath(path)) return;
+
       const { org: owner, site: repo } = await getInitSite(config);
 
       if (!owner || !repo) {
@@ -85,6 +87,10 @@ export default async function decorate(el) {
         ? isSiteInScope(scope, owner, repo)
         : await isPreviewHost({ origin: e.origin, org: owner, site: repo });
       if (!isAllowed) return;
+
+      const isOtherDoc = ctx.path
+        && (ctx.owner !== owner || ctx.repo !== repo || ctx.path !== path);
+      if (isOtherDoc) return;
 
       ctx.owner = owner;
       ctx.repo = repo;
