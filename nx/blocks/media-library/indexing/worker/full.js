@@ -26,6 +26,7 @@ import {
   mergeSourceAliases,
 } from '../medialog.js';
 import { reconcileSourceAliases } from './source-aliases.js';
+import { resolveUploadLinks } from '../upload-links.js';
 import {
   isPage, isFragment,
   isFragmentDoc, isPdfOrSvg,
@@ -593,6 +594,7 @@ export async function buildFullIndex(
   );
   onProgress({ stage: 'processing', message: 'Verifying source filename aliases...' });
   await reconcileSourceAliases({ index, org, repo, sourceOrigin, imsToken });
+  resolveUploadLinks({ index, org, repo });
   // Release usageMap after linked content processing (~5-10MB)
   usageMap.images?.clear();
   usageMap.videos?.clear();
