@@ -10,6 +10,7 @@ const SITE = 'https://main--blog--adobe.aem.page';
 const JOBS = 'https://jobs.example';
 const PROXY = 'https://etc.example';
 const HASH = `1${'a'.repeat(40)}`;
+const NEW_HASH = `1${'b'.repeat(40)}`;
 const PHOTO = `https://main--blog--adobe.aem.live/media_${HASH}.png`;
 const VIDEO = 'https://www.youtube.com/watch?v=abc';
 const CONTENT = `![](${PHOTO})\n\n[pdf](/docs/a.pdf)\n\n[card](/fragments/card)\n\n[video](${VIDEO})`;
@@ -68,7 +69,9 @@ const ALL_REFS = toRefs(toRows('/a.md'), '/a.md');
         }
         if (method !== 'GET') return new Response(null);
         if (/\/medialog[/?]/.test(url)) return Response.json({ entries: medialog });
-        if (url.includes('/list/')) return Response.json([]);
+        if (url.includes('/list/')) {
+          return Response.json(['photo', 'copy'].map((file) => ({ ext: 'png', path: `/adobe/blog/media/${file}.png` })));
+        }
         const file = url.split('/').pop();
         if (indexFiles[file]) return indexFiles[file]();
         throw new Error(`Unexpected fetch: ${url}`);
@@ -180,6 +183,21 @@ const ALL_REFS = toRefs(toRows('/a.md'), '/a.md');
       expect(photo.displayName).to.equal('new.png');
       expect(photo.modifiedTimestamp).to.equal(5);
       expect(rows.find(({ url }) => url === guides[1].url).modifiedTimestamp).to.equal(1);
+    });
+
+    it('keeps an embedded image and links to the same file apart', async () => {
+      const [photo] = toRows('/a.md');
+      const [link, copyLink] = ['/media/photo.png', '/media/copy.png'].map((hash) => ({
+        ...photo, hash, operation: 'auditlog-parsed',
+      }));
+      pages = { '/a': fail(503) };
+      medialog = [
+        [HASH, '/media/photo.png'], [HASH, '/media/copy.png'], [NEW_HASH, '/media/photo.png'],
+      ].map(([mediaHash, originalFilename], timestamp) => ({
+        operation: 'ingest', mediaHash, path: PHOTO.replace(HASH, mediaHash), originalFilename, contentType: 'image/png', timestamp,
+      }));
+      indexFiles['index-000.json'] = () => toIndex([link, photo, copyLink, link]);
+      expect(toRefs(await build(), '/a.md')).to.deep.equal([PHOTO, PHOTO, PHOTO.replace(HASH, NEW_HASH)]);
     });
 
     it('keeps the references when every page answers 404', async () => {

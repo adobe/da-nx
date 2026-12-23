@@ -1,5 +1,6 @@
 import { workerDaFetch } from './fetch.js';
 import { normalizePath } from '../parse-utils.js';
+import { isLinkRow } from '../upload-links.js';
 import { getSourceUrl } from '../../core/source-api.js';
 import { canonicalizeMediaUrl } from '../../core/urls.js';
 import { isUnavailable, rateLimitedError } from '../../core/errors.js';
@@ -51,8 +52,10 @@ export async function keepIndexedReferences({
         const doc = normalizePath(row?.doc);
         if (!pages.has(doc)) return;
         const { entry, docs } = getAsset(row);
-        if (docs.has(doc)) return;
-        docs.add(doc);
+        // A page can embed an image and also link to its file, which can be replaced later
+        const reference = isLinkRow(row) ? `${row.hash}|${doc}` : doc;
+        if (docs.has(reference)) return;
+        docs.add(reference);
         const { originalPath, displayName, modifiedTimestamp } = entry;
         index.push({
           ...row, doc, originalPath, displayName, modifiedTimestamp,
