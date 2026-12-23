@@ -11,7 +11,7 @@ export const isLinkRow = ({ operation, source }) => [operation, source].includes
 
 export const isMediaBusUrl = (url) => getDedupeKey(url).startsWith('media_');
 
-function decodePath(path) {
+export function decodePath(path) {
   try {
     return decodeURI(path);
   } catch {

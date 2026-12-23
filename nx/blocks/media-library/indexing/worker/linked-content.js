@@ -27,7 +27,9 @@ import {
 } from '../../core/media.js';
 import { canonicalizeMediaUrl } from '../../core/urls.js';
 import { reconcileMediaReferences, removeWithdrawnNamedMedia } from '../medialog.js';
-import { getUploadsByPath, isRasterImage } from '../upload-links.js';
+import {
+  decodePath, getUploadsByPath, isLinkRow, isRasterImage,
+} from '../upload-links.js';
 
 /**
  * Remove invalid external media entries from index
@@ -80,35 +82,30 @@ export async function processLinkedContent(
   let removed = removeWithdrawnNamedMedia({ index: updatedIndex, files });
 
   // Build filesByPath from files parameter (from Status API)
-  const filesByPath = new Map();
+  const latestEvents = new Map();
   files.forEach((e) => {
     if (e.status != null && (e.status < 200 || e.status >= 300)) return;
-    if (!isPdfOrSvg(e.path) && !isFragmentDoc(e.path)) return;
-    const p = e.path;
-    const existing = filesByPath.get(p);
-    if (!existing || e.timestamp > existing.timestamp) filesByPath.set(p, e);
+    const existing = latestEvents.get(e.path);
+    if (!existing || e.timestamp > existing.timestamp) latestEvents.set(e.path, e);
   });
+  const filesByPath = new Map([...latestEvents]
+    .filter(([path]) => isPdfOrSvg(path) || isFragmentDoc(path)));
 
   // Track deleted files
   const deletedPaths = new Set();
-  filesByPath.forEach((event, path) => {
-    if (event.method === 'DELETE') deletedPaths.add(path);
+  latestEvents.forEach(({ method }, path) => {
+    if (method === 'DELETE') deletedPaths.add(decodePath(path));
   });
 
   // Remove deleted linked content from index
-  deletedPaths.forEach((path) => {
-    const toRemove = updatedIndex.filter(
-      (e) => (e.operation === 'auditlog-parsed' || e.source === 'auditlog-parsed') && e.hash === path,
-    );
-    toRemove.forEach((e) => {
-      const idx = updatedIndex.indexOf(e);
-      updatedIndex.splice(idx, 1);
+  for (let i = updatedIndex.length - 1; i >= 0; i -= 1) {
+    const row = updatedIndex[i];
+    if (isLinkRow(row) && deletedPaths.has(decodePath(row.hash))) {
+      updatedIndex.splice(i, 1);
       removed += 1;
-    });
-    if (toRemove.length > 0 && onLog) {
-      onLog(`Removed linked content (DELETE): ${path} (${toRemove.length} entries)`);
+      onLog?.(`Removed linked content (DELETE): ${row.hash}`);
     }
-  });
+  }
 
   // For incremental builds: parse changed pages to extract media references
   // For full builds: use prebuiltUsageMap (already parsed all pages)
@@ -147,7 +144,7 @@ export async function processLinkedContent(
     }
   });
   allLinkedPaths.forEach((filePath) => {
-    if (deletedPaths.has(filePath)) return;
+    if (deletedPaths.has(decodePath(filePath))) return;
     let key = 'fragments';
     if (isPdf(filePath)) key = 'pdfs';
     else if (isSvg(filePath)) key = 'svgs';

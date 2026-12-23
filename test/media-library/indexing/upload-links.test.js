@@ -200,6 +200,23 @@ const toCards = (index) => {
       expect(toCards(deleted)).to.deep.equal({ [VIDEO]: [], [IMAGE]: [] });
     });
 
+    it('drops the reference when the page was previewed shortly before the file was deleted', async () => {
+      const path = '/media/my%20clip.mp4';
+      const pages = { '/docs/a': `[clip](${SITE}${path})\n\n[photo](${SITE}/media/photo.png)\n` };
+      const first = await build({
+        medialog: [upload({ media: VIDEO, path: '/media/my clip.mp4' }), IMAGE_UPLOAD], pages,
+      });
+      const deleted = await build({
+        index: first,
+        pages,
+        log: [preview('/docs/a', 5), ...[path, '/media/photo.png']
+          .map((file) => ({ ...preview(file, 6), method: 'DELETE' }))],
+        files: [],
+      });
+
+      expect(deleted.filter((row) => row.doc)).to.deep.equal([]);
+    });
+
     it('counts the link when the page was previewed before the file', async () => {
       const first = await build({ pages: { '/docs/a': linkBoth } });
       expect(first.filter((row) => row.type === 'image').every(isPendingImageLink)).to.equal(true);
