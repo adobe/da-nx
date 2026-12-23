@@ -159,7 +159,7 @@ The app and plugin check a site-owned image anonymously before rendering the
 grid. If preview access is protected, they request a preview login and verify
 the image again. A 401 or 403 from preview login or the image check shows an
 "Unable to access previews" message instead of previews. Later failed
-site-owned images are also checked; external images and missing images do not
+site-owned images are checked the same way; external images and missing images do not
 trigger the access message.
 The anonymous check usually needs the `da-etc.adobeaem.workers.dev` proxy, which some
 company networks block. If the proxy can't be reached or doesn't answer within 5
