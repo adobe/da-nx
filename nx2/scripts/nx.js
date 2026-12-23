@@ -343,20 +343,17 @@ export const loadStyle = (supplied) => {
   // Convenience replacement for WCs
   const path = supplied.replace('.js', '.css');
 
-  try {
-    cache[path] ??= new Promise((resolve) => {
-      (async () => {
-        const resp = await fetch(path);
-        const text = await resp.text();
-        const sheet = new CSSStyleSheet({ baseURL: path });
-        sheet.path = path;
-        sheet.replaceSync(text);
-        resolve(sheet);
-      })();
-    });
-  } catch {
-    // eslint-disable-next-line no-console
-    console.warn(`Could not load ${path}`);
-  }
+  cache[path] ??= (async () => {
+    const resp = await fetch(path);
+    if (!resp.ok) throw new Error(`Could not load ${path} (${resp.status})`);
+    const text = await resp.text();
+    const sheet = new CSSStyleSheet({ baseURL: path });
+    sheet.path = path;
+    sheet.replaceSync(text);
+    return sheet;
+  })().catch((error) => {
+    delete cache[path];
+    throw error;
+  });
   return cache[path];
 };
