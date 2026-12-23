@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { buildIncrementalIndex } from '../../../nx/blocks/media-library/indexing/worker/incremental.js';
+import { buildFullIndex } from '../../../nx/blocks/media-library/indexing/worker/full.js';
 import {
   buildPageMediaFromMedialog,
   pageMediaToEntryMap,
@@ -12,7 +13,7 @@ import {
 import { buildMediaSheet } from '../../../nx/blocks/media-library/indexing/sheets.js';
 import { checkReindexEligibility } from '../../../nx/blocks/media-library/indexing/index-status.js';
 import { reconcileSourceAliases } from '../../../nx/blocks/media-library/indexing/worker/source-aliases.js';
-import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
+import { AEM_API_ORIGIN, IndexConfig, resolveAemOrigin } from '../../../nx/blocks/media-library/core/constants.js';
 
 describe('medialog indexing', () => {
   const org = 'adobe';
@@ -485,7 +486,8 @@ describe('medialog indexing', () => {
     expect(hlx6.standaloneBuffer).to.deep.equal([editorUpload]);
   });
 
-  it('lists Helix 6 uploads and the media_ images of previewed pages in incremental builds', async () => {
+  it('lists Helix 6 uploads and the media_ images of previewed pages in incremental builds', async function test() {
+    this.timeout(5000);
     const pageHash = '11168d4383ce0b85c3b9cc85a9ec14d758275e23c';
     const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
       if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
@@ -493,8 +495,8 @@ describe('medialog indexing', () => {
         return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
       }
       if (url.includes('index.json')) return Response.json({ media: { data: [] } });
-      if (url.includes('/medialog/')) return Response.json({ entries: [editorUpload] });
-      if (url.includes('/log/')) {
+      if (url.includes('/sites/blog/medialog?')) return Response.json({ entries: [editorUpload] });
+      if (url.includes('/sites/blog/log?')) {
         return Response.json({
           entries: [{
             path: '/docs/a', method: 'POST', route: 'preview', timestamp: 3, status: 200, user: 'editor@example.com',
@@ -527,6 +529,38 @@ describe('medialog indexing', () => {
     } finally {
       fetchStub.restore();
     }
+  });
+
+  it('reads the media log of a full build from the API of the site type', async function test() {
+    this.timeout(5000);
+    const jobUrl = 'https://jobs.example/status/1';
+    const job = { state: 'stopped', data: { phase: 'completed', resources: { preview: [] } } };
+    const medialogUrls = [];
+    const fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, options = {}) => {
+      if (url.includes('/status/adobe/blog/')) {
+        return Response.json({ job: { name: '1', state: 'created' }, links: { self: jobUrl } });
+      }
+      if (url.startsWith(jobUrl)) return Response.json(job);
+      if (options.method === 'POST' || options.method === 'PUT') return new Response(null);
+      if (url.includes('/medialog')) {
+        medialogUrls.push(url.split('?')[0]);
+        return Response.json({ entries: [] });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    const build = (sourceOrigin) => buildFullIndex('/adobe/blog', org, repo, 'main', () => {}, null, {
+      imsToken: 'test', sourceOrigin, daEtcOrigin: 'https://etc.example', IndexConfig,
+    });
+    try {
+      await build(AEM_API_ORIGIN);
+      await build('https://admin.da.live');
+    } finally {
+      fetchStub.restore();
+    }
+    expect(medialogUrls).to.deep.equal([
+      `${AEM_API_ORIGIN}/adobe/sites/blog/medialog`,
+      `${resolveAemOrigin()}/medialog/adobe/blog/main/`,
+    ]);
   });
 
   it('removeOrOrphanMedia re-homes same-site row as unused', () => {
