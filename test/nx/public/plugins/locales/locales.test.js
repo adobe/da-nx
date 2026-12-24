@@ -36,7 +36,7 @@ describe('Locales panel', () => {
       org, site, path: '/en/page', actions: { setHash: (hash) => opened.push(hash) },
     });
     document.body.append(el);
-    await waitFor(() => el.shadowRoot.querySelector('button, .message'));
+    await waitFor(() => el.shadowRoot.querySelector('button, .error-message'));
     calls.length = 0;
     return `/${org}/${site}`;
   };
@@ -46,7 +46,7 @@ describe('Locales panel', () => {
     const row = rows.find((item) => item.querySelector('p').textContent === name);
     [...row.querySelectorAll('button')].find((button) => button.textContent === label).click();
   };
-  const getError = () => el.shadowRoot.querySelector('.message.error')?.textContent.trim();
+  const getError = () => el.shadowRoot.querySelector('.error-message')?.textContent.trim();
   const methods = () => calls.map(({ method }) => method);
 
   before(async () => {
@@ -92,7 +92,7 @@ describe('Locales panel', () => {
     await open(({ method }) => (method === 'GET' ? 404 : 403));
     click('Edit', 'French');
     await waitFor(getError);
-    expect(getError()).to.equal('There was an error opening French.');
+    expect(getError()).to.equal('There was an error opening the French page.');
     expect(opened).to.deep.equal([]);
   });
 
@@ -117,6 +117,16 @@ describe('Locales panel', () => {
     await open(({ url }) => {
       if (url.includes('/de/')) return 403;
       return url.includes('/fr/') ? 404 : 200;
+    });
+    click('Publish all', 'Global languages');
+    await waitFor(getError);
+    expect(getError()).to.equal('There was an error publishing /de/page.');
+  });
+
+  it('reports only the page whose request fails', async () => {
+    await open(({ url }) => {
+      if (url.includes('/de/')) throw new TypeError('Failed to fetch');
+      return 200;
     });
     click('Publish all', 'Global languages');
     await waitFor(getError);

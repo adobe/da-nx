@@ -61,8 +61,14 @@ class NxLocales extends LitElement {
     const copyFromPath = this.path.replace(found.location, copyFromLocation);
     const newPath = this.path.replace(found.location, lang.location);
     const newFullPath = `/${this.org}/${this.site}${newPath}`;
-    const exists = await getPage(newFullPath);
-    if (!exists) await copyPage(`/${this.org}/${this.site}${copyFromPath}`, newFullPath);
+    this._message = undefined;
+    try {
+      const exists = await getPage(newFullPath);
+      if (!exists) await copyPage(`/${this.org}/${this.site}${copyFromPath}`, newFullPath);
+    } catch {
+      this._message = { text: `There was an error opening the ${lang.name} page.`, type: 'error' };
+      return;
+    }
     this.actions.setHash(newFullPath);
   }
 
@@ -72,7 +78,11 @@ class NxLocales extends LitElement {
     const publishLangs = items[0].langs ? this.flattenLocaleLangs(items) : items;
     const pageList = publishLangs.map((lang) => ({ path: `${this.path.replace(found.location, lang.location)}` }));
     await publishPages(pageList);
-    this._message = undefined;
+    // 404: the page hasn't been created in that language yet.
+    const failed = pageList.filter(({ status }) => status !== 200 && status !== 404);
+    this._message = failed.length
+      ? { text: `There was an error publishing ${failed.map(({ path }) => path).join(', ')}.`, type: 'error' }
+      : undefined;
   }
 
   renderLocaleLangs(langs) {
@@ -106,19 +116,24 @@ class NxLocales extends LitElement {
   }
 
   renderMessage() {
-    return html`<div class="message"><p>${this._message.text}</p></div>`;
+    const { text, type } = this._message;
+    return type === 'error'
+      ? html`<p class="error-message" role="alert">${text}</p>`
+      : html`<div class="message"><p>${text}</p></div>`;
   }
 
   renderAll() {
     return html`
       ${this.renderGroup('Global languages', this._langs)}
       ${this.renderGroup('Locales', this._locales)}
-      ${this._message && this.renderMessage()}
     `;
   }
 
   render() {
-    return html`${this._langs && this.renderAll()}`;
+    return html`
+      ${this._message && this.renderMessage()}
+      ${this._langs && this.renderAll()}
+    `;
   }
 }
 

@@ -90,6 +90,17 @@ export async function listSource(path, { signal } = {}) {
   });
 }
 
+// On Helix 6 an existing destination answers 409 and is kept; a legacy DA site overwrites it.
+export function copySource(path, destination, { fetch } = {}) {
+  return run(path, () => source.copy(path, { destination, fetch }), {
+    fetch,
+    legacy: () => daAdmin('copy', path, {
+      opts: { method: 'POST', body: toForm('destination', destination) },
+      fetch,
+    }),
+  });
+}
+
 export async function moveSource(path, destination) {
   const { org, site } = fromPath(path);
   if (!(await checkSite(org, site))) {

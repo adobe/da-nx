@@ -56,16 +56,20 @@ export const aem = {
     api: 'live', org, site, path, method: 'GET',
   })),
 
-  preview: withArgs(({ org, site, path, forceUpdate }) => callPath({
-    api: 'preview', org, site, path, method: 'POST', forceUpdate,
+  preview: withArgs(({
+    org, site, path, forceUpdate, fetch,
+  }) => callPath({
+    api: 'preview', org, site, path, method: 'POST', forceUpdate, fetch,
   })),
 
   unPreview: withArgs(({ org, site, path }) => callPath({
     api: 'preview', org, site, path, method: 'DELETE', includeDelete: true,
   })),
 
-  publish: withArgs(({ org, site, path, forceUpdate }) => callPath({
-    api: 'live', org, site, path, method: 'POST', forceUpdate,
+  publish: withArgs(({
+    org, site, path, forceUpdate, fetch,
+  }) => callPath({
+    api: 'live', org, site, path, method: 'POST', forceUpdate, fetch,
   })),
 
   unPublish: withArgs(({ org, site, path }) => callPath({
@@ -835,8 +839,8 @@ async function getDaApiPath(api, org, site, path = '', { fetch } = {}) {
 }
 
 // AEM-only endpoints. New API origin or legacy admin.hlx.page with ref=main.
-async function getAemApiPath(api, org, site, path = '') {
-  const hlx6 = await isHlx6(org, site);
+async function getAemApiPath(api, org, site, path = '', { fetch } = {}) {
+  const hlx6 = await isHlx6(org, site, { fetch });
 
   if (hlx6) {
     if (api === 'jobs') return `${AEM_API}/${org}/sites/${site}/jobs${path}`;
@@ -918,19 +922,19 @@ function jsonOpts(method, payload) {
 // Array of length >= 2 sends { paths, delete? } to the bulk endpoint.
 // `forceUpdate` is bulk-only (server ignores it on single-path).
 async function callPath({
-  api, org, site, path, method, includeDelete = false, forceUpdate,
+  api, org, site, path, method, includeDelete = false, forceUpdate, fetch,
 }) {
   if (Array.isArray(path) && path.length >= 2) {
-    const baseHref = await getAemApiPath(api, org, site);
+    const baseHref = await getAemApiPath(api, org, site, '', { fetch });
     const url = `${baseHref}${baseHref.startsWith(`${AEM_API}/`) ? '/' : '/*'}`;
     const payload = { paths: path };
     if (includeDelete) payload.delete = true;
     if (forceUpdate) payload.forceUpdate = true;
-    return daFetch({ url, opts: jsonOpts('POST', payload) });
+    return daFetch({ url, opts: jsonOpts('POST', payload), fetch });
   }
   const single = Array.isArray(path) ? path[0] : path;
-  const url = await getAemApiPath(api, org, site, single);
-  return daFetch({ url, opts: { method } });
+  const url = await getAemApiPath(api, org, site, single, { fetch });
+  return daFetch({ url, opts: { method }, fetch });
 }
 
 function toHlx6DaItem(parentPath, item) {
