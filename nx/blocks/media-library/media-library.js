@@ -15,7 +15,7 @@ import {
   sortMediaData,
   deduplicateMediaByHash,
   getSitePreviewImageUrl,
-  verifyPreviewImage,
+  createPreviewVerifier,
 } from './core/utils.js';
 import {
   getDedupeKey, setMediaHashRuntimeHosts, clearMediaHashRuntimeHost, canonicalizeMediaUrl,
@@ -43,6 +43,7 @@ import { getMessage } from './core/messages.js';
 import { isSignInRedirectPending } from './core/ims-adapter.js';
 import { initService, disposeService, triggerBuild } from './indexing/coordinator.js';
 import { handleIndexingEvent } from './core/indexing-adapter.js';
+import { isPendingImageLink } from './indexing/upload-links.js';
 import './ui/views/topbar/topbar.js';
 import './ui/views/sidebar/sidebar.js';
 import './ui/views/grid/grid.js';
@@ -96,6 +97,7 @@ const MEDIA_LIBRARY_STATE_KEYS = [
   'validationSuggestion',
   'indexLockedByOther',
   'indexMissing',
+  'siteBusy',
   'persistentError',
   'notification',
   'usageIndex',
@@ -670,6 +672,7 @@ class NxMediaLibrary extends LitElement {
       validationError: null,
       validationSuggestion: null,
       persistentError: null,
+      siteBusy: false,
     });
 
     try {
@@ -740,11 +743,11 @@ class NxMediaLibrary extends LitElement {
 
   async loadMediaData() {
     const generation = this._previewGeneration;
+    let accumulatedData = [];
     try {
       updateAppState({ isLoadingData: true });
 
       // Progressive chunk loading callback
-      let accumulatedData = [];
       let chunk0Rendered = false;
 
       const onProgressiveChunk = (chunkData, chunkIndex, totalChunks) => {
@@ -795,7 +798,16 @@ class NxMediaLibrary extends LitElement {
       });
 
       const { MediaLibraryError, ErrorCodes } = await import('./core/errors.js');
-      if (error instanceof MediaLibraryError) {
+      if (error.code === ErrorCodes.RATE_LIMITED) {
+        const partial = accumulatedData.length > 0;
+        updateAppState({
+          siteBusy: !partial,
+          sitePathValid: true,
+          indexMissing: false,
+          ...(partial ? { persistentError: { message: getMessage('SITE_BUSY_PARTIAL') } } : {}),
+        });
+        await this.setMediaData(accumulatedData);
+      } else if (error instanceof MediaLibraryError) {
         const persistentCodes = [
           ErrorCodes.INDEX_PARSE_ERROR,
           ErrorCodes.DA_READ_DENIED,
@@ -845,7 +857,8 @@ class NxMediaLibrary extends LitElement {
       const url = canonicalizeMediaUrl(item.url, this.org, this.repo);
       return url === item.url ? item : { ...item, url };
     }).filter((item) => (
-      !isIndexedExternalMediaOperation(item) || isIndexedExternalMediaEntry(item)
+      (!isIndexedExternalMediaOperation(item) || isIndexedExternalMediaEntry(item))
+        && !isPendingImageLink(item)
     ));
 
     const filteredMediaData = basePath
@@ -901,8 +914,9 @@ class NxMediaLibrary extends LitElement {
     const generation = this._previewGeneration;
     this._previewChecking = true;
     this._previewCheckPromise = (async () => {
+      const verify = createPreviewVerifier(this.org, this.repo);
       for (const href of hrefs) {
-        const result = await verifyPreviewImage(href, this.org, this.repo);
+        const result = await verify(href);
         if (generation !== this._previewGeneration) return false;
         if (result.authFailed || result.error) {
           this.siteAuthInfo = { ...result };
@@ -923,6 +937,13 @@ class NxMediaLibrary extends LitElement {
       return allowed;
     });
     return this._previewCheckPromise;
+  }
+
+  getPreviewAccessHint() {
+    const { authFailed, status } = this.siteAuthInfo;
+    if (authFailed) return getMessage('UI_PREVIEW_ACCESS_HINT');
+    if (status >= 400) return getMessage('UI_PREVIEW_CHECK_ERROR_HINT', { status });
+    return getMessage('UI_PREVIEW_CHECK_HINT');
   }
 
   render() {
@@ -950,7 +971,7 @@ class NxMediaLibrary extends LitElement {
         <div class="preview-auth-state">
           <section class="preview-auth-dialog" role="dialog" aria-labelledby="preview-auth-heading">
             <h2 id="preview-auth-heading">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_DENIED' : 'UI_PREVIEW_CHECK_FAILED')}</h2>
-            <p role="alert">${getMessage(this.siteAuthInfo.authFailed ? 'UI_PREVIEW_ACCESS_HINT' : 'UI_PREVIEW_CHECK_HINT')}</p>
+            <p role="alert">${this.getPreviewAccessHint()}</p>
             <div class="preview-auth-actions">
               ${this.siteAuthInfo.authFailed ? html`
                 <a class="view-btn" href="https://main--${this.repo}--${this.org}.aem.page/"
@@ -1178,6 +1199,14 @@ class NxMediaLibrary extends LitElement {
   }
 
   renderEmptyState() {
+    if (this._appState.siteBusy) {
+      return html`
+        <div class="empty-state">
+          <h3>${getMessage('SITE_BUSY')}</h3>
+          <p>${getMessage('SITE_BUSY_HINT')}</p>
+        </div>
+      `;
+    }
     if (this._appState.indexMissing) {
       if (isMediaLibraryPluginMode()) {
         const appHref = getMediaLibraryAppHref(this.sitePath);
