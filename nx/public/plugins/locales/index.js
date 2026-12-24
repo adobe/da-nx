@@ -6,12 +6,18 @@ const LANG_CONF = '/.da/translate.json';
 
 const limit = createLimiter();
 
+const signWith = (token) => (url, opts = {}) => window.fetch(url, {
+  ...opts, headers: { ...opts.headers, Authorization: `Bearer ${token}` },
+});
+
 export const [setContext, getContext] = (() => {
   let ctx;
   return [
     (supplied) => {
       ctx = (() => {
-        const { org, repo: site, path, token, fetch } = supplied;
+        const {
+          org, repo: site, path, token, fetch = signWith(token),
+        } = supplied;
         return { org, site, path, token, fetch };
       })();
       return ctx;
