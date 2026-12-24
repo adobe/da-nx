@@ -1,3 +1,24 @@
+## [1.85.5](https://github.com/adobe/da-nx/compare/v1.85.4...v1.85.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** keep the library open when an image check is slow ([#1197](https://github.com/adobe/da-nx/issues/1197)) ([b5bf830](https://github.com/adobe/da-nx/commit/b5bf8306007d84d9aeeb4a23ae4c1bef61cb41c6))
+
+## [1.85.4](https://github.com/adobe/da-nx/compare/v1.85.3...v1.85.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** correct linked file references, site switching and blocked preview checks ([#1189](https://github.com/adobe/da-nx/issues/1189)) ([78a57ba](https://github.com/adobe/da-nx/commit/78a57bae8d6177c813946c0f6d41f0b591fc70ea)), closes [#1184](https://github.com/adobe/da-nx/issues/1184) [#1185](https://github.com/adobe/da-nx/issues/1185)
+
+## [1.85.3](https://github.com/adobe/da-nx/compare/v1.85.2...v1.85.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **quick-edit:** start on standalone previews ([#1171](https://github.com/adobe/da-nx/issues/1171)) ([0417285](https://github.com/adobe/da-nx/commit/04172856c7a4a061764b594aa4d16c543276852a))
+
 ## [1.85.2](https://github.com/adobe/da-nx/compare/v1.85.1...v1.85.2) (2026-12-22)
 
 

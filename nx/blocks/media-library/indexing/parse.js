@@ -550,7 +550,7 @@ export function toLinkedContentEntry(
   // For videos/images with media_ prefix, extract bare hash (strip media_ prefix and extension)
   // For other content (PDFs, fragments), use full path as hash
   let hash = filePath;
-  if (fileName.includes('media_') && fileName.includes('.')) {
+  if (isHashLikeName(fileName)) {
     // Extract bare hash: media_HASH.ext -> HASH
     const bareHash = fileName.substring(6, fileName.lastIndexOf('.'));
     hash = bareHash;
