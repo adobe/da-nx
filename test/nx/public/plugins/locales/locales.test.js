@@ -31,7 +31,7 @@ const daFetch = async (url, opts) => {
 };
 
 describe('Locales panel', function panel() {
-  // Publishing starts at most five calls a second.
+  // Publishing starts at most 2.5 calls a second.
   this.timeout(5000);
 
   const opened = [];
@@ -156,6 +156,13 @@ describe('Locales panel', function panel() {
     click('Publish all', 'Global languages');
     await waitFor(getError);
     expect(getError()).to.equal('There was an error publishing /en/page (500), /de/page (403).');
+  });
+
+  it('names a page that has a preview but could not be published', async () => {
+    await open(({ url }) => (url.includes('/preview/en/') ? 200 : 404));
+    click('Publish all', 'Global languages');
+    await waitFor(getError);
+    expect(getError()).to.equal('There was an error publishing /en/page (404).');
   });
 
   it('says so when there was nothing to publish', async () => {

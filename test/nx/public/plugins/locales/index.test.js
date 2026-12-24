@@ -81,6 +81,15 @@ describe('Locales plugin calls', () => {
         `${SDK_AUTH} POST ${base}/preview/fr/page`,
       ]);
     });
+
+    it('starts at most 2.5 preview and publish calls a second', async () => {
+      installFetch();
+      setSite({ hlx6: true });
+      const start = performance.now();
+      await plugin.publishPages([{ path: '/de/page' }, { path: '/fr/page' }]);
+      expect(calls.length).to.equal(4);
+      expect(performance.now() - start).to.be.at.least(1190);
+    });
   });
 
   describe('on a legacy DA site', () => {
