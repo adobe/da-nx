@@ -42,6 +42,14 @@ describe('Locales plugin calls', () => {
     expect({ ...nx2Plugin }).to.deep.equal({ ...plugin });
   });
 
+  it('are signed with a token when no fetch is given', async () => {
+    installFetch(respondWithConfig);
+    const { org, site } = makeSite({ hlx6: true });
+    plugin.setContext({ org, repo: site, path: '/en/page', token: 'my-token' });
+    await plugin.getLangsAndLocales();
+    expect(authed()).to.deep.equal([`Bearer my-token GET ${AEM_API}/${org}/sites/${site}/source/.da/translate.json`]);
+  });
+
   describe('on a Helix 6 site', () => {
     it('reads the languages and locales from the source bus', async () => {
       installFetch(respondWithConfig);
