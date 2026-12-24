@@ -2,7 +2,7 @@
  * Worker-safe version of buildFullIndex from build.js:529-978
  * Extracted verbatim from main branch, modified only to:
  * - Use worker-fetch.js and worker-bulk-status.js instead of admin-api.js/bulk-status.js
- * - Accept runtime context (imsToken, daOrigin, etc.) as parameters
+ * - Accept runtime context (imsToken, sourceOrigin, etc.) as parameters
  * - No window/localStorage dependencies
  */
 
@@ -26,6 +26,7 @@ import {
   mergeSourceAliases,
 } from '../medialog.js';
 import { reconcileSourceAliases } from './source-aliases.js';
+import { resolveUploadLinks } from '../upload-links.js';
 import {
   isPage, isFragment,
   isFragmentDoc, isPdfOrSvg,
@@ -70,7 +71,7 @@ function logPerf(perf, isPerfEnabled) {
  * @param {Function} onProgressiveData - Progressive data callback
  * @param {object} context - Worker runtime context
  * @param {string} context.imsToken - IMS access token (REQUIRED)
- * @param {string} context.daOrigin - DA origin (e.g., https://admin.da.live) (REQUIRED)
+ * @param {string} context.sourceOrigin - DA admin or AEM API origin (REQUIRED)
  * @param {string} context.daEtcOrigin - DA ETC origin for CORS proxy (REQUIRED)
  * @param {string} context.siteToken - Site token for protected .aem.page sites (optional)
  * @param {boolean} context.isPerfEnabled - Enable perf logging
@@ -87,7 +88,7 @@ export async function buildFullIndex(
 ) {
   const {
     imsToken,
-    daOrigin,
+    sourceOrigin,
     daEtcOrigin,
     isPerfEnabled = false,
     IndexConfig,
@@ -96,8 +97,8 @@ export async function buildFullIndex(
   if (!imsToken) {
     throw new Error('[full-indexer] imsToken is required in context');
   }
-  if (!daOrigin) {
-    throw new Error('[full-indexer] daOrigin is required in context');
+  if (!sourceOrigin) {
+    throw new Error('[full-indexer] sourceOrigin is required in context');
   }
   if (!daEtcOrigin) {
     throw new Error('[full-indexer] daEtcOrigin is required in context');
@@ -375,6 +376,7 @@ export async function buildFullIndex(
     repo,
     new Map(),
     canonicalTimestamps,
+    { sourceOrigin },
   );
   const { entryMap, referencedHashes } = pageMediaToEntryMap(pageMediaMap);
   perf.medialog.matched = entryMap.size;
@@ -482,6 +484,7 @@ export async function buildFullIndex(
     daEtcOrigin,
     siteToken: context.siteToken || null,
     isPerfEnabled,
+    sourceOrigin,
   };
   const usageMap = await buildUsageMap(
     pages,
@@ -590,7 +593,8 @@ export async function buildFullIndex(
     usageMapContext,
   );
   onProgress({ stage: 'processing', message: 'Verifying source filename aliases...' });
-  await reconcileSourceAliases({ index, org, repo, daOrigin, imsToken });
+  await reconcileSourceAliases({ index, org, repo, sourceOrigin, imsToken });
+  resolveUploadLinks({ index, org, repo });
   // Release usageMap after linked content processing (~5-10MB)
   usageMap.images?.clear();
   usageMap.videos?.clear();
@@ -637,7 +641,7 @@ export async function buildFullIndex(
     basePath,
     mediaSheet,
     chunkSize,
-    daOrigin,
+    sourceOrigin,
     imsToken,
     IndexFiles.MEDIA_INDEX_CHUNK_PREFIX,
   );
@@ -659,7 +663,7 @@ export async function buildFullIndex(
     chunkCount,
     chunkSize,
     schemaVersion: INDEX_SCHEMA_VERSION,
-  }, `${sitePath}/${IndexFiles.FOLDER}/${IndexFiles.MEDIA_INDEX_META}`, daOrigin, imsToken);
+  }, `${sitePath}/${IndexFiles.FOLDER}/${IndexFiles.MEDIA_INDEX_META}`, sourceOrigin, imsToken);
   const metaSaveMs = Date.now() - metaSaveStart;
 
   if (!metaResp.ok) {

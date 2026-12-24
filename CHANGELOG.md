@@ -1,3 +1,40 @@
+## [1.85.5](https://github.com/adobe/da-nx/compare/v1.85.4...v1.85.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** keep the library open when an image check is slow ([#1197](https://github.com/adobe/da-nx/issues/1197)) ([b5bf830](https://github.com/adobe/da-nx/commit/b5bf8306007d84d9aeeb4a23ae4c1bef61cb41c6))
+
+## [1.85.4](https://github.com/adobe/da-nx/compare/v1.85.3...v1.85.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **media-library:** correct linked file references, site switching and blocked preview checks ([#1189](https://github.com/adobe/da-nx/issues/1189)) ([78a57ba](https://github.com/adobe/da-nx/commit/78a57bae8d6177c813946c0f6d41f0b591fc70ea)), closes [#1184](https://github.com/adobe/da-nx/issues/1184) [#1185](https://github.com/adobe/da-nx/issues/1185)
+
+## [1.85.3](https://github.com/adobe/da-nx/compare/v1.85.2...v1.85.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **quick-edit:** start on standalone previews ([#1171](https://github.com/adobe/da-nx/issues/1171)) ([0417285](https://github.com/adobe/da-nx/commit/04172856c7a4a061764b594aa4d16c543276852a))
+
+## [1.85.2](https://github.com/adobe/da-nx/compare/v1.85.1...v1.85.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **media-library:** support hlx6 sites ([#944](https://github.com/adobe/da-nx/issues/944)) ([6d36e49](https://github.com/adobe/da-nx/commit/6d36e497553e2b4d5531e163697148a7d3038d9e))
+
+## [1.85.1](https://github.com/adobe/da-nx/compare/v1.85.0...v1.85.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **loc:** detect fragments linked by relative paths ([#1144](https://github.com/adobe/da-nx/issues/1144)) ([d9c85b8](https://github.com/adobe/da-nx/commit/d9c85b802cc4f112f1dcc95481c8aead9211f0e7))
+* **loc:** explain why a dependent language is still waiting ([#996](https://github.com/adobe/da-nx/issues/996)) ([9701880](https://github.com/adobe/da-nx/commit/97018803fd8467bf91ed85f8c964b13c65a51162))
+* **loc:** name globallink json sheet uploads as html ([#1001](https://github.com/adobe/da-nx/issues/1001)) ([0e9dbc6](https://github.com/adobe/da-nx/commit/0e9dbc6107da7dc4ae49b0643ef301b96fe94d95))
+
 # [1.85.0](https://github.com/adobe/da-nx/compare/v1.84.0...v1.85.0) (2026-12-22)
 
 
