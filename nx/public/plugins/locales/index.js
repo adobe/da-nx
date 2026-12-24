@@ -63,13 +63,14 @@ export async function publishPages(pages) {
   const { org, site, fetch } = getContext();
   const send = (method, path) => withRetry(
     () => aem[method]({ org, site, path, fetch }),
-    { limit },
+    { limit, cost: 2 },
   );
 
   return Promise.all(pages.map(async (page) => {
     const preview = await send('preview', page.path);
     const { status } = preview.ok ? await send('publish', page.path) : preview;
     page.status = status;
+    page.missing = preview.status === 404;
     return page;
   }));
 }

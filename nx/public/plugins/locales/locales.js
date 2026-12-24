@@ -72,8 +72,7 @@ class NxLocales extends LitElement {
   }
 
   getPublishMessage(pages) {
-    // 404: the page hasn't been created in that language yet.
-    const failed = pages.filter(({ status }) => status !== 200 && status !== 404);
+    const failed = pages.filter(({ status, missing }) => status !== 200 && !missing);
     if (failed.length) {
       const list = failed.map(({ path, status }) => `${path} (${status})`).join(', ');
       return { text: `There was an error publishing ${list}.`, type: 'error' };
