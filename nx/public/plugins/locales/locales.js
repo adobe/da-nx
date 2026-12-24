@@ -65,11 +65,21 @@ class NxLocales extends LitElement {
     try {
       const exists = await getPage(newFullPath);
       if (!exists) await copyPage(`/${this.org}/${this.site}${copyFromPath}`, newFullPath);
-    } catch {
-      this._message = { text: `There was an error opening the ${lang.name} page.`, type: 'error' };
-      return;
+      this.actions.setHash(newFullPath);
+    } catch (e) {
+      this._message = { text: e.message, type: 'error' };
     }
-    this.actions.setHash(newFullPath);
+  }
+
+  getPublishMessage(pages) {
+    // 404: the page hasn't been created in that language yet.
+    const failed = pages.filter(({ status }) => status !== 200 && status !== 404);
+    if (failed.length) {
+      const list = failed.map(({ path, status }) => `${path} (${status})`).join(', ');
+      return { text: `There was an error publishing ${list}.`, type: 'error' };
+    }
+    if (pages.some(({ status }) => status === 200)) return undefined;
+    return { text: 'There was nothing to publish.', type: 'error' };
   }
 
   async handlePublish(items) {
@@ -78,11 +88,7 @@ class NxLocales extends LitElement {
     const publishLangs = items[0].langs ? this.flattenLocaleLangs(items) : items;
     const pageList = publishLangs.map((lang) => ({ path: `${this.path.replace(found.location, lang.location)}` }));
     await publishPages(pageList);
-    // 404: the page hasn't been created in that language yet.
-    const failed = pageList.filter(({ status }) => status !== 200 && status !== 404);
-    this._message = failed.length
-      ? { text: `There was an error publishing ${failed.map(({ path }) => path).join(', ')}.`, type: 'error' }
-      : undefined;
+    this._message = this.getPublishMessage(pageList);
   }
 
   renderLocaleLangs(langs) {
@@ -141,7 +147,7 @@ customElements.define('nx-locales', NxLocales);
 
 (async function init() {
   const { context, token, actions } = await DA_SDK;
-  setContext({ ...context, token });
+  setContext({ ...context, token, fetch: actions.daFetch });
 
   const nxLocales = document.createElement('nx-locales');
   nxLocales.org = context.org;

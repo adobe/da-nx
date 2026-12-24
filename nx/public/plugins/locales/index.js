@@ -1,16 +1,18 @@
 import { aem, source } from '../../../../nx2/utils/api.js';
-import { createLimiter, getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
+import { createLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
 import { getSource } from '../../../blocks/loc/utils/source.js';
 
 const LANG_CONF = '/.da/translate.json';
+
+const limit = createLimiter();
 
 export const [setContext, getContext] = (() => {
   let ctx;
   return [
     (supplied) => {
       ctx = (() => {
-        const { org, repo: site, path, token } = supplied;
-        return { org, site, path, token };
+        const { org, repo: site, path, token, fetch } = supplied;
+        return { org, site, path, token, fetch };
       })();
       return ctx;
     },
@@ -18,13 +20,9 @@ export const [setContext, getContext] = (() => {
   ];
 })();
 
-const authFetch = (url, opts = {}) => fetch(url, {
-  ...opts, headers: { ...opts.headers, Authorization: `Bearer ${getContext().token}` },
-});
-
 export async function getLangsAndLocales() {
-  const { org, site } = getContext();
-  const resp = await getSource(`/${org}/${site}${LANG_CONF}`, { fetch: authFetch });
+  const { org, site, fetch } = getContext();
+  const resp = await getSource(`/${org}/${site}${LANG_CONF}`, { fetch });
   if (!resp.ok) return { message: { text: 'There was an error fetching languages.', type: 'error' } };
   const sheet = await resp.json();
   const { data: langData } = sheet.languages;
@@ -48,29 +46,29 @@ export async function getLangsAndLocales() {
 }
 
 export async function getPage(fullpath) {
-  const resp = await getSource(`${fullpath}.html`, { fetch: authFetch });
-  if (!resp.ok && resp.status !== 404) throw new Error(`Reading ${fullpath} failed (${resp.status})`);
+  const { fetch } = getContext();
+  const resp = await getSource(`${fullpath}.html`, { fetch });
+  if (!resp.ok && resp.status !== 404) throw new Error(`There was an error reading ${fullpath} (${resp.status}).`);
   return resp.ok;
 }
 
 export async function copyPage(sourcePath, destPath) {
-  const resp = await source.copy(`${sourcePath}.html`, { destination: `${destPath}.html`, fetch: authFetch });
-  if (!resp.ok) throw new Error(`Copying ${sourcePath} failed (${resp.status})`);
+  const { fetch } = getContext();
+  const resp = await source.copy(`${sourcePath}.html`, { destination: `${destPath}.html`, fetch });
+  // 409: the page exists by now, e.g. after a second click.
+  if (!resp.ok && resp.status !== 409) throw new Error(`There was an error copying ${sourcePath} (${resp.status}).`);
 }
 
 export async function publishPages(pages) {
-  const { org, site } = getContext();
-  const limit = await getSiteLimiter({ org, site }) ?? createLimiter();
-  const send = (method, path) => withRetry(() => aem[method]({
-    org, site, path, fetch: authFetch,
-  }), { limit });
-  const publish = async (path) => {
-    const resp = await send('preview', path);
-    return resp.ok ? send('publish', path) : resp;
-  };
+  const { org, site, fetch } = getContext();
+  const send = (method, path) => withRetry(
+    () => aem[method]({ org, site, path, fetch }),
+    { limit },
+  );
 
   return Promise.all(pages.map(async (page) => {
-    const { status } = await publish(page.path).catch(() => ({ status: 500 }));
+    const preview = await send('preview', page.path);
+    const { status } = preview.ok ? await send('publish', page.path) : preview;
     page.status = status;
     return page;
   }));

@@ -1,7 +1,9 @@
 import { expect } from '@esm-bundle/chai';
 import { provideSdk } from 'https://da.live/nx/utils/sdk.js';
+import '../../../../../nx/public/plugins/locales/locales.js';
+import { setContext } from '../../../../../nx/public/plugins/locales/index.js';
 import {
-  calls, installFetch, makeSite, restoreFetch, waitFor,
+  DA_ADMIN, calls, installFetch, makeSite, restoreFetch, waitFor,
 } from '../../../../loc/hlx6/mock-fetch.js';
 
 // Dynamic-expression import so the import-map plugin does not rewrite it.
@@ -19,18 +21,33 @@ const CONFIG = {
   locales: { data: [{ name: 'Switzerland', location: '/ch' }] },
 };
 
-describe('Locales panel', () => {
+// Like the DA SDK's actions.daFetch: a network error comes back as a 500.
+const daFetch = async (url, opts) => {
+  try {
+    return await window.fetch(url, opts);
+  } catch {
+    return new Response(null, { status: 500 });
+  }
+};
+
+describe('Locales panel', function panel() {
+  // Publishing starts at most five calls a second.
+  this.timeout(5000);
+
   const opened = [];
-  let setContext;
   let el;
 
-  // Opens the panel on /en/page of a Helix 6 site; getStatus answers all later calls.
-  const open = async (getStatus, { configStatus = 200 } = {}) => {
-    installFetch((call) => (call.url.endsWith('/translate.json')
+  const install = (getStatus, configStatus = 200) => installFetch((call) => (
+    call.url.endsWith('/translate.json')
       ? new Response(JSON.stringify(CONFIG), { status: configStatus })
-      : new Response('', { status: getStatus(call) })));
-    const { org, site } = makeSite({ hlx6: true });
-    setContext({ org, repo: site, path: '/en/page', token: 'sdk-token' });
+      : new Response(null, { status: getStatus(call) })
+  ));
+
+  // Opens the panel on /en/page; getStatus answers all later calls.
+  const open = async (getStatus, { configStatus, siteOpts = { hlx6: true } } = {}) => {
+    install(getStatus, configStatus);
+    const { org, site } = makeSite(siteOpts);
+    setContext({ org, repo: site, path: '/en/page', fetch: daFetch });
     el = document.createElement('nx-locales');
     Object.assign(el, {
       org, site, path: '/en/page', actions: { setHash: (hash) => opened.push(hash) },
@@ -46,19 +63,8 @@ describe('Locales panel', () => {
     const row = rows.find((item) => item.querySelector('p').textContent === name);
     [...row.querySelectorAll('button')].find((button) => button.textContent === label).click();
   };
-  const getError = () => el.shadowRoot.querySelector('.error-message')?.textContent.trim();
+  const getError = () => el.shadowRoot.querySelector('.error-message')?.textContent;
   const methods = () => calls.map(({ method }) => method);
-
-  before(async () => {
-    installFetch(() => new Response(JSON.stringify(CONFIG), { status: 200 }));
-    await import('../../../../../nx/public/plugins/locales/locales.js');
-    ({ setContext } = await import('../../../../../nx/public/plugins/locales/index.js'));
-    const { org, site } = makeSite();
-    provideSdk({ context: { org, repo: site, path: '/en/page' }, token: 'sdk-token', actions: {} });
-    await waitFor(() => document.querySelector('nx-locales')?.shadowRoot.querySelector('button'));
-    document.querySelector('nx-locales').remove();
-    restoreFetch();
-  });
 
   beforeEach(() => {
     setMockIms({ token: null });
@@ -71,6 +77,19 @@ describe('Locales panel', () => {
     restoreFetch();
   });
 
+  it('loads the languages with the fetch of the editor', async () => {
+    install(() => 200);
+    const { org, site } = makeSite();
+    const sdkCalls = [];
+    provideSdk({
+      context: { org, repo: site, path: '/en/page' },
+      actions: { daFetch: (url, opts) => { sdkCalls.push(url); return daFetch(url, opts); } },
+    });
+    await waitFor(() => document.querySelector('nx-locales')?.shadowRoot.querySelector('button'));
+    el = document.querySelector('nx-locales');
+    expect(sdkCalls[1]).to.equal(`${DA_ADMIN}/source/${org}/${site}/.da/translate.json`);
+  });
+
   it('copies a missing page and opens it', async () => {
     const site = await open(({ method }) => (method === 'GET' ? 404 : 200));
     click('Edit', 'French');
@@ -78,6 +97,13 @@ describe('Locales panel', () => {
     expect(methods()).to.deep.equal(['GET', 'PUT']);
     expect(opened).to.deep.equal([`${site}/fr/page`]);
     expect(getError()).to.equal(undefined);
+  });
+
+  it('copies on legacy DA when the site check fails', async () => {
+    const site = await open(({ method }) => (method === 'GET' ? 404 : 204), { siteOpts: { pingFails: true } });
+    click('Edit', 'French');
+    await waitFor(() => opened.length);
+    expect(calls[1].url).to.equal(`${DA_ADMIN}/copy${site}/en/page.html`);
   });
 
   it('opens an existing page without copying', async () => {
@@ -88,18 +114,27 @@ describe('Locales panel', () => {
     expect(opened).to.deep.equal([`${site}/de/page`]);
   });
 
+  it('opens a page that was created in the meantime', async () => {
+    const site = await open(({ method }) => (method === 'GET' ? 404 : 409));
+    click('Edit', 'French');
+    await waitFor(() => opened.length);
+    expect(opened).to.deep.equal([`${site}/fr/page`]);
+    expect(getError()).to.equal(undefined);
+  });
+
   it('shows an error and stays on the page when the copy fails', async () => {
-    await open(({ method }) => (method === 'GET' ? 404 : 403));
+    const site = await open(({ method }) => (method === 'GET' ? 404 : 403));
     click('Edit', 'French');
     await waitFor(getError);
-    expect(getError()).to.equal('There was an error opening the French page.');
+    expect(getError()).to.equal(`There was an error copying ${site}/en/page (403).`);
     expect(opened).to.deep.equal([]);
   });
 
   it('neither copies nor opens a page it cannot read', async () => {
-    await open(() => 403);
+    const site = await open(() => 403);
     click('Edit', 'German');
     await waitFor(getError);
+    expect(getError()).to.equal(`There was an error reading ${site}/de/page (403).`);
     expect(methods()).to.deep.equal(['GET']);
     expect(opened).to.deep.equal([]);
   });
@@ -115,29 +150,26 @@ describe('Locales panel', () => {
 
   it('names the pages it could not publish, except those that do not exist', async () => {
     await open(({ url }) => {
-      if (url.includes('/de/')) return 403;
-      return url.includes('/fr/') ? 404 : 200;
+      if (url.includes('/en/')) throw new TypeError('Failed to fetch');
+      return url.includes('/de/') ? 403 : 404;
     });
     click('Publish all', 'Global languages');
     await waitFor(getError);
-    expect(getError()).to.equal('There was an error publishing /de/page.');
+    expect(getError()).to.equal('There was an error publishing /en/page (500), /de/page (403).');
   });
 
-  it('reports only the page whose request fails', async () => {
-    await open(({ url }) => {
-      if (url.includes('/de/')) throw new TypeError('Failed to fetch');
-      return 200;
-    });
+  it('says so when there was nothing to publish', async () => {
+    await open(() => 404);
     click('Publish all', 'Global languages');
     await waitFor(getError);
-    expect(getError()).to.equal('There was an error publishing /de/page.');
+    expect(getError()).to.equal('There was nothing to publish.');
   });
 
   it('shows no message once everything is published', async () => {
     await open(() => 200);
     click('Publish all', 'Global languages');
     await waitFor(() => calls.filter(({ url }) => url.includes('/live/')).length === 3);
-    await waitFor(() => !el.shadowRoot.querySelector('.message'));
+    await waitFor(() => !el.shadowRoot.querySelector('.message, .error-message'));
   });
 
   it('shows an error when the languages cannot be read', async () => {

@@ -56,9 +56,7 @@ export const aem = {
     api: 'live', org, site, path, method: 'GET',
   })),
 
-  preview: withArgs(({
-    org, site, path, forceUpdate, fetch,
-  }) => callPath({
+  preview: withArgs(({ org, site, path, forceUpdate, fetch }) => callPath({
     api: 'preview', org, site, path, method: 'POST', forceUpdate, fetch,
   })),
 
@@ -66,9 +64,7 @@ export const aem = {
     api: 'preview', org, site, path, method: 'DELETE', includeDelete: true,
   })),
 
-  publish: withArgs(({
-    org, site, path, forceUpdate, fetch,
-  }) => callPath({
+  publish: withArgs(({ org, site, path, forceUpdate, fetch }) => callPath({
     api: 'live', org, site, path, method: 'POST', forceUpdate, fetch,
   })),
 

@@ -24,6 +24,7 @@ button {
   margin: 0;
   padding: 4px 6px;
   color: var(--s2-red-900);
+  overflow-wrap: anywhere;
 }
 
 .lang-group-header {
