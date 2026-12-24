@@ -1,6 +1,6 @@
-import { aem } from '../../../../nx2/utils/api.js';
+import { aem, source } from '../../../../nx2/utils/api.js';
 import { createLimiter, getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
-import { copySource, getSource } from '../../../blocks/loc/utils/source.js';
+import { getSource } from '../../../blocks/loc/utils/source.js';
 
 const LANG_CONF = '/.da/translate.json';
 
@@ -54,7 +54,7 @@ export async function getPage(fullpath) {
 }
 
 export async function copyPage(sourcePath, destPath) {
-  const resp = await copySource(`${sourcePath}.html`, `${destPath}.html`, { fetch: authFetch });
+  const resp = await source.copy(`${sourcePath}.html`, { destination: `${destPath}.html`, fetch: authFetch });
   if (!resp.ok) throw new Error(`Copying ${sourcePath} failed (${resp.status})`);
 }
 

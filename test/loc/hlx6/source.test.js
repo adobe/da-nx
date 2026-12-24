@@ -1,7 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  getSource, saveSource, listSource, copySource, moveSource, createVersion, sourceFetch,
-  createCopyConfigLoader,
+  getSource, saveSource, listSource, moveSource, createVersion, sourceFetch, createCopyConfigLoader,
 } from '../../../nx/blocks/loc/utils/source.js';
 import { getSiteLimiter } from '../../../nx2/utils/rate-limit.js';
 import {
@@ -59,14 +58,6 @@ describe('loc source helpers', () => {
       expect(copy.searchParams.get('collision')).to.equal('overwrite');
       expect(calls[1].method).to.equal('DELETE');
       expect(calls[1].url).to.equal(`${AEM_API}/${org}/sites/${site}/source/.da/translation/active/1.json`);
-    });
-
-    it('copies without overwriting', async () => {
-      installFetch(() => new Response('', { status: 201 }));
-      const { org, site } = makeSite({ hlx6: true });
-      await copySource(`/${org}/${site}/en/page.html`, `/${org}/${site}/de/page.html`);
-      expect(calls[0].method).to.equal('PUT');
-      expect(calls[0].url).to.equal(`${AEM_API}/${org}/sites/${site}/source/de/page.html?source=%2Fen%2Fpage.html`);
     });
 
     it('retries each step of a move after a 429, so a retried delete does not copy again', async function retriesMove() {
@@ -266,7 +257,6 @@ describe('loc source helpers', () => {
       const listed = await listSource(`/${org}/${site}/.da/translation/active`, { signal });
       await moveSource(project, `/${org}/${site}/.da/translation/archive/1.json`);
       await createVersion(page, 'Project - Rolled Out');
-      await copySource(page, `/${org}/${site}/fr/page.html`);
       expect(calls.map(({ method, url }) => `${method} ${url}`)).to.deep.equal([
         `GET ${DA_ADMIN}/source${page}`,
         `POST ${DA_ADMIN}/source${page}`,
@@ -274,7 +264,6 @@ describe('loc source helpers', () => {
         `GET ${DA_ADMIN}/list/${org}/${site}/.da/translation/active`,
         `POST ${DA_ADMIN}/move${project}`,
         `POST ${DA_ADMIN}/versionsource${page}`,
-        `POST ${DA_ADMIN}/copy${page}`,
       ]);
       expect(calls[0].headers['Cache-Control']).to.equal('no-cache');
       expect(calls[0].signal).to.equal(signal);
@@ -284,7 +273,6 @@ describe('loc source helpers', () => {
       expect(calls[2].body.get('data').type).to.equal('application/json');
       expect(calls[4].body.get('destination')).to.equal(`/${org}/${site}/.da/translation/archive/1.json`);
       expect(JSON.parse(calls[5].body)).to.deep.equal({ label: 'Project - Rolled Out' });
-      expect(calls[6].body.get('destination')).to.equal(`/${org}/${site}/fr/page.html`);
       expect(listed).to.deep.include({ ok: true, items: [] });
     });
 
