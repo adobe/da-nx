@@ -399,3 +399,42 @@ describe('quick-edit selection gestures', () => {
     expect(document.querySelector('#qe-selection-overlay .qe-selected-pill.is-hover')).to.not.equal(null);
   });
 });
+
+describe('quick-edit fragment selection', () => {
+  let posted;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main style="position:relative">'
+      + '<h2 data-block-index="80" data-fragment="/fragments/promo" style="margin:0;height:20px">Promo</h2>'
+      + '<p data-block-index="80" data-fragment="/fragments/promo" style="margin:0;height:30px">'
+      + '<picture><img src="/frag.png" alt="" style="width:100px;height:20px"></picture></p>'
+      + '</main>';
+    posted = [];
+    setupNodeSelection({ port: { postMessage: (m) => posted.push(m) } });
+  });
+  afterEach(() => {
+    setSelectedNode(null);
+    document.body.innerHTML = '';
+  });
+
+  it('labels fragment content as a fragment', () => {
+    expect(blockName(document.querySelector('h2'))).to.equal('fragment');
+  });
+
+  it('outlines every element of the fragment as one box', () => {
+    setSelectedNode({ anchorType: 'table', proseIndex: 80 });
+    const box = document.querySelector('#qe-selection-overlay .qe-selected-box');
+    expect(box.style.height).to.equal('50px');
+    expect(box.querySelector('.qe-selected-pill').textContent).to.equal('fragment');
+  });
+
+  it('selects the fragment, not the image, when its picture is clicked', () => {
+    const img = document.querySelector('picture img');
+    img.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    img.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(posted).to.deep.equal([{
+      type: 'node-select',
+      payload: { node: { anchorType: 'table', proseIndex: 80 } },
+    }]);
+  });
+});

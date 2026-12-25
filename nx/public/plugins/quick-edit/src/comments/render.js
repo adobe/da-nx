@@ -1,6 +1,6 @@
 import { MESSAGE_TYPES } from '../../../../../utils/message-types.js';
 import { parseIndex, positionBox } from '../utils.js';
-import { findTextBlock } from '../dom-index.js';
+import { findFragment, findTextBlock } from '../dom-index.js';
 import {
   findBlockForMarker,
   findPictureForImageMarker,
@@ -171,6 +171,13 @@ function drawMarker(marker, root, overlay, ctx) {
       overlay,
       ctx,
       markerPlacement: 'center',
+    });
+    return;
+  }
+  const fragment = findFragment(marker.from, root);
+  if (fragment) {
+    drawAnchorMarker({
+      marker, element: fragment, overlay, ctx, markerPlacement: 'top-right',
     });
     return;
   }
