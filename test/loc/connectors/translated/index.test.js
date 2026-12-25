@@ -19,7 +19,7 @@ let calls;
 let origFetch;
 
 const baseService = (overrides = {}) => ({
-  org, site, serviceType: 'test_connectors', ...overrides,
+  org, site, serviceType: 'test_connectors', orderId: 'order-1', orderGroup: 'group-1', ...overrides,
 });
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -112,14 +112,27 @@ describe('translated connector', () => {
       const fields = serviceOptions.filter((option) => !option.fetch)
         .map(({ key, type }) => ({ key, type }));
       expect(fields).to.deep.equal([
+        { key: 'orderId', type: 'text' },
+        { key: 'orderGroup', type: 'text' },
         { key: 'instructions', type: 'textarea' },
         { key: 'references', type: 'text' },
         { key: 'screenshot', type: 'text' },
-        { key: 'orderId', type: 'text' },
-        { key: 'orderGroup', type: 'text' },
         { key: 'purchaseOrder', type: 'text' },
         { key: 'costCenter', type: 'text' },
       ]);
+    });
+
+    it('marks only the order id and order group as required', () => {
+      const required = serviceOptions.filter((option) => option.required).map(({ key }) => key);
+      expect(required).to.deep.equal(['orderId', 'orderGroup']);
+      serviceOptions.filter((option) => option.required)
+        .forEach(({ label }) => expect(label).to.not.contain('optional'));
+    });
+
+    it('lists the service type and required fields before optional ones', () => {
+      const keys = serviceOptions.map(({ key }) => key);
+      expect(keys.slice(0, 3)).to.deep.equal(['serviceType', 'orderId', 'orderGroup']);
+      serviceOptions.slice(3).forEach(({ required }) => expect(required).to.not.equal(true));
     });
   });
 
@@ -146,11 +159,18 @@ describe('translated connector', () => {
       langs = [{ code: 'fr-FR', name: 'French' }, { code: 'de-DE', name: 'German' }];
     });
 
-    const submitHandler = (languages = ['en-US', 'fr-FR', 'de-DE']) => (url, opts) => (
-      url.endsWith('/v2/symbol/languages')
-        ? json(languages.map((key) => ({ key, value: key })))
-        : echoRequests(opts)
-    );
+    const echoItems = (opts) => json(JSON.parse(opts.body).map((_, i) => ({ id: `item-${i}` })));
+
+    const submitHandler = (languages = ['en-US', 'fr-FR', 'de-DE'], handlers = {}) => (url, opts) => {
+      if (url.endsWith('/v2/symbol/languages')) {
+        return handlers.languages?.(opts) ?? json(languages.map((key) => ({ key, value: key })));
+      }
+      if (url.endsWith('/v2/order-items')) return handlers.orderItems?.(opts) ?? echoItems(opts);
+      if (url.endsWith('/v2/orders')) return handlers.orders?.(opts) ?? json({ id: 'intake-1' });
+      return handlers.translate?.(opts) ?? echoRequests(opts);
+    };
+
+    const called = (path) => calls.some((c) => c.url === `${proxyOrigin}${path}`);
 
     const send = (service = baseService(), urls = makeUrls(2)) => sendAllLanguages({
       title: 'Proj', service, options, langs, urls, actions,
@@ -174,10 +194,10 @@ describe('translated connector', () => {
       const call = lastCall('/v2/translate');
       expect(call.body).to.have.length(2);
       expect(call.body[0]).to.include({
-        id_content: 'Proj:/p0', source_language: 'en-US', service_type: 'test_connectors', content_type: 'text/html',
+        id_content: 'order-1:/p0', source_language: 'en-US', service_type: 'test_connectors', content_type: 'text/html',
       });
       expect(call.body[0].target_languages).to.deep.equal(['fr-FR', 'de-DE']);
-      expect(call.body[0]).to.not.have.property('id_order');
+      expect(call.body[0]).to.include({ id_order: 'order-1:/p0', id_order_group: 'group-1' });
       expect(call.headers['x-idempotency-id']).to.be.a('string');
       expect(call.headers['x-api-key']).to.equal(undefined);
 
@@ -190,22 +210,315 @@ describe('translated connector', () => {
       expect(saved).to.equal(2);
       expect(options.service.pendingSubmission).to.equal(undefined);
       expect(messages.at(-1)).to.equal(undefined);
+      expect(messages.some((m) => m?.type === 'error')).to.equal(false);
+    });
+
+    it('creates order items, submits, then confirms the order in that order', async () => {
+      installFetch(submitHandler());
+      await send();
+
+      const paths = calls.map((c) => c.url)
+        .filter((url) => url.startsWith(proxyOrigin) && !url.endsWith('/v2/symbol/languages'))
+        .map((url) => url.slice(proxyOrigin.length));
+      expect(paths).to.deep.equal(['/v2/order-items', '/v2/translate', '/v2/orders']);
+      expect(messages.filter(Boolean).map((m) => m.text)).to.deep.equal([
+        'Creating 2 order items in Translated.',
+        'Sending 2 items to Translated.',
+        'Confirming order with 2 items in Translated.',
+      ]);
+    });
+
+    describe('order items', () => {
+      it('creates one item per page named after its id_content', async () => {
+        installFetch(submitHandler());
+        await send();
+
+        const call = lastCall('/v2/order-items');
+        expect(call.method).to.equal('POST');
+        expect(call.body).to.deep.equal([
+          { name: 'order-1:/p0', external_id: '/p0' },
+          { name: 'order-1:/p1', external_id: '/p1' },
+        ]);
+      });
+
+      it('creates no items when a page path is too long', async () => {
+        installFetch(submitHandler());
+        await send(baseService(), [{ daBasePath: `/${'x'.repeat(255)}`, content: '<html></html>', ext: 'html' }]);
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(messages.at(-1).type).to.equal('error');
+      });
+
+      it('links each order to its item id', async () => {
+        installFetch(submitHandler());
+        await send();
+
+        expect(lastCall('/v2/translate').body.map((o) => o.id_tos_order_item))
+          .to.deep.equal(['item-0', 'item-1']);
+      });
+
+      it('stops without submitting when item creation fails', async () => {
+        installFetch(submitHandler(undefined, {
+          orderItems: () => json({ error: true, message: 'invalid item' }, 400),
+        }));
+        await send();
+
+        expect(called('/v2/translate')).to.equal(false);
+        expect(called('/v2/orders')).to.equal(false);
+        expect(saved).to.equal(0);
+        expect(langs.every((l) => l.translation === undefined)).to.equal(true);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Could not create Translated order items: invalid item', type: 'error' });
+      });
+
+      it('stops when fewer item ids come back than pages sent', async () => {
+        installFetch(submitHandler(undefined, { orderItems: () => json([{ id: 'item-0' }]) }));
+        await send();
+
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Could not create Translated order items: Unexpected response', type: 'error' });
+      });
+
+      it('stops when an item has no id', async () => {
+        installFetch(submitHandler(undefined, { orderItems: () => json([{ id: 'item-0' }, {}]) }));
+        await send();
+
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1).type).to.equal('error');
+      });
+
+      it('stops when the response is not a list', async () => {
+        installFetch(submitHandler(undefined, { orderItems: () => json({ items: [] }) }));
+        await send();
+
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1).text).to.equal('Could not create Translated order items: Unexpected response');
+      });
+    });
+
+    describe('order confirmation', () => {
+      const withNow = async (iso, fn) => {
+        const realNow = Date.now;
+        Date.now = () => Date.parse(iso);
+        try {
+          await fn();
+        } finally {
+          Date.now = realNow;
+        }
+      };
+
+      it('confirms the created items with the order name and idempotency key', async () => {
+        installFetch(submitHandler());
+        await withNow('2026-12-14T10:00:30Z', () => sendAllLanguages({
+          title: ' Spring launch ', service: baseService(), options, langs, urls: makeUrls(2), actions,
+        }));
+
+        const call = lastCall('/v2/orders');
+        expect(call.method).to.equal('POST');
+        expect(call.body).to.deep.equal({
+          item_ids: ['item-0', 'item-1'],
+          name: 'Spring launch, 2026-12-14 10:00 UTC',
+          external_id: lastCall('/v2/translate').headers['x-idempotency-id'],
+        });
+      });
+
+      it('leaves out a blank title from the order name', async () => {
+        installFetch(submitHandler());
+        await withNow('2026-12-14T10:00:00Z', () => sendAllLanguages({
+          title: '  ', service: baseService(), options, langs, urls: makeUrls(2), actions,
+        }));
+
+        expect(lastCall('/v2/orders').body.name).to.equal('2026-12-14 10:00 UTC');
+      });
+
+      it('trims the order name to 255 characters', async () => {
+        installFetch(submitHandler());
+        await sendAllLanguages({
+          title: 't'.repeat(255), service: baseService(), options, langs, urls: makeUrls(2), actions,
+        });
+
+        expect(lastCall('/v2/orders').body.name).to.equal('t'.repeat(255));
+      });
+
+      it('keeps the first send time in the order name on a retry', async () => {
+        const service = baseService();
+        options.service = service;
+        let orderAttempts = 0;
+        installFetch(submitHandler(undefined, {
+          orders: () => {
+            orderAttempts += 1;
+            return orderAttempts === 1 ? json({ error: true, message: 'bad' }, 400) : json({ id: 'intake-1' });
+          },
+        }));
+        await withNow('2026-12-14T10:00:00Z', () => send(service));
+        await withNow('2026-12-14T11:30:00Z', () => send(service));
+
+        const names = calls.filter((c) => c.url.endsWith('/v2/orders')).map((c) => c.body.name);
+        expect(names).to.deep.equal(['Proj, 2026-12-14 10:00 UTC', 'Proj, 2026-12-14 10:00 UTC']);
+      });
+
+      it('retries a 5xx when confirming', async () => {
+        let attempts = 0;
+        installFetch(submitHandler(undefined, {
+          orders: () => {
+            attempts += 1;
+            return attempts === 1 ? json({ error: true, message: 'down' }, 503) : json({});
+          },
+        }));
+        await send();
+
+        expect(calls.filter((c) => c.url.endsWith('/v2/orders'))).to.have.length(2);
+        expect(langs[0].translation.status).to.equal('created');
+      });
+
+      const confirmFails = (status, message = 'nope') => submitHandler(undefined, {
+        orders: () => json({ error: true, message }, status),
+      });
+
+      it('records nothing when confirming fails and keeps the pending submission', async () => {
+        installFetch(confirmFails(400, 'bad order'));
+        await send(baseService({ orgId: 'org1' }));
+
+        expect(langs.every((l) => l.translation === undefined)).to.equal(true);
+        expect(options.service.requestIds).to.equal(undefined);
+        expect(options.service.link).to.equal(undefined);
+        expect(options.service.pendingSubmission).to.not.equal(undefined);
+        expect(saved).to.equal(1);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Could not confirm the Translated order: bad order.', type: 'error' });
+      });
+
+      [
+        [404, 'Some pages expired before the order was confirmed. Send the project again.'],
+        [409, 'The held requests expired. Send the project again.'],
+        [422, 'Some pages already belong to another order. Send the project again to create a new order.'],
+      ].forEach(([status, hint]) => {
+        it(`tells the user to send again on a ${status}`, async () => {
+          installFetch(confirmFails(status));
+          await send();
+
+          expect(messages.at(-1)).to.deep.equal({
+            text: `Could not confirm the Translated order: nope. ${hint}`,
+            type: 'error',
+          });
+        });
+      });
+
+      it('reuses the items and key when retrying after confirming failed', async () => {
+        const service = baseService();
+        options.service = service;
+        let orderAttempts = 0;
+        installFetch(submitHandler(undefined, {
+          orders: () => {
+            orderAttempts += 1;
+            return orderAttempts === 1 ? json({ error: true, message: 'bad' }, 400) : json({ id: 'intake-1' });
+          },
+        }));
+        await send(service);
+        await send(service);
+
+        const itemCalls = calls.filter((c) => c.url.endsWith('/v2/order-items'));
+        const [firstSubmit, secondSubmit] = calls.filter((c) => c.url.endsWith('/v2/translate'));
+        const [firstOrder, secondOrder] = calls.filter((c) => c.url.endsWith('/v2/orders'));
+        expect(itemCalls).to.have.length(1);
+        expect(secondSubmit.headers['x-idempotency-id']).to.equal(firstSubmit.headers['x-idempotency-id']);
+        expect(secondSubmit.body.map((o) => o.id_tos_order_item))
+          .to.deep.equal(firstSubmit.body.map((o) => o.id_tos_order_item));
+        expect(secondOrder.body).to.deep.equal(firstOrder.body);
+        expect(options.service.pendingSubmission).to.equal(undefined);
+        expect(langs[0].translation.status).to.equal('created');
+      });
+
+      [404, 409, 422].forEach((status) => {
+        it(`starts over with new items after a ${status}`, async () => {
+          const service = baseService();
+          options.service = service;
+          let orderAttempts = 0;
+          let itemBatch = 0;
+          installFetch(submitHandler(undefined, {
+            orderItems: (opts) => {
+              itemBatch += 1;
+              return json(JSON.parse(opts.body).map((_, i) => ({ id: `batch${itemBatch}-${i}` })));
+            },
+            orders: () => {
+              orderAttempts += 1;
+              return orderAttempts === 1 ? json({ error: true, message: 'gone' }, status) : json({ id: 'intake-1' });
+            },
+          }));
+          await send(service);
+
+          expect(options.service.pendingSubmission).to.equal(undefined);
+          expect(saves.at(-1).service.pendingSubmission).to.equal(undefined);
+
+          await send(service);
+
+          const [firstSubmit, secondSubmit] = calls.filter((c) => c.url.endsWith('/v2/translate'));
+          expect(calls.filter((c) => c.url.endsWith('/v2/order-items'))).to.have.length(2);
+          expect(secondSubmit.headers['x-idempotency-id']).to.not.equal(firstSubmit.headers['x-idempotency-id']);
+          expect(secondSubmit.body[0].id_tos_order_item).to.equal('batch2-0');
+          expect(lastCall('/v2/orders').body.item_ids).to.deep.equal(['batch2-0', 'batch2-1']);
+        });
+      });
+
+      it('does not confirm when the submission fails', async () => {
+        installFetch(submitHandler(undefined, { translate: () => json({ error: true, message: 'bad' }, 400) }));
+        await send();
+
+        expect(called('/v2/orders')).to.equal(false);
+      });
+    });
+
+    it('sends origin AEM-EDS on every order', async () => {
+      installFetch(submitHandler());
+      await send();
+
+      const { body } = lastCall('/v2/translate');
+      expect(body.map((order) => order.origin)).to.deep.equal(['AEM-EDS', 'AEM-EDS']);
     });
 
     describe('order id', () => {
-      it('sends the trimmed order id on every order', async () => {
+      it('combines the trimmed order id with each page path', async () => {
         installFetch(submitHandler());
         await send(baseService({ orderId: { value: '  PO-42-batch ' } }));
 
         const { body } = lastCall('/v2/translate');
-        expect(body.map((order) => order.id_order)).to.deep.equal(['PO-42-batch', 'PO-42-batch']);
+        expect(body.map((order) => order.id_order)).to.deep.equal(['PO-42-batch:/p0', 'PO-42-batch:/p1']);
       });
 
-      it('omits id_order when no order id is set', async () => {
+      it('refuses pages whose order id plus path exceed 255 characters', async () => {
+        installFetch(submitHandler());
+        await send(baseService({ orderId: 'o'.repeat(250) }), [{ daBasePath: '/long/page/path', content: '<html></html>', ext: 'html' }]);
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({
+          text: 'Translated limits page paths to 255 characters including the Order ID: /long/page/path',
+          type: 'error',
+        });
+      });
+
+      it('refuses an order id containing ":/"', async () => {
+        installFetch(submitHandler());
+        await send(baseService({ orderId: 'PO:/42' }));
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Order ID can\'t contain ":/".', type: 'error' });
+      });
+
+      it('requires an order id', async () => {
         installFetch(submitHandler());
         await send(baseService({ orderId: '   ' }));
 
-        expect(lastCall('/v2/translate').body[0]).to.not.have.property('id_order');
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Order ID is required in the project options.', type: 'error' });
+      });
+
+      it('requires an order id when the option is missing', async () => {
+        installFetch(submitHandler());
+        await send(baseService({ orderId: undefined }));
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(messages.at(-1).text).to.equal('Order ID is required in the project options.');
       });
 
       it('refuses an order id over 255 characters', async () => {
@@ -226,11 +539,21 @@ describe('translated connector', () => {
         expect(body.map((order) => order.id_order_group)).to.deep.equal(['spring-launch', 'spring-launch']);
       });
 
-      it('omits id_order_group when no group is set', async () => {
+      it('requires an order group', async () => {
         installFetch(submitHandler());
         await send(baseService({ orderGroup: '   ' }));
 
-        expect(lastCall('/v2/translate').body[0]).to.not.have.property('id_order_group');
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(called('/v2/translate')).to.equal(false);
+        expect(messages.at(-1)).to.deep.equal({ text: 'Order group ID is required in the project options.', type: 'error' });
+      });
+
+      it('requires an order group when the option is missing', async () => {
+        installFetch(submitHandler());
+        await send(baseService({ orderGroup: undefined }));
+
+        expect(called('/v2/order-items')).to.equal(false);
+        expect(messages.at(-1).text).to.equal('Order group ID is required in the project options.');
       });
 
       it('refuses an order group over 255 characters', async () => {
@@ -257,15 +580,8 @@ describe('translated connector', () => {
         expect(options.service.link).to.equal(undefined);
       });
 
-      it('adds no link without an order group', async () => {
-        installFetch(submitHandler());
-        await send(baseService({ orgId: 'org1' }));
-
-        expect(options.service.link).to.equal(undefined);
-      });
-
       it('adds no link when the submission fails', async () => {
-        installFetch(() => json({ error: true, message: 'nope' }, 400));
+        installFetch(submitHandler(undefined, { translate: () => json({ error: true, message: 'nope' }, 400) }));
         await send(baseService({ orderGroup: 'Proj 1', orgId: { value: 'org1' } }));
 
         expect(options.service.link).to.equal(undefined);
@@ -308,14 +624,16 @@ describe('translated connector', () => {
     });
 
     it('still submits when the language lookup fails', async () => {
-      installFetch((url, opts) => (url.endsWith('/v2/symbol/languages') ? json({ message: 'nope' }, 400) : echoRequests(opts)));
+      installFetch(submitHandler(undefined, { languages: () => json({ message: 'nope' }, 400) }));
       await send();
 
       expect(lastCall('/v2/translate').body).to.have.length(2);
     });
 
     it('creates no translation objects when the submission fails', async () => {
-      installFetch(() => json({ error: true, message: 'bad service type' }, 400));
+      installFetch(submitHandler(undefined, {
+        translate: () => json({ error: true, message: 'bad service type' }, 400),
+      }));
       await send();
 
       expect(langs.every((l) => l.translation === undefined)).to.equal(true);
@@ -326,9 +644,9 @@ describe('translated connector', () => {
     });
 
     it('treats a response missing a language as a failed submission', async () => {
-      installFetch((url, opts) => (url.endsWith('/v2/symbol/languages')
-        ? submitHandler()(url)
-        : json([{ id: 1, id_content: JSON.parse(opts.body)[0].id_content, target_language: 'fr-FR' }])));
+      installFetch(submitHandler(undefined, {
+        translate: (opts) => json([{ id: 1, id_content: JSON.parse(opts.body)[0].id_content, target_language: 'fr-FR' }]),
+      }));
       await send();
 
       expect(langs.every((l) => l.translation === undefined)).to.equal(true);
@@ -340,11 +658,12 @@ describe('translated connector', () => {
     describe('duplicate submission protection', () => {
       const failThenSucceed = () => {
         let attempts = 0;
-        return (url, opts) => {
-          if (url.endsWith('/v2/symbol/languages')) return submitHandler()(url);
-          attempts += 1;
-          return attempts === 1 ? json({ error: true, message: 'bad gateway' }, 400) : echoRequests(opts);
-        };
+        return submitHandler(undefined, {
+          translate: (opts) => {
+            attempts += 1;
+            return attempts === 1 ? json({ error: true, message: 'bad gateway' }, 400) : echoRequests(opts);
+          },
+        });
       };
       const submits = () => calls.filter((c) => c.url.endsWith('/v2/translate'));
       const pending = () => JSON.parse(options.service.pendingSubmission.value);
@@ -399,7 +718,7 @@ describe('translated connector', () => {
 
         const [first, second] = submits();
         expect(second.headers['x-idempotency-id']).to.not.equal(first.headers['x-idempotency-id']);
-        expect(second.body[0].id_order).to.equal('second');
+        expect(second.body[0].id_order).to.equal('second:/p0');
       });
 
       it('uses a new key when the stored one is close to expiring', async () => {
@@ -419,11 +738,12 @@ describe('translated connector', () => {
 
       it('retries a 425 with the same key', async () => {
         let attempts = 0;
-        installFetch((url, opts) => {
-          if (url.endsWith('/v2/symbol/languages')) return submitHandler()(url);
-          attempts += 1;
-          return attempts === 1 ? json({ error: true, message: 'too early' }, 425) : echoRequests(opts);
-        });
+        installFetch(submitHandler(undefined, {
+          translate: (opts) => {
+            attempts += 1;
+            return attempts === 1 ? json({ error: true, message: 'too early' }, 425) : echoRequests(opts);
+          },
+        }));
         await send();
 
         const [first, second] = submits();
@@ -458,13 +778,13 @@ describe('translated connector', () => {
       expect(messages.at(-1).type).to.equal('error');
     });
 
-    it('replaces path separators in the title and prefixes every page', async () => {
+    it('sends the per-page order id as id_content', async () => {
       installFetch(submitHandler());
-      await sendAllLanguages({
-        title: 'a:b/c', service: baseService(), options, langs, urls: makeUrls(2), actions,
-      });
+      await send(baseService({ orderId: 'PO-42' }));
 
-      expect(lastCall('/v2/translate').body.map((o) => o.id_content)).to.deep.equal(['a-b-c:/p0', 'a-b-c:/p1']);
+      const { body } = lastCall('/v2/translate');
+      expect(body.map((o) => o.id_content)).to.deep.equal(['PO-42:/p0', 'PO-42:/p1']);
+      body.forEach((o) => expect(o.id_content).to.equal(o.id_order));
     });
 
     it('refuses pages whose id_content exceeds the vendor limit', async () => {
