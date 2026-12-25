@@ -37,13 +37,14 @@ export function getLocale(locales) {
   return { key, ...locales[key] };
 }
 
-export const env = (() => {
-  const { host } = window.location;
-  if (host.endsWith('.aem.live')) return 'prod';
+export function getEnv({ host }) {
+  if (host.endsWith('.aem.live') || host.endsWith('.preview.da.live')) return 'prod';
   if (!['--', 'local'].some((check) => host.includes(check))) return 'prod';
   if (['--'].some((check) => host.includes(check))) return 'stage';
   return 'dev';
-})();
+}
+
+export const env = getEnv(window.location);
 
 async function getStrings(locales, locale, log) {
   const strings = new Map();
