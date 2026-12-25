@@ -1746,6 +1746,21 @@ describe('api.js', () => {
       });
     });
 
+    it('aem.preview and aem.publish go through a given fetch without an IMS token', async () => {
+      setMockIms({ token: null });
+      const hlx6 = makeOrgSite({ hlx6: true });
+      const legacy = makeOrgSite();
+      await aem.preview(`/${hlx6.org}/${hlx6.site}/x`, { fetch: sdkFetch });
+      await aem.publish({ ...hlx6, path: ['/a', '/b'], fetch: sdkFetch });
+      await aem.publish(`/${legacy.org}/${legacy.site}/x`, { fetch: sdkFetch });
+      expect(calls.map((c) => `${c.headers.Authorization} ${c.method || 'GET'} ${c.url}`)).to.deep.equal([
+        `Bearer sdk-token POST ${AEM_API}/${hlx6.org}/sites/${hlx6.site}/preview/x`,
+        `Bearer sdk-token POST ${AEM_API}/${hlx6.org}/sites/${hlx6.site}/live/`,
+        `Bearer sdk-token GET ${HLX_ADMIN}/ping/${legacy.org}/${legacy.site}`,
+        `Bearer sdk-token POST ${HLX_ADMIN}/live/${legacy.org}/${legacy.site}/main/x`,
+      ]);
+    });
+
     it('aem.getPreview GETs', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       await aem.getPreview({ org: o, site: s, path: '/x' });

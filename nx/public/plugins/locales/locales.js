@@ -61,9 +61,24 @@ class NxLocales extends LitElement {
     const copyFromPath = this.path.replace(found.location, copyFromLocation);
     const newPath = this.path.replace(found.location, lang.location);
     const newFullPath = `/${this.org}/${this.site}${newPath}`;
-    const exists = await getPage(newFullPath);
-    if (!exists) await copyPage(`/${this.org}/${this.site}${copyFromPath}`, newFullPath);
-    this.actions.setHash(newFullPath);
+    this._message = undefined;
+    try {
+      const exists = await getPage(newFullPath);
+      if (!exists) await copyPage(`/${this.org}/${this.site}${copyFromPath}`, newFullPath);
+      this.actions.setHash(newFullPath);
+    } catch (e) {
+      this._message = { text: e.message, type: 'error' };
+    }
+  }
+
+  getPublishMessage(pages) {
+    const failed = pages.filter(({ status, missing }) => status !== 200 && !missing);
+    if (failed.length) {
+      const list = failed.map(({ path, status, error }) => `${path} (${error ?? status})`).join(', ');
+      return { text: `There was an error publishing ${list}.`, type: 'error' };
+    }
+    if (pages.some(({ status }) => status === 200)) return undefined;
+    return { text: 'There was nothing to publish.', type: 'error' };
   }
 
   async handlePublish(items) {
@@ -72,7 +87,7 @@ class NxLocales extends LitElement {
     const publishLangs = items[0].langs ? this.flattenLocaleLangs(items) : items;
     const pageList = publishLangs.map((lang) => ({ path: `${this.path.replace(found.location, lang.location)}` }));
     await publishPages(pageList);
-    this._message = undefined;
+    this._message = this.getPublishMessage(pageList);
   }
 
   renderLocaleLangs(langs) {
@@ -106,19 +121,24 @@ class NxLocales extends LitElement {
   }
 
   renderMessage() {
-    return html`<div class="message"><p>${this._message.text}</p></div>`;
+    const { text, type } = this._message;
+    return type === 'error'
+      ? html`<p class="error-message" role="alert">${text}</p>`
+      : html`<div class="message"><p>${text}</p></div>`;
   }
 
   renderAll() {
     return html`
       ${this.renderGroup('Global languages', this._langs)}
       ${this.renderGroup('Locales', this._locales)}
-      ${this._message && this.renderMessage()}
     `;
   }
 
   render() {
-    return html`${this._langs && this.renderAll()}`;
+    return html`
+      ${this._message && this.renderMessage()}
+      ${this._langs && this.renderAll()}
+    `;
   }
 }
 
@@ -126,7 +146,7 @@ customElements.define('nx-locales', NxLocales);
 
 (async function init() {
   const { context, token, actions } = await DA_SDK;
-  setContext({ ...context, token });
+  setContext({ ...context, token, fetch: actions.daFetch });
 
   const nxLocales = document.createElement('nx-locales');
   nxLocales.org = context.org;
