@@ -955,6 +955,17 @@ describe('nx-media-grid', () => {
       log.restore();
     }
   });
+});
+
+describe('nx-media-grid image load errors', () => {
+  let el;
+
+  // No media: a real image that fails late would add its own check.
+  beforeEach(() => {
+    el = document.createElement('nx-media-grid');
+    el.org = 'org';
+    el.repo = 'site';
+  });
 
   it('reports a confirmed later protected-image denial, but not a missing or external image', async () => {
     const fetchStub = sinon.stub(window, 'fetch');
