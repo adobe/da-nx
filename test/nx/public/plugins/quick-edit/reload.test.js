@@ -335,6 +335,30 @@ describe('quick-edit reload', () => {
       .to.equal('<div class="columns" data-block-index="20"><p>changed</p></div>');
   });
 
+  it('keeps a block-scoped reload next to a bare-link fragment and shifts its tags', () => {
+    const targetDocument = document.implementation.createHTMLDocument();
+    targetDocument.body.innerHTML = '<main>'
+      + '<div class="section"><div class="default-content-wrapper"><p data-prose-index="2">a</p></div><div class="default-content-wrapper" data-block-index="8" data-fragment="/fragments/promo"><p>frag</p></div></div>'
+      + '<div class="section"><div class="cards-wrapper"><div class="cards block" data-block-index="20"><p>one</p></div></div><div class="default-content-wrapper" data-block-index="40" data-fragment="/fragments/promo"><p>frag</p></div></div>'
+      + '</main>';
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = '<main>'
+      + '<div><p data-prose-index="2">a</p><p data-prose-index="8"><a href="/fragments/promo">promo</a></p></div>'
+      + '<div><div class="cards" data-block-index="20"><p>one more</p></div><p data-prose-index="45"><a href="/fragments/promo">promo</a></p></div>'
+      + '</main>';
+
+    const replaced = replaceNxChanges({
+      ctx: { partialReload: true },
+      doc,
+      rerenderScope: { type: 'block', sectionIndex: 1, blockIndex: 0 },
+      targetDocument,
+    });
+
+    expect(replaced?.type).to.equal('block');
+    const tags = [...targetDocument.querySelectorAll('[data-fragment]')].map((el) => el.dataset.blockIndex);
+    expect(tags).to.deep.equal(['8', '45']);
+  });
+
   it('falls back to the section when the block count changed', () => {
     const targetDocument = document.implementation.createHTMLDocument();
     targetDocument.body.innerHTML = '<header>keep</header><main><div class="section" data-section-status="loaded"><div class="cards-wrapper"><div class="cards block"><p>one</p></div></div></div></main>';

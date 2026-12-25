@@ -1,6 +1,8 @@
 import { OVERLAY_SELECTOR } from './dom-index.js';
 
 const INDEX_ATTRS = ['data-prose-index', 'data-image-index', 'data-block-index'];
+// A bare-link fragment's tags carry its paragraph's prose index as data-block-index.
+const FRAGMENT_SOURCES = ['data-block-index', 'data-prose-index'];
 
 const getSourceSections = (root) => [...root.querySelectorAll(':scope > div')];
 
@@ -18,7 +20,12 @@ function collectIndices(root) {
     .filter((el) => !el.closest(OVERLAY_SELECTOR))
     .flatMap((el) => INDEX_ATTRS
       .filter((attr) => el.hasAttribute(attr))
-      .map((attr) => ({ el, attr, value: Number(el.getAttribute(attr)) })))
+      .map((attr) => ({
+        el,
+        attr,
+        value: Number(el.getAttribute(attr)),
+        sources: el.hasAttribute('data-fragment') ? FRAGMENT_SOURCES : [attr],
+      })))
     .filter(({ value }) => Number.isFinite(value));
 }
 
@@ -47,15 +54,15 @@ function valueSets(entries) {
 }
 
 const fitsWithOffset = (entries, sets, offset) => entries
-  .every(({ attr, value }) => sets[attr]?.has(value + offset));
+  .every(({ sources, value }) => sources.some((attr) => sets[attr]?.has(value + offset)));
 
 // DOM kept after the change still has pre-edit positions; find the one shift mapping all of it.
 function findOffset(live, source) {
   if (!live.length) return 0;
   const sets = valueSets(source);
-  const [{ attr, value }] = live;
+  const [{ sources, value }] = live;
   const expected = Math.min(...source.map((e) => e.value)) - Math.min(...live.map((e) => e.value));
-  return [...(sets[attr] ?? [])]
+  return sources.flatMap((attr) => [...(sets[attr] ?? [])])
     .map((candidate) => candidate - value)
     .sort((a, b) => Math.abs(a - expected) - Math.abs(b - expected))
     .find((offset) => fitsWithOffset(live, sets, offset));

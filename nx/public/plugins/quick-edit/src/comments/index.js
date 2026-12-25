@@ -1,5 +1,5 @@
 import { MESSAGE_TYPES } from '../../../../../utils/message-types.js';
-import { findTextBlock } from '../dom-index.js';
+import { findFragment, findTextBlock } from '../dom-index.js';
 import { findPictureForImageMarker } from './geometry.js';
 import {
   clearOverlay,
@@ -85,7 +85,8 @@ export function setCommentMarkers(data, ctx) {
 let scrollRetryTimer = null;
 
 function findScrollTarget(proseIndex, root) {
-  return root.querySelector(`[data-block-index="${proseIndex}"]`)
+  return findFragment(proseIndex, root)
+    || root.querySelector(`[data-block-index="${proseIndex}"]`)
     || findPictureForImageMarker({ from: proseIndex, to: proseIndex + 1 }, root)
     || findTextBlock(proseIndex, root);
 }
