@@ -230,6 +230,51 @@ export function formatLangs(langs, config) {
   });
 }
 
+export function restoreLangs({ langs, savedLangs }) {
+  if (!savedLangs) return langs;
+  return langs.map((lang) => {
+    const saved = savedLangs.find((entry) => entry.code === lang.code);
+    const activeAction = lang.orderedActions.find((action) => action.value === saved?.action)
+      || lang.orderedActions.find((action) => action.value === 'skip');
+    const locales = Array.isArray(saved?.locales) ? lang.locales?.map((locale) => ({
+      ...locale,
+      active: saved.locales.some(({ code }) => code === locale.code),
+    })) : lang.locales;
+    return { ...lang, activeAction, locales };
+  });
+}
+
+export function restoreOptions({ options, savedOptions, config }) {
+  if (!savedOptions) return options;
+  const restored = DEFAULT_PROPS.reduce((acc, { key, value }) => {
+    const offered = (config[key] || value).split(',').map((item) => item.trim());
+    if (offered.includes(savedOptions[key])) acc[key] = savedOptions[key];
+    return acc;
+  }, { ...options });
+
+  Object.entries(getCustomOptions(config)).forEach(([type, items]) => {
+    items.forEach(({ name, values }) => {
+      const key = `translation.service.custom.${type}.${name}`;
+      const saved = savedOptions[key];
+      const offered = type !== 'option' || (saved && values.some(({ value }) => value === saved));
+      if (saved !== undefined && offered) restored[key] = saved;
+    });
+  });
+
+  const due = savedOptions['project.due'];
+  const offersDue = config['translation.service.supports.duedate'];
+  if (offersDue && new Date(due) > new Date()) restored['project.due'] = due;
+  return restored;
+}
+
+export function restoreServiceOptions({ serviceOptions, savedService, name, env }) {
+  if (!savedService || savedService.name !== name || savedService.env !== env) return {};
+  return serviceOptions.reduce((restored, { key }) => {
+    if (savedService[key] !== undefined) restored[key] = savedService[key];
+    return restored;
+  }, {});
+}
+
 export function finalizeOptions(
   config,
   suppliedOptions,
