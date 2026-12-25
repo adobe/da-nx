@@ -1,3 +1,25 @@
+## [1.86.1](https://github.com/adobe/da-nx/compare/v1.86.0...v1.86.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **quick-edit:** select and drop on the right copy of a fragment ([#1198](https://github.com/adobe/da-nx/issues/1198)) ([51a278a](https://github.com/adobe/da-nx/commit/51a278a04f6cc1f595380917844492897befbd67))
+
+# [1.86.0](https://github.com/adobe/da-nx/compare/v1.85.5...v1.86.0) (2026-12-24)
+
+
+### Bug Fixes
+
+* **quick-edit:** keep fragment order, scoped reloads and scroll anchor stable ([04d5317](https://github.com/adobe/da-nx/commit/04d53171edfe354ffa6b3f1dca485e285b3e34ff))
+* **quick-edit:** mark a commented fragment link on its fragment ([4d2a864](https://github.com/adobe/da-nx/commit/4d2a864888c2ca5da3f63b546c1306384309d9ed))
+* **quick-edit:** mark comments inside a fragment link ([fd402d6](https://github.com/adobe/da-nx/commit/fd402d634fdeb761c735c06cc858426c1d318472))
+* **quick-edit:** one scroll anchor per fragment and only link-only paragraphs as fragments ([5207db8](https://github.com/adobe/da-nx/commit/5207db8a5a4c9a7cab70025b7fbada5e33ddbb2d))
+
+
+### Features
+
+* **quick-edit:** outline and select fragments in layout mode ([f91c69a](https://github.com/adobe/da-nx/commit/f91c69af152d51e46335282f0339abc765020ccb))
+
 ## [1.85.5](https://github.com/adobe/da-nx/compare/v1.85.4...v1.85.5) (2026-12-23)
 
 
