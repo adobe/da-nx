@@ -3,6 +3,8 @@ import sinon from 'sinon';
 import { render } from 'da-lit';
 import { setImsDetails } from '../../../../nx/utils/daFetch.js';
 import { saveErrorsToError } from '../../../../nx/blocks/loc/views/translate/translate.js';
+import * as google from '../../../../nx/blocks/loc/connectors/google/index.js';
+import { copy } from '../../../../nx/blocks/loc/utils/utils.js';
 import '../../../../nx/blocks/loc/views/actions/actions.js';
 
 function createTranslateEl() {
@@ -65,6 +67,27 @@ describe('NxLocTranslate - update() message guard', () => {
 });
 
 describe('NxLocTranslate - Send All retry', () => {
+  it('keeps source errors visible when Google has nothing to send', async () => {
+    const el = createTranslateEl();
+    const lang = { code: 'fr', name: 'French' };
+    const source = { suppliedPath: '/page', error: '/page has unmerged changes.' };
+    el._service = { connector: google };
+    el._translateLangs = [lang];
+    el._urls = [source];
+    el._options = {};
+    el.getBaseTranslationConf = async () => ({
+      langs: [lang],
+      urls: [source],
+      langsWithUrls: [{ ...lang, urls: [source] }],
+      options: el._options,
+    });
+
+    await el.handleSendAll();
+
+    expect(el._urlErrors).to.deep.equal([source]);
+    expect(lang.translation).to.equal(undefined);
+  });
+
   [false, true].forEach((managed) => {
     it(`clears the previous error before retrying with managed status ${managed}`, async () => {
       const el = createTranslateEl();
@@ -674,5 +697,194 @@ describe('NxLocTranslate - Get status visibility', () => {
 
   it('hides Get status when nothing is left to check', () => {
     expect(elWith([{ status: 'complete' }, { status: 'cancelled' }]).canGetStatus).to.equal(false);
+  });
+});
+
+describe('NxLocTranslate - Google page errors', () => {
+  const page = (idx) => ({ suppliedPath: `/page-${idx}`, basePath: `/page-${idx}` });
+  const failedTranslation = {
+    ...page(1), code: 'fr', status: 'error', error: 'Error translating /page-1 to fr - 500',
+  };
+
+  const setup = ({ pageErrors = [failedTranslation], saved, status = 'translated' } = {}) => {
+    const el = createTranslateEl();
+    const french = { code: 'fr', name: 'French', location: '/fr', translation: { status } };
+    const urls = [page(0), page(1), page(2)];
+    el._service = {
+      connector: { getPageErrors: () => pageErrors, saveItems: async () => saved },
+    };
+    el._translateLangs = [french];
+    el._urls = urls;
+    el._options = { 'translate.conflict.behavior': 'overwrite', 'copy.conflict.behavior': 'overwrite' };
+    const conf = {
+      org: 'org', site: 'site', langs: [french], urls, actions: {},
+    };
+    return { el, conf };
+  };
+
+  const listedErrors = (el) => {
+    const target = document.createElement('div');
+    render(el.renderUrlErrors(), target);
+    return [...target.querySelectorAll('.error-list p')].map((p) => p.textContent);
+  };
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  it('lists a failed translation once, not again as a save error', async () => {
+    const { el, conf } = setup({
+      saved: [{ ...page(0), status: 'success' }, failedTranslation, { ...page(2), status: 'success' }],
+    });
+
+    await el.runCheckAndSaveLangs(conf);
+
+    expect(el._message).to.equal(undefined);
+    expect(listedErrors(el)).to.deep.equal(['Error translating /page-1 to fr - 500']);
+  });
+
+  it('reports only real save failures as save errors', async () => {
+    const { el, conf } = setup({
+      saved: [
+        { ...page(0), status: 'success' },
+        failedTranslation,
+        { ...page(2), status: 'error', error: 'Save failed (500)' },
+      ],
+    });
+
+    let thrown;
+    try {
+      await el.runCheckAndSaveLangs(conf);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown.message).to.equal('Error saving French (/page-2): Save failed (500)');
+    expect(listedErrors(el)).to.deep.equal(['Error translating /page-1 to fr - 500']);
+  });
+
+  it('keeps copy errors when Get status lists the page errors', async () => {
+    const { el, conf } = setup({
+      pageErrors: [],
+      saved: [0, 1, 2].map((idx) => ({ ...page(idx), status: 'success' })),
+    });
+    el._urlErrors = [{ ...page(0), error: 'Error fetching content from /page-0 - 404' }];
+
+    await el.runCheckAndSaveLangs(conf);
+
+    expect(listedErrors(el)).to.deep.equal(['Error fetching content from /page-0 - 404']);
+  });
+
+  it('copies all after a page failed to translate', async () => {
+    const { el, conf } = setup({ status: 'error' });
+    await el.runCheckAndSaveLangs(conf);
+    const german = { code: 'de', name: 'German', location: '/de', action: 'copy' };
+    el._copyLangs = [german];
+    el.project = {
+      org: 'org', site: 'site', title: 'Proj', options: el._options, urls: el._urls, langs: [german],
+    };
+    const urls = el._urls.map((url) => ({ ...url, content: '<p>hi</p>' }));
+    el.fetchUrls = async () => ({ langsWithUrls: [{ ...german, urls }], urls });
+    const overwrite = sinon.stub(copy, 'overwriteCopy').resolves({ ok: true });
+
+    await el.handleCopyAll();
+
+    expect(overwrite.args.map(([url]) => url.destination)).to.deep.equal([
+      '/org/site/de/page-0.html', '/org/site/de/page-1.html', '/org/site/de/page-2.html',
+    ]);
+    expect(german.copy).to.deep.equal({ saved: 3, status: 'complete' });
+    expect(listedErrors(el)).to.deep.equal(['Error translating /page-1 to fr - 500']);
+  });
+
+  it('copies all once an earlier source error is fixed', async () => {
+    const { el } = setup();
+    const german = { code: 'de', name: 'German', location: '/de', action: 'copy' };
+    el._copyLangs = [german];
+    el.project = {
+      org: 'org', site: 'site', title: 'Proj', options: el._options, urls: el._urls, langs: [german],
+    };
+    const fetched = (error) => {
+      const urls = el._urls.map((url) => ({ ...url, content: '<p>hi</p>', ...(error ? { error } : {}) }));
+      return async () => ({ langsWithUrls: [{ ...german, urls }], urls });
+    };
+    const overwrite = sinon.stub(copy, 'overwriteCopy').resolves({ ok: true });
+
+    el.fetchUrls = fetched('Error fetching content - 404');
+    await el.handleCopyAll();
+    expect(overwrite.called).to.equal(false);
+    expect(listedErrors(el)).to.have.lengthOf(3);
+
+    el.fetchUrls = fetched();
+    await el.handleCopyAll();
+    expect(overwrite.callCount).to.equal(3);
+    expect(listedErrors(el)).to.deep.equal([]);
+  });
+
+  it('clears earlier source errors when Translate all runs again', async () => {
+    const { el, conf } = setup();
+    el._urlErrors = [{ ...page(0), error: 'Error fetching content from /page-0 - 404' }];
+    el._service.connector.sendAllLanguages = async () => {};
+    el.getBaseTranslationConf = async () => ({ ...conf, langsWithUrls: [{ code: 'fr', urls: conf.urls }] });
+    el.checkAndSaveLangs = async () => {};
+
+    await el.handleSendAll();
+
+    expect(el._message?.type).to.not.equal('error');
+    expect(el._urlErrors).to.equal(undefined);
+  });
+
+  it('shows the message of a status check', async () => {
+    const { el, conf } = setup();
+    const message = { text: 'Duplicate the project.', type: 'error' };
+    el._service.connector.getStatusAll = async () => ({ message });
+    el.getBaseTranslationConf = async () => conf;
+    el.checkAndSaveLangs = async () => {};
+    el.handleSaveLangs = async () => {};
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.deep.equal(message);
+  });
+
+  it('lists page errors next to the reason a dependent language is waiting', async () => {
+    const { el, conf } = setup({ saved: [{ ...page(0), status: 'success' }, failedTranslation] });
+    conf.langs.push(
+      { code: 'es', name: 'Spanish', translation: { status: 'complete', saved: 3 } },
+      {
+        code: 'ca',
+        name: 'Catalan',
+        waitingFor: { name: 'Spanish', code: 'es', location: '/es' },
+        translation: { status: 'waiting' },
+      },
+    );
+    el._service.connector.dnt = { addDnt: async (content) => content };
+    setImsDetails('test-token');
+    sinon.stub(globalThis, 'fetch').callsFake(async (url) => {
+      const json = async () => ({ config: { data: [] } });
+      const text = async () => (url.includes('/es/page-0') ? '<p class="da-diff-added">hola</p>' : '<p>hola</p>');
+      return { ok: true, status: 200, headers: new Headers(), json, text };
+    });
+
+    await el.runCheckAndSaveLangs(conf);
+
+    expect(el._message).to.deep.equal({
+      text: 'Catalan is waiting on Spanish: /es/page-0.html has unmerged changes. Please resolve before translating.',
+      type: 'error',
+    });
+    expect(listedErrors(el)).to.deep.equal(['Error translating /page-1 to fr - 500']);
+  });
+
+  it('shows the message of a status check together with a save error', async () => {
+    const { el, conf } = setup();
+    el._service.connector.getStatusAll = async () => ({ message: { text: 'Duplicate the project.', type: 'error' } });
+    el.getBaseTranslationConf = async () => conf;
+    el.checkAndSaveLangs = async () => { throw new Error('Save failed.'); };
+    el.handleSaveLangs = async () => {};
+
+    await el.handleGetStatus();
+
+    expect(el._message).to.deep.equal({
+      text: 'Duplicate the project.', type: 'error', items: ['Save failed.'],
+    });
   });
 });

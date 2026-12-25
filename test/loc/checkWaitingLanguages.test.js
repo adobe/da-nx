@@ -323,6 +323,21 @@ describe('checkWaitingLanguages', () => {
     expect(saveState.firstCall.args[1]).to.deep.equal({ waitForSave: true });
     expect(saveState.secondCall.args[1]).to.deep.equal({ waitForSave: true });
   });
+
+  it('sends a dependent language from the snapshot with its own urls', async () => {
+    const { conf, connector } = makeConf({ sendAllLanguages: async () => {} });
+    conf.snapshot = 'summer';
+
+    await checkWaitingLanguages(conf, connector, URLS, '/en');
+
+    const reads = globalThis.fetch.args.map(([url]) => String(url)).filter((url) => url.includes('/page'));
+    expect(reads).to.have.lengthOf(1);
+    expect(reads[0]).to.include('/org/site/.snapshots/summer/fr/page.html');
+    const sent = connector.sendAllLanguages.firstCall.args[0];
+    expect(sent.langsWithUrls).to.have.lengthOf(1);
+    expect(sent.langsWithUrls[0].code).to.equal('fr-CA');
+    expect(sent.langsWithUrls[0].urls.map((url) => url.content)).to.deep.equal(['<p>hello</p>']);
+  });
 });
 
 /**
