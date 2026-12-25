@@ -74,7 +74,7 @@ class NxLocales extends LitElement {
   getPublishMessage(pages) {
     const failed = pages.filter(({ status, missing }) => status !== 200 && !missing);
     if (failed.length) {
-      const list = failed.map(({ path, status }) => `${path} (${status})`).join(', ');
+      const list = failed.map(({ path, status, error }) => `${path} (${error ?? status})`).join(', ');
       return { text: `There was an error publishing ${list}.`, type: 'error' };
     }
     if (pages.some(({ status }) => status === 200)) return undefined;
@@ -86,12 +86,8 @@ class NxLocales extends LitElement {
     const found = this.findCurrentLang();
     const publishLangs = items[0].langs ? this.flattenLocaleLangs(items) : items;
     const pageList = publishLangs.map((lang) => ({ path: `${this.path.replace(found.location, lang.location)}` }));
-    try {
-      await publishPages(pageList);
-      this._message = this.getPublishMessage(pageList);
-    } catch (e) {
-      this._message = { text: e.message, type: 'error' };
-    }
+    await publishPages(pageList);
+    this._message = this.getPublishMessage(pageList);
   }
 
   renderLocaleLangs(langs) {
