@@ -86,8 +86,12 @@ class NxLocales extends LitElement {
     const found = this.findCurrentLang();
     const publishLangs = items[0].langs ? this.flattenLocaleLangs(items) : items;
     const pageList = publishLangs.map((lang) => ({ path: `${this.path.replace(found.location, lang.location)}` }));
-    await publishPages(pageList);
-    this._message = this.getPublishMessage(pageList);
+    try {
+      await publishPages(pageList);
+      this._message = this.getPublishMessage(pageList);
+    } catch (e) {
+      this._message = { text: e.message, type: 'error' };
+    }
   }
 
   renderLocaleLangs(langs) {
