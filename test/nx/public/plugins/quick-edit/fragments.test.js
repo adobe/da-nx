@@ -94,6 +94,120 @@ describe('fragment fetch tagging', () => {
     expect(await indicesOf('/fragments/promo.plain.html')).to.deep.equal(['30']);
   });
 
+  describe('repeated fragments', () => {
+    const bareLink = (index, path = '/fragments/promo') => `<div><p data-prose-index="${index}"><a href="${path}">p</a></p></div>`;
+    const fragmentBlock = (index, path = '/fragments/promo') => `<div><div class="fragment" data-block-index="${index}"><div><div><a href="${path}">p</a></div></div></div></div>`;
+    let main;
+
+    const render = (html) => {
+      main = mainOf(html);
+      document.body.append(main);
+      trackFragments(main);
+      return [...main.querySelectorAll('a')];
+    };
+    const load = async (href) => mainOf(await (await window.fetch(`${href}.plain.html`)).text());
+    const loadLink = async (a) => {
+      const fragment = await load(a.getAttribute('href'));
+      a.parentElement.replaceWith(...fragment.children);
+    };
+    const settle = () => new Promise((resolve) => { setTimeout(resolve); });
+    const indices = (selector = 'h2') => [...main.querySelectorAll(selector)]
+      .map((el) => el.getAttribute('data-block-index'));
+
+    afterEach(() => main.remove());
+
+    it('gives each copy the index of the source it replaces', async () => {
+      const [block, link] = render(`${fragmentBlock(2)}${bareLink(30)}`);
+      await loadLink(link);
+      const fragment = await load('/fragments/promo');
+      block.closest('.fragment').replaceChildren(...fragment.children);
+      await settle();
+      expect(indices()).to.deep.equal(['2', '30']);
+    });
+
+    it('follows content inserted before its source is removed', async () => {
+      const [first, second] = render(`<div>${fragmentBlock(2)}</div>${bareLink(30)}`);
+      await loadLink(second);
+      const fragment = await load('/fragments/promo');
+      const wrapper = first.closest('.fragment').parentElement;
+      [...fragment.children].forEach((child) => wrapper.before(child));
+      wrapper.remove();
+      await settle();
+      expect(indices()).to.deep.equal(['2', '30']);
+    });
+
+    it('leaves a copy without an index when its link is in a sentence', async () => {
+      const [sentence, link] = render(`<div><p data-prose-index="2">Read <a href="/fragments/promo">our promo</a> first.</p></div>${bareLink(30)}`);
+      await loadLink(sentence);
+      await loadLink(link);
+      await settle();
+      expect(indices()).to.deep.equal([null, '30']);
+    });
+
+    it('gives a nested copy the index of its outer fragment', async () => {
+      const [outer, link] = render(`${bareLink(2)}${bareLink(30, '/fragments/nested')}`);
+      await loadLink(outer);
+      await settle();
+      await loadLink(main.querySelector('a'));
+      await loadLink(link);
+      await settle();
+      const inner = [...main.querySelectorAll('p')].filter((el) => el.textContent === 'inner');
+      expect(inner.map((el) => el.getAttribute('data-block-index'))).to.deep.equal(['2', '30']);
+    });
+
+    it('gives a nested copy the index of its outer fragment when it lands last', async () => {
+      const [outer, link] = render(`${bareLink(2)}${bareLink(30, '/fragments/nested')}`);
+      await loadLink(outer);
+      await settle();
+      const nested = main.querySelector('a');
+      const fragment = await load(nested.getAttribute('href'));
+      await loadLink(link);
+      await settle();
+      nested.parentElement.replaceWith(...fragment.children);
+      await settle();
+      const inner = [...main.querySelectorAll('p')].filter((el) => el.textContent === 'inner');
+      expect(inner.map((el) => el.getAttribute('data-block-index'))).to.deep.equal(['2', '30']);
+    });
+
+    it('follows a source that is decorated outside the page', async () => {
+      const [first, second] = render(`${fragmentBlock(2)}${bareLink(30)}`);
+      const detached = mainOf('<div></div>');
+      const section = main.firstElementChild;
+      detached.append(section);
+      await settle();
+      await loadLink(second);
+      const fragment = await load('/fragments/promo');
+      first.closest('.fragment').replaceWith(...fragment.children);
+      await settle();
+      main.prepend(section);
+      expect(indices()).to.deep.equal(['2', '30']);
+    });
+
+    it('keeps different fragments apart when they are inserted together', async () => {
+      const [first, second] = render(`<div>${bareLink(2)}${bareLink(30, '/fragments/nested')}</div>`);
+      const contents = await Promise.all([first, second].map((a) => load(a.getAttribute('href'))));
+      main.firstElementChild.replaceChildren(...contents.flatMap(({ children }) => [...children]));
+      await settle();
+      expect(indices('[data-fragment="/fragments/promo"]').every((index) => index === '2')).to.equal(true);
+      expect(indices('[data-fragment="/fragments/nested"]')).to.deep.equal(['30']);
+    });
+
+    it('uses the index the source has when its content lands', async () => {
+      const [link] = render(bareLink(30));
+      const fragment = await load(link.getAttribute('href'));
+      link.parentElement.setAttribute('data-prose-index', '33');
+      link.parentElement.replaceWith(...fragment.children);
+      await settle();
+      expect(indices()).to.deep.equal(['33']);
+    });
+
+    it('leaves the links alone', () => {
+      const html = `${bareLink(2)}${fragmentBlock(30, '/fragments/promo?a=b')}`;
+      render(html);
+      expect(main.innerHTML).to.equal(html);
+    });
+  });
+
   it('tracks the document main for loaders that reload the whole page', async () => {
     const doc = document.implementation.createHTMLDocument();
     doc.body.innerHTML = '<main><div><p data-prose-index="7"><a href="/fragments/promo">p</a></p></div></main>';
