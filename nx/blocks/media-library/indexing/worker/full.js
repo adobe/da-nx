@@ -655,6 +655,7 @@ export async function buildFullIndex(
   const metaSaveStart = Date.now();
   const metaResp = await saveIndexMeta({
     lastFetchTime: Date.now(),
+    lastLogReadTime: medialogStart,
     entriesCount: index.length,
     mediaCount: mediaSheet.length,
     lastRefreshBy: 'media-indexer',
