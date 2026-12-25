@@ -34,6 +34,16 @@ describe('quick-edit split view scroll sync', () => {
     expect(getScrollAnchors()).to.deep.equal([[1, 100], [20, 400], [100, 1400]]);
   });
 
+  it('treats a fragment as one anchor at its first shown element', () => {
+    document.querySelector('main').insertAdjacentHTML('beforeend', '<div>'
+      + '<div data-block-index="50" data-fragment="/fragments/promo" style="display:none"></div>'
+      + '<div data-block-index="50" data-fragment="/fragments/promo" style="height:600px"></div>'
+      + '<div data-block-index="50" data-fragment="/fragments/promo" style="height:600px"></div></div>');
+    expect(getScrollAnchors().filter(([index]) => index === 50)).to.deep.equal([[50, 3400]]);
+    scrollToAnchor({ proseIndex: 50, offset: 300, align: 'top' });
+    expect(window.scrollY).to.equal(3700);
+  });
+
   it('puts an anchor plus offset at the top of the viewport', () => {
     expect(scrollToAnchor({ proseIndex: 20, offset: 150, align: 'top' })).to.equal(true);
     expect(window.scrollY).to.equal(550);
