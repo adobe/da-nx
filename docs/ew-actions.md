@@ -72,7 +72,7 @@ On confirm, the control:
 4. Records an auto-version (`Previewed` / `Published`).
 5. Re-fetches status so the cards and badge reflect the new state.
 
-Errors surface in an [`nx-dialog`](./dialog.md); a `403` offers to request the missing role.
+Errors surface in an [`nx-dialog`](./dialog.md); a `403` offers to request the missing role (see [Request access](#request-access)).
 
 After the auto-version request returns `201`, the control emits a bubbling, composed
 `nx-version-created` event with `{ path }`, the full document path including its extension.
@@ -83,6 +83,19 @@ author navigates while the action is running.
 
 Version creation does not block the deploy flow or show an additional alert.
 Failures are logged to the console and do not emit a version-created event.
+
+## Request access
+
+After a `403` the dialog shows **Request access**. `requestAemRole` (`nx2/utils/aem-preview-publish.js`) files the request, and an admin approves or denies it in the [AEM Permissions app](https://da.live/apps/aem-permissions).
+
+| Site    | Stored in                                                    | Preview        | Publish         |
+| ------- | ------------------------------------------------------------ | -------------- | --------------- |
+| Helix 6 | the publish requests worker (`nx2/utils/access-requests.js`) | `author`       | `publish`       |
+| legacy  | the site's `/.da/aem-permission-requests.json`               | `basic_author` | `basic_publish` |
+
+On Helix 6 users with only the `view` role can't write to the site, so the request can't be stored there. A new request can take up to about a minute to show in the app. `?publish-requests=stage` selects the worker's CI deployment, `?publish-requests=reset` goes back to production.
+
+The app also reads and clears the sheet on Helix 6 sites, because da.live's old editor still writes there and admins can paste user lists into it.
 
 ## Unpublished-changes badge
 

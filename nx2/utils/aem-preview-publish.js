@@ -3,9 +3,15 @@
  * AEM admin preview / live (publish) flows aligned with da.live helpers.
  */
 import { HLX_ADMIN } from './utils.js';
-import { daFetch, aem, source } from './api.js';
+import {
+  daFetch, aem, isHlx6, source,
+} from './api.js';
+import { accessRequests } from './access-requests.js';
 
 const AEM_PERMISSION_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
+
+const ACTION_ROLES = { preview: 'basic_author', publish: 'basic_publish' };
+const HLX6_ACTION_ROLES = { preview: 'author', publish: 'publish' };
 
 async function fetchSidekickHosts(org, site) {
   const path = `/${org}/${site}/config.json`;
@@ -141,9 +147,31 @@ export async function runAemPreviewOrPublish({ aemPath, action, branch }) {
   return { ok: true, url };
 }
 
+async function saveRoleRequest({ org, site, action, profile }) {
+  const path = '/.da/aem-permission-requests.json';
+  let json = JSON.parse(AEM_PERMISSION_TPL);
+  const getResp = await source.get({ org, site, path });
+  if (getResp.ok) {
+    try { json = await getResp.json(); } catch { /* fall back to template */ }
+  }
+
+  const entry = {
+    Email: profile.email,
+    'First Name': profile.first_name,
+    'Last Name': profile.last_name,
+    'Country Code': '',
+    Id: profile.authId,
+    'Role Request': ACTION_ROLES[action],
+  };
+  json.users.data = [entry, ...json.users.data.filter((u) => u.Email !== entry.Email)];
+
+  return source.save({ org, site, path, body: JSON.stringify(json) });
+}
+
 /**
- * Writes a role-request entry for the current IMS user to the DA permission
- * requests file, so an admin can grant preview/publish access.
+ * Files a role request for the current IMS user, so an admin can grant
+ * preview/publish access: in the DA permission requests file, or on Helix 6
+ * with the publish requests worker.
  * @param {string} org
  * @param {string} site
  * @param {string} action  'preview' | 'publish'
@@ -157,27 +185,11 @@ export async function requestAemRole(org, site, action) {
     };
   }
 
-  const path = '/.da/aem-permission-requests.json';
-  let json = JSON.parse(AEM_PERMISSION_TPL);
-  const getResp = await source.get({ org, site, path });
-  if (getResp.ok) {
-    try { json = await getResp.json(); } catch { /* fall back to template */ }
-  }
+  const resp = await isHlx6(org, site)
+    ? await accessRequests.create({ org, site, role: HLX6_ACTION_ROLES[action] })
+    : await saveRoleRequest({ org, site, action, profile });
 
-  const entry = {
-    Id: profile.userId,
-    Email: profile.email,
-    Name: profile.displayName || profile.name,
-    Action: action,
-    Requested: new Date().toISOString(),
-  };
-  const idx = json.users.data.findIndex((u) => u.Id === entry.Id);
-  if (idx === -1) json.users.data.unshift(entry);
-  else json.users.data[idx] = entry;
-
-  const postResp = await source.save({ org, site, path, body: JSON.stringify(json) });
-
-  if (!postResp.ok) {
+  if (!resp.ok) {
     return {
       message: ['Could not request permissions.', 'Please notify your administrator.'],
     };
