@@ -28,6 +28,12 @@ describe('quick-edit scroll anchor', () => {
     expect(anchor.top).to.be.closeTo(-200, 1);
   });
 
+  it('skips fragment elements, which share one index', () => {
+    document.querySelectorAll('.a, .b').forEach((el) => el.setAttribute('data-fragment', '/fragments/promo'));
+    window.scrollTo(0, 1200);
+    expect(captureScrollAnchor().index).to.equal('2');
+  });
+
   it('falls back to scrollY when there are no indexed blocks', () => {
     document.body.innerHTML = '<main><p style="height:3000px">plain</p></main>';
     window.scrollTo(0, 300);
