@@ -1,8 +1,11 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getConfig } from '../../../../../nx2/scripts/nx.js';
 import { loadStyle } from '../../../../../nx2/utils/utils.js';
+import { Queue } from '../../../../../nx2/public/utils/tree.js';
 import { getSource } from '../../utils/source.js';
-import { detectService, saveLangItems, saveStatus, formatDate } from '../index.js';
+import {
+  detectService, saveLangItems, saveStatus, formatDate, MAX_CONCURRENT_READS,
+} from '../index.js';
 
 const { nxBase: nx } = getConfig();
 const style = await loadStyle(import.meta.url);
@@ -154,7 +157,7 @@ class NxLocTranslate extends LitElement {
 
     const siteConfig = await this.getSiteConfig();
 
-    await Promise.all(this.urls.map(async (url) => {
+    const queue = new Queue(async (url) => {
       const resp = await getSource(url.srcPath);
       if (!resp.ok) {
         url.error = 'Error fetching document for DNT.';
@@ -169,7 +172,8 @@ class NxLocTranslate extends LitElement {
       } catch (e) {
         url.error = e.message;
       }
-    }));
+    }, MAX_CONCURRENT_READS);
+    await Promise.all(this.urls.map((url) => queue.push(url)));
 
     // Check for errors
     this._errors = this.urls.filter((url) => url.error);

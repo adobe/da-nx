@@ -2,6 +2,7 @@
 import {
   HLX_ADMIN, AEM_API, DA_ADMIN, DA_CONTENT, ALLOWED_TOKEN, sheet2object, object2sheet,
 } from './utils.js';
+import { pacedFetch } from './rate-limit.js';
 
 export const { loadIms, handleSignIn } = await (async () => {
   try {
@@ -312,9 +313,12 @@ export const source = {
     return source._saveDA(opts);
   }),
 
-  _saveHlx6: withArgs(async ({ org, site, path, body, fetch }) => {
+  _saveHlx6: withArgs(async ({
+    org, site, path, body, opts: callerOpts, fetch,
+  }) => {
     const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const opts = {
+      ...callerOpts,
       method: 'POST',
       body,
     };
@@ -336,11 +340,14 @@ export const source = {
       : resp;
   }),
 
-  _saveDA: withArgs(async ({ org, site, path, body, fetch }) => {
+  _saveDA: withArgs(async ({
+    org, site, path, body, opts: callerOpts, fetch,
+  }) => {
     const url = await getDaApiPath(SOURCE, org, site, path, { fetch });
     const formData = new FormData();
     formData.append('data', new Blob([body], { type: findContentType(path) }));
     const opts = {
+      ...callerOpts,
       method: 'POST',
       body: formData,
     };
@@ -638,7 +645,7 @@ export const asText = (promise) => unwrap(promise, 'text');
 // ============================================================================
 
 export const daFetch = async ({
-  url, opts = { method: 'GET' }, redirect = false, fetch: authFetch,
+  url, opts = { method: 'GET' }, redirect = false, fetch: authFetch, pace = true, maxWaitMs,
 }) => {
   const { accessToken } = authFetch ? {} : await loadIms();
   if (!authFetch && !accessToken) {
@@ -659,7 +666,9 @@ export const daFetch = async ({
     }
   }
 
-  const resp = await (authFetch ?? fetch)(url, opts);
+  const resp = pace
+    ? await pacedFetch({ url, opts, maxWaitMs, fetch: authFetch })
+    : await (authFetch ?? fetch)(url, opts);
   if (resp.status === 401 || resp.status === 403) {
     if (redirect) window.location = `${window.location.origin}/not-found`;
   }

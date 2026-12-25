@@ -1,5 +1,4 @@
 import { expect } from '@esm-bundle/chai';
-import { createLimiter } from '../../../nx2/utils/rate-limit.js';
 import { withRetry } from '../../../nx/blocks/loc/utils/source.js';
 
 function fakeClock() {
@@ -38,35 +37,17 @@ function timerClock() {
 
 describe('loc source pacing', () => {
   describe('withRetry', () => {
-    it('counts each call as two requests', async () => {
-      const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
-      const starts = [];
-      const task = async () => {
-        starts.push(clock.now());
-        return new Response('ok', { status: 200 });
-      };
-      await withRetry(task, { limit });
-      await withRetry(task, { limit });
-      expect(starts).to.deep.equal([0, 400]);
-    });
-
-    it('retries a 429 once the site pause ends', async () => {
-      const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
-      const starts = [];
-      const task = async () => {
-        starts.push(clock.now());
-        if (starts.length === 1) return new Response('', { status: 429, headers: { 'retry-after': '30' } });
-        return new Response('ok', { status: 200 });
-      };
-      const resp = await withRetry(task, { limit });
-      expect(resp.status).to.equal(200);
-      expect(starts).to.deep.equal([0, 30000]);
+    it('returns a 429 without retrying it, since daFetch retries 429s', async () => {
+      let count = 0;
+      const resp = await withRetry(async () => {
+        count += 1;
+        return new Response('', { status: 429 });
+      });
+      expect(resp.status).to.equal(429);
+      expect(count).to.equal(1);
     });
 
     it('throws a network error at once instead of retrying it', async () => {
-      const limit = createLimiter({ rate: 5, ...fakeClock() });
       let count = 0;
       const failing = async () => {
         count += 1;
@@ -74,7 +55,7 @@ describe('loc source pacing', () => {
       };
       let error;
       try {
-        await withRetry(failing, { limit });
+        await withRetry(failing);
       } catch (e) {
         error = e;
       }
@@ -83,31 +64,29 @@ describe('loc source pacing', () => {
       expect(count).to.equal(1);
     });
 
-    it('waits out a 503 for that call only, without holding back the site', async () => {
+    it('waits out a 503 for that call only, without holding back other calls', async () => {
       const clock = timerClock();
-      const limit = createLimiter({ rate: 5, ...clock });
       const starts = [];
       const task = (name, statuses) => async () => {
         starts.push([name, clock.now()]);
         return new Response('', { status: statuses.shift() });
       };
       const done = Promise.all([
-        withRetry(task('a', [503, 200]), { limit, wait: clock.wait }),
-        withRetry(task('b', [200]), { limit, wait: clock.wait }),
+        withRetry(task('a', [503, 200]), { wait: clock.wait }),
+        withRetry(task('b', [200]), { wait: clock.wait }),
       ]);
       const resps = await clock.runUntil(done);
       expect(resps.map(({ status }) => status)).to.deep.equal([200, 200]);
-      expect(starts).to.deep.equal([['a', 0], ['b', 400], ['a', 5000]]);
+      expect(starts).to.deep.equal([['a', 0], ['b', 0], ['a', 5000]]);
     });
 
     it('stops waiting out a 503 once the call is cancelled', async () => {
-      const limit = createLimiter({ rate: 1000 });
       const controller = new AbortController();
       const started = performance.now();
       setTimeout(() => controller.abort(), 20);
       let error;
       try {
-        await withRetry(async () => new Response('', { status: 503 }), { limit, signal: controller.signal });
+        await withRetry(async () => new Response('', { status: 503 }), { signal: controller.signal });
       } catch (e) {
         error = e;
       }
@@ -115,75 +94,53 @@ describe('loc source pacing', () => {
       expect(performance.now() - started).to.be.below(1000);
     });
 
-    it('retries a 503 and a list result with status 429', async () => {
+    it('retries a 503 and returns a list result with status 429', async () => {
       const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
       const results = [
         new Response('', { status: 503 }),
         { ok: false, items: [], status: 429 },
-        { ok: true, items: [{ name: 'a' }], status: 200 },
       ];
       const starts = [];
       const result = await withRetry(async () => {
         starts.push(clock.now());
         return results.shift();
-      }, { limit, wait: clock.wait });
-      expect(starts).to.deep.equal([0, 5000, 65000]);
-      expect(result.ok).to.equal(true);
+      }, { wait: clock.wait });
+      expect(starts).to.deep.equal([0, 5000]);
+      expect(result.status).to.equal(429);
     });
 
-    it('stops after four tries when 503s and 429s alternate', async () => {
+    it('returns the last 503 after four tries', async () => {
       const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
-      let count = 0;
+      const starts = [];
       const resp = await withRetry(async () => {
-        count += 1;
-        return new Response('', { status: count % 2 ? 503 : 429 });
-      }, { limit, wait: clock.wait });
-      expect(resp.status).to.equal(429);
-      expect(count).to.equal(4);
+        starts.push(clock.now());
+        return new Response('', { status: 503 });
+      }, { wait: clock.wait });
+      expect(resp.status).to.equal(503);
+      expect(starts).to.deep.equal([0, 5000, 25000, 85000]);
     });
 
-    it('returns the last 429 after four tries and stays paused', async () => {
-      const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
-      let count = 0;
-      const throttled = async () => {
-        count += 1;
-        return new Response('', { status: 429 });
-      };
-      const resp = await withRetry(throttled, { limit });
-      expect(resp.status).to.equal(429);
-      expect(count).to.equal(4);
-      expect(limit.pausedFor()).to.equal(60000);
-    });
-
-    it('does not retry or pause after a cancelled request', async () => {
-      const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
+    it('does not retry a cancelled request', async () => {
       let count = 0;
       let error;
       try {
         await withRetry(async () => {
           count += 1;
           throw new DOMException('The operation was aborted.', 'AbortError');
-        }, { limit });
+        });
       } catch (e) {
         error = e;
       }
       expect(error.name).to.equal('AbortError');
       expect(count).to.equal(1);
-      expect(limit.pausedFor()).to.equal(0);
     });
 
     it('does not retry other failures', async () => {
-      const clock = fakeClock();
-      const limit = createLimiter({ rate: 5, ...clock });
       let count = 0;
       const resp = await withRetry(async () => {
         count += 1;
         return new Response('', { status: 404 });
-      }, { limit });
+      });
       expect(resp.status).to.equal(404);
       expect(count).to.equal(1);
     });

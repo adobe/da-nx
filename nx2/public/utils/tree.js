@@ -48,24 +48,22 @@ export class Queue {
   }
 }
 
-async function getChildren(path, { limit, signal } = {}) {
+async function getChildren(path, { signal } = {}) {
   const files = [];
   const folders = [];
   let continuationToken = null;
   let error;
 
   do {
-    const opts = { ...fromPath(path), continuationToken };
-    const list = () => source.list(opts);
     let result;
     try {
-      result = limit ? await limit(list, { signal, cost: 2 }) : await list();
+      result = await source.list({ ...fromPath(path), continuationToken, opts: { signal } });
     } catch (e) {
       if (e?.name !== 'AbortError') error = { path, status: 0 };
       break;
     }
     if (!result.ok) {
-      error = { path, status: result.status };
+      if (!signal?.aborted) error = { path, status: result.status };
       break;
     }
 
@@ -101,10 +99,9 @@ function calculateCrawlTime(startTime) {
  * @param {function} options.callback - The callback to run when a file is found.
  * @param {number} options.concurrent - The amount of concurrent requests for the callback queue.
  * @param {number} options.throttle - How much to throttle the crawl.
- * @param {function} [options.limit] - Runs each list request: (task, { signal, cost }) => result.
  */
 export function crawl({
-  path, files: initialFiles = [], callback, concurrent, throttle = 100, limit,
+  path, files: initialFiles = [], callback, concurrent, throttle = 100,
 }) {
   let time;
   let isCanceled = false;
@@ -126,7 +123,7 @@ export function crawl({
       if (folders.length > 0) {
         inProgress.push(true);
         const currentPath = folders.pop();
-        const children = await getChildren(currentPath, { limit, signal: controller.signal });
+        const children = await getChildren(currentPath, { signal: controller.signal });
         if (children.error) listErrors.push(children.error);
         files.push(...children.files);
         folders.push(...children.folders);

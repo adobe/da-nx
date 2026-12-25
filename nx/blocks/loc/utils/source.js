@@ -2,27 +2,17 @@ import {
   daFetch, source, versions, isHlx6, fromPath,
 } from '../../../../nx2/utils/api.js';
 import { DA_ADMIN } from '../../../../nx2/utils/utils.js';
-import { getSiteLimiter, sleep, withRetry as withPacedRetry } from '../../../../nx2/utils/rate-limit.js';
+import { sleep } from '../../../../nx2/utils/rate-limit.js';
 import { createConfigLoader } from '../../../public/loc/copy.js';
 
-// Each call counts twice, so a site gets at most 2.5 calls a second.
-const HLX6_COST = 2;
-// A 429 waits for the site's pause; a 503 holds back only its own call.
+// daFetch paces Helix 6 calls and retries a 429; a 503 holds back only its own call.
 const HLX6_RETRY_DELAYS_MS = [5000, 20000, 60000];
 
-const isRetryable = (result) => result?.status === 429 || result?.status === 503;
-
-export async function withRetry(task, {
-  limit, signal, wait = sleep, attempt = 0,
-}) {
-  const result = await withPacedRetry(task, {
-    limit, cost: HLX6_COST, signal, retries: 0,
-  });
-  if (attempt >= HLX6_RETRY_DELAYS_MS.length || !isRetryable(result)) return result;
-  if (result.status === 503) await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
-  return withRetry(task, {
-    limit, signal, wait, attempt: attempt + 1,
-  });
+export async function withRetry(task, { signal, wait = sleep, attempt = 0 } = {}) {
+  const result = await task();
+  if (attempt >= HLX6_RETRY_DELAYS_MS.length || result?.status !== 503) return result;
+  await wait(HLX6_RETRY_DELAYS_MS[attempt], signal);
+  return withRetry(task, { signal, wait, attempt: attempt + 1 });
 }
 
 // Like main, which always used admin.da.live, a failed check means a legacy DA site. It
@@ -48,9 +38,8 @@ async function run(path, task, { signal, legacy, fetch } = {}) {
   const { org, site } = fromPath(path);
   const hlx6 = await checkSite(org, site, { fetch });
   if (hlx6 === undefined) return legacy();
-  const limit = await getSiteLimiter({ org, site });
-  if (!limit) return task(hlx6);
-  return withRetry(() => task(hlx6), { limit, signal });
+  if (!hlx6) return task(hlx6);
+  return withRetry(() => task(hlx6), { signal });
 }
 
 export async function getSource(path, { noCache, signal, fetch } = {}) {
