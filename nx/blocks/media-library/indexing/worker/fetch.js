@@ -5,7 +5,7 @@
  * relying on window, localStorage, or global state.
  */
 
-import { AEM_API_ORIGIN } from '../../core/constants.js';
+import { AEM_API_ORIGIN, resolveAemOrigin } from '../../core/constants.js';
 import { getSourceUrl, toSaveOptions } from '../../core/source-api.js';
 import { createSitePacedFetch } from '../../core/rate-limit.js';
 import { MediaLibraryError, ErrorCodes, rateLimitedError } from '../../core/errors.js';
@@ -134,7 +134,7 @@ export async function workerFetchWithAuth(url, imsToken, opts = {}) {
     opts.headers.Authorization = `Bearer ${imsToken}`;
 
     // For admin.hlx.page URLs, add x-content-source-authorization header
-    // This is required for Status API, Audit log, Media log (matches daFetch.js:27-29)
+    // This is required for the Status API (matches daFetch.js:27-29)
     if (url.startsWith('https://admin.hlx.page')) {
       opts.headers['x-content-source-authorization'] = `Bearer ${imsToken}`;
     }
@@ -287,7 +287,6 @@ export async function saveSheetMeta(meta, path, sourceOrigin, imsToken) {
 const DEFAULT_TIMEFRAME_DAYS = 3650; /* 10 years */
 
 /**
- * Worker-safe version of timestampToDuration from admin-api.js
  * Converts timestamp to duration string (e.g., "7d", "3h")
  */
 export function timestampToDuration(timestamp) {
@@ -302,78 +301,6 @@ export function timestampToDuration(timestamp) {
   }
 
   return `${Math.min(days, DEFAULT_TIMEFRAME_DAYS)}d`;
-}
-
-/**
- * Fetch paginated data from admin.hlx.page endpoints
- * Worker-safe version of fetchPaginated from admin-api.js
- *
- * @param {string} endpoint - Endpoint name (e.g., 'log', 'medialog')
- * @param {string} org - Organization
- * @param {string} repo - Repository
- * @param {string} imsToken - IMS access token
- * @param {string} ref - Reference (default: 'main')
- * @param {number|null} since - Timestamp or null
- * @param {number} limit - Results per page
- * @param {function} onPageLoaded - Optional callback for each page
- * @returns {Promise<Array>}
- */
-export async function fetchPaginated(
-  endpoint,
-  org,
-  repo,
-  imsToken,
-  ref = 'main',
-  since = null,
-  limit = 1000,
-  onPageLoaded = null,
-) {
-  const params = new URLSearchParams();
-  params.append('limit', limit.toString());
-
-  // Convert timestamp to duration string
-  const sinceDuration = timestampToDuration(since);
-  params.append('since', sinceDuration);
-
-  const baseUrl = `https://admin.hlx.page/${endpoint}/${org}/${repo}/${ref}`;
-  const separator = endpoint === 'medialog' ? '/' : '';
-  const url = `${baseUrl}${separator}?${params.toString()}`;
-
-  const resp = await workerFetchWithAuth(url, imsToken);
-
-  if (!resp.ok) {
-    throw new Error(`${endpoint} API error: ${resp.status} ${resp.statusText}`);
-  }
-
-  const data = await resp.json();
-  let entries = data.entries || data.data || [];
-  let { nextToken } = data;
-
-  if (onPageLoaded && entries.length > 0) {
-    onPageLoaded(entries, !!nextToken);
-  }
-
-  while (nextToken) {
-    params.set('nextToken', nextToken);
-    const nextUrl = `${baseUrl}${separator}?${params.toString()}`;
-
-    const nextResp = await workerFetchWithAuth(nextUrl, imsToken);
-    if (!nextResp.ok) break;
-
-    const nextData = await nextResp.json();
-    const nextEntries = nextData.entries || nextData.data || [];
-
-    if (!nextEntries || nextEntries.length === 0) break;
-
-    entries = entries.concat(nextEntries);
-    nextToken = nextData.nextToken;
-
-    if (onPageLoaded) {
-      onPageLoaded(entries, !!nextToken);
-    }
-  }
-
-  return entries;
 }
 
 /**
@@ -640,8 +567,15 @@ export async function getStatusJobDetails(jobUrl, imsToken) {
   return resp.json();
 }
 
+function getLogUrl({
+  sourceOrigin, endpoint, org, site, ref,
+}) {
+  if (sourceOrigin === AEM_API_ORIGIN) return `${sourceOrigin}/${org}/sites/${site}/${endpoint}`;
+  const separator = endpoint === 'medialog' ? '/' : '';
+  return `${resolveAemOrigin()}/${endpoint}/${org}/${site}/${ref}${separator}`;
+}
+
 /**
- * Worker-safe version of streamLog from admin-api.js
  * Streams auditlog or medialog with pagination support
  *
  * @param {string} endpoint - 'log' for auditlog or 'medialog' for medialog
@@ -652,7 +586,7 @@ export async function getStatusJobDetails(jobUrl, imsToken) {
  * @param {number} limit - Page size
  * @param {Function} onChunk - Callback for each chunk of entries
  * @param {string} imsToken - IMS access token
- * @param {object} options - { fullHistory: boolean }
+ * @param {object} options - { sourceOrigin: string, fullHistory: boolean }
  */
 export async function streamLog(
   endpoint,
@@ -681,24 +615,26 @@ export async function streamLog(
     fetchParams.append('since', sinceDuration);
   }
 
-  const baseUrl = `https://admin.hlx.page/${endpoint}/${org}/${repo}/${ref}`;
-  const separator = endpoint === 'medialog' ? '/' : '';
-  let nextUrl = `${baseUrl}${separator}?${fetchParams.toString()}`;
+  const baseUrl = getLogUrl({
+    sourceOrigin: options.sourceOrigin, endpoint, org, site: repo, ref,
+  });
+  let nextUrl = `${baseUrl}?${fetchParams.toString()}`;
   let currentToken = imsToken;
 
   while (nextUrl) {
-    let resp = await workerFetchWithAuth(nextUrl, currentToken);
+    let resp = await workerDaFetch(nextUrl, currentToken);
 
     // Retry once with fresh IMS token on 401
     if (!resp.ok && resp.status === 401) {
       const freshImsToken = await requestTokenRefresh('ims');
       if (freshImsToken) {
         currentToken = freshImsToken;
-        resp = await workerFetchWithAuth(nextUrl, currentToken);
+        resp = await workerDaFetch(nextUrl, currentToken);
       }
     }
 
     if (!resp.ok) {
+      if (resp.status === 429) throw rateLimitedError(`/${org}/${repo}`);
       if (resp.status === 403) {
         const err = new Error('You need Author or higher permissions on EDS to see the latest media data. You can still browse existing media.');
         err.status = 403;
@@ -725,11 +661,10 @@ export async function streamLog(
     const token = data.nextToken;
 
     if (nextLink && typeof nextLink === 'string' && nextLink.trim()) {
-      const base = `${baseUrl}${separator}`;
-      nextUrl = nextLink.startsWith('http') ? nextLink : new URL(nextLink, base).href;
+      nextUrl = nextLink.startsWith('http') ? nextLink : new URL(nextLink, baseUrl).href;
     } else if (token) {
       fetchParams.set('nextToken', token);
-      nextUrl = `${baseUrl}${separator}?${fetchParams.toString()}`;
+      nextUrl = `${baseUrl}?${fetchParams.toString()}`;
     } else {
       nextUrl = null;
     }

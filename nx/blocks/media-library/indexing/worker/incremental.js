@@ -238,7 +238,7 @@ export async function buildIncrementalIndex(
         stage: 'fetching',
         message: `Audit: ${auditlogEntries.length}, Medialog: ${medialogEntries.length}...`,
       });
-    }, imsToken),
+    }, imsToken, { sourceOrigin }),
     streamLog('medialog', org, repo, ref, bufferedSince, IndexConfig.API_PAGE_SIZE, (entries) => {
       perf.medialog.chunks += 1;
       perf.medialog.streamed += entries.length;
@@ -261,7 +261,7 @@ export async function buildIncrementalIndex(
         stage: 'fetching',
         message: `Audit: ${auditlogEntries.length}, Medialog: ${medialogEntries.length}...`,
       });
-    }, imsToken),
+    }, imsToken, { sourceOrigin }),
   ]);
 
   perf.auditLog.durationMs = Date.now() - auditLogStart;

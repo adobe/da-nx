@@ -7,11 +7,8 @@ import {
   ExternalMedia,
   DA_ETC_ORIGIN,
 } from '../core/constants.js';
-import {
-  MediaLibraryError, ErrorCodes, logMediaLibraryError, rateLimitedError,
-} from '../core/errors.js';
+import { MediaLibraryError, ErrorCodes, rateLimitedError } from '../core/errors.js';
 import { isPerfEnabled } from '../core/params.js';
-import { getMessage } from '../core/messages.js';
 
 const AEM_PAGE_MARKDOWN_RATE = 180; /* keep some headroom under the 200 RPS host limit */
 const AEM_SITE_AUTH_DENIED = new Set([401, 403]);
@@ -65,80 +62,8 @@ function getChunkFileName(chunkNum) {
   return `${IndexFiles.MEDIA_INDEX_CHUNK_PREFIX}${String(chunkNum).padStart(3, '0')}.json`;
 }
 
-const DEFAULT_TIMEFRAME_DAYS = 3650; /* 10 years */
-
 export async function fetchWithAuth(url, opts = {}) {
   return fetchWithAuthRaw(url, opts);
-}
-
-export function timestampToDuration(timestamp) {
-  if (!timestamp) return `${DEFAULT_TIMEFRAME_DAYS}d`;
-
-  const ageMs = Date.now() - timestamp;
-  const days = Math.ceil(ageMs / (24 * 60 * 60 * 1000));
-
-  if (days < 1) {
-    const hours = Math.ceil(ageMs / (60 * 60 * 1000));
-    return hours > 0 ? `${hours}h` : '1h';
-  }
-
-  return `${Math.min(days, DEFAULT_TIMEFRAME_DAYS)}d`;
-}
-
-export async function fetchPaginated(
-  endpoint,
-  org,
-  repo,
-  ref = 'main',
-  since = null,
-  limit = 1000,
-  onPageLoaded = null,
-) {
-  const params = new URLSearchParams();
-  params.append('limit', limit.toString());
-
-  const sinceDuration = timestampToDuration(since);
-  params.append('since', sinceDuration);
-
-  const baseUrl = `https://admin.hlx.page/${endpoint}/${org}/${repo}/${ref}`;
-  const separator = endpoint === 'medialog' ? '/' : '';
-  const url = `${baseUrl}${separator}?${params.toString()}`;
-
-  const resp = await fetchWithAuth(url);
-
-  if (!resp.ok) {
-    throw new Error(`${endpoint} API error: ${resp.status} ${resp.statusText}`);
-  }
-
-  const data = await resp.json();
-  let entries = data.entries || data.data || [];
-  let { nextToken } = data;
-
-  if (onPageLoaded && entries.length > 0) {
-    onPageLoaded(entries, !!nextToken);
-  }
-
-  while (nextToken) {
-    params.set('nextToken', nextToken);
-    const nextUrl = `${baseUrl}${separator}?${params.toString()}`;
-
-    const nextResp = await fetchWithAuth(nextUrl);
-    if (!nextResp.ok) break;
-
-    const nextData = await nextResp.json();
-    const nextEntries = nextData.entries || nextData.data || [];
-
-    if (!nextEntries || nextEntries.length === 0) break;
-
-    entries = entries.concat(nextEntries);
-    nextToken = nextData.nextToken;
-
-    if (onPageLoaded) {
-      onPageLoaded(entries, !!nextToken);
-    }
-  }
-
-  return entries;
 }
 
 export async function loadSheet(path) {
@@ -295,97 +220,6 @@ export async function loadSheetMeta(path) {
 export async function saveSheetMeta(meta, path) {
   const metaArray = Array.isArray(meta) ? meta : [meta];
   return saveSheet(metaArray, path);
-}
-
-export async function fetchAuditLog(org, repo, ref = 'main', since = null, limit = 1000) {
-  return fetchPaginated('log', org, repo, ref, since, limit);
-}
-
-export async function streamLog(
-  endpoint,
-  org,
-  repo,
-  ref,
-  since,
-  limit,
-  onChunk,
-  options = {},
-) {
-  const fetchParams = new URLSearchParams();
-  fetchParams.append('limit', limit.toString());
-
-  if (options.fullHistory) {
-    fetchParams.append('from', '2015-01-01T00:00:00.000Z');
-    fetchParams.append('to', new Date().toISOString());
-  } else if (since != null && typeof since === 'number') {
-    const fromIso = new Date(since).toISOString();
-    const toIso = new Date().toISOString();
-    fetchParams.append('from', fromIso);
-    fetchParams.append('to', toIso);
-  } else {
-    const sinceDuration = since != null ? timestampToDuration(since) : `${DEFAULT_TIMEFRAME_DAYS}d`;
-    fetchParams.append('since', sinceDuration);
-  }
-
-  const baseUrl = `https://admin.hlx.page/${endpoint}/${org}/${repo}/${ref}`;
-  const separator = endpoint === 'medialog' ? '/' : '';
-  let nextUrl = `${baseUrl}${separator}?${fetchParams.toString()}`;
-
-  while (nextUrl) {
-    const resp = await fetchWithAuth(nextUrl);
-
-    if (!resp.ok) {
-      if (resp.status === 403) {
-        logMediaLibraryError(
-          ErrorCodes.EDS_LOG_DENIED,
-          { status: 403, endpoint: nextUrl },
-        );
-        const err = new MediaLibraryError(
-          ErrorCodes.EDS_LOG_DENIED,
-          getMessage('EDS_LOG_DENIED'),
-          { status: 403, endpoint: nextUrl, hint: getMessage('EDS_LOG_DENIED_HINT') },
-        );
-        err.status = 403;
-        throw err;
-      }
-      if (resp.status === 401) {
-        logMediaLibraryError(
-          ErrorCodes.EDS_AUTH_EXPIRED,
-          { status: 401, endpoint: nextUrl },
-        );
-        const err = new MediaLibraryError(
-          ErrorCodes.EDS_AUTH_EXPIRED,
-          getMessage('EDS_AUTH_EXPIRED'),
-          { status: 401, endpoint: nextUrl },
-        );
-        err.status = 401;
-        throw err;
-      }
-      const err = new Error(`${endpoint} API error: ${resp.status} ${resp.statusText}`);
-      err.status = resp.status;
-      throw err;
-    }
-
-    const data = await resp.json();
-    const entries = data.entries || data.data || [];
-
-    if (entries.length > 0 && onChunk) {
-      await onChunk(entries);
-    }
-
-    const nextLink = data.links?.next;
-    const token = data.nextToken;
-
-    if (nextLink && typeof nextLink === 'string' && nextLink.trim()) {
-      const base = `${baseUrl}${separator}`;
-      nextUrl = nextLink.startsWith('http') ? nextLink : new URL(nextLink, base).href;
-    } else if (token) {
-      fetchParams.set('nextToken', token);
-      nextUrl = `${baseUrl}${separator}?${fetchParams.toString()}`;
-    } else {
-      nextUrl = null;
-    }
-  }
 }
 
 function validateBulkStatusPaths(paths) {
