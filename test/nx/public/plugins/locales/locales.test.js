@@ -167,14 +167,15 @@ describe('Locales panel', function panel() {
     expect(getError()).to.equal('There was an error publishing /en/page (404).');
   });
 
-  it('shows the error when a publish request throws', async () => {
+  it('names a page whose publish request throws, once the others are done', async () => {
     await open(({ url }) => {
-      if (url.includes('/preview/')) throw new TypeError('Failed to fetch');
+      if (url.includes('/preview/en/')) throw new TypeError('Failed to fetch');
       return 200;
     }, { fetch: (url, opts) => window.fetch(url, opts) });
     click('Publish all', 'Global languages');
     await waitFor(getError);
-    expect(getError()).to.equal('Failed to fetch');
+    expect(getError()).to.equal('There was an error publishing /en/page (Failed to fetch).');
+    expect(calls.filter(({ url }) => url.includes('/live/')).length).to.equal(2);
   });
 
   it('says so when there was nothing to publish', async () => {
