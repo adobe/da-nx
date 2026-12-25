@@ -10,7 +10,7 @@ export function blockName(el) {
 }
 
 // Fragment content is spread over several elements sharing the source's index.
-function blockRect(block, root = document) {
+export function blockRect(block, root = document) {
   if (!block.hasAttribute('data-fragment')) return block.getBoundingClientRect();
   const index = block.getAttribute('data-block-index');
   const rects = safeQuerySelectorAll(root, `[data-block-index="${index}"]`)
