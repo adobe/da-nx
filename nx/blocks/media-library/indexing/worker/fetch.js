@@ -417,7 +417,7 @@ function appendNoCacheParam(url) {
  * @param {string} daEtcOrigin - DA ETC origin for CORS proxy
  * @param {string} ref - Reference (default: 'main')
  * @param {string|null} siteToken - Optional site token for protected sites
- * @returns {Promise<object>} { markdown, status, reason }
+ * @returns {Promise<object>} { markdown, status, reason, headers }
  */
 export async function fetchPageMarkdown(
   pagePath,
@@ -480,11 +480,18 @@ export async function fetchPageMarkdown(
           return { markdown: text, status: retryResp.status };
         }
 
-        return { markdown: null, status: retryResp.status, reason: `HTTP ${retryResp.status} (after token refresh)` };
+        return {
+          markdown: null,
+          status: retryResp.status,
+          reason: `HTTP ${retryResp.status} (after token refresh)`,
+          headers: retryResp.headers,
+        };
       }
     }
 
-    return { markdown: null, status: resp.status, reason: `HTTP ${resp.status}` };
+    return {
+      markdown: null, status: resp.status, reason: `HTTP ${resp.status}`, headers: resp.headers,
+    };
   } catch (err) {
     return { markdown: null, status: 0, reason: err?.message || 'Unknown error' };
   }
