@@ -44,10 +44,12 @@ describe('Locales panel', function panel() {
   ));
 
   // Opens the panel on /en/page; getStatus answers all later calls.
-  const open = async (getStatus, { configStatus, siteOpts = { hlx6: true } } = {}) => {
+  const open = async (getStatus, {
+    configStatus, siteOpts = { hlx6: true }, fetch = daFetch,
+  } = {}) => {
     install(getStatus, configStatus);
     const { org, site } = makeSite(siteOpts);
-    setContext({ org, repo: site, path: '/en/page', fetch: daFetch });
+    setContext({ org, repo: site, path: '/en/page', fetch });
     el = document.createElement('nx-locales');
     Object.assign(el, {
       org, site, path: '/en/page', actions: { setHash: (hash) => opened.push(hash) },
@@ -163,6 +165,16 @@ describe('Locales panel', function panel() {
     click('Publish all', 'Global languages');
     await waitFor(getError);
     expect(getError()).to.equal('There was an error publishing /en/page (404).');
+  });
+
+  it('shows the error when a publish request throws', async () => {
+    await open(({ url }) => {
+      if (url.includes('/preview/')) throw new TypeError('Failed to fetch');
+      return 200;
+    }, { fetch: (url, opts) => window.fetch(url, opts) });
+    click('Publish all', 'Global languages');
+    await waitFor(getError);
+    expect(getError()).to.equal('Failed to fetch');
   });
 
   it('says so when there was nothing to publish', async () => {
