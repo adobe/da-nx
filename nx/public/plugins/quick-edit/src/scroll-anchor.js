@@ -3,7 +3,7 @@
 
 function indexedBlocks() {
   const scope = document.querySelector('main') || document;
-  return [...scope.querySelectorAll('[data-block-index]')];
+  return [...scope.querySelectorAll('[data-block-index]:not([data-fragment])')];
 }
 
 export function captureScrollAnchor() {

@@ -1,11 +1,28 @@
 import {
-  findBlock, findTextBlock, pictureSrc, srcPathsMatch, OVERLAY_SELECTOR,
+  findBlock, findTextBlock, pictureSrc, srcPathsMatch, OVERLAY_SELECTOR, safeQuerySelectorAll,
 } from './dom-index.js';
 import { parseIndex, positionBox } from './utils.js';
 import { MESSAGE_TYPES } from '../../../../utils/message-types.js';
 
 export function blockName(el) {
+  if (el?.hasAttribute?.('data-fragment')) return 'fragment';
   return el?.classList?.[0] || '';
+}
+
+// Fragment content is spread over several elements sharing the source's index.
+function blockRect(block, root = document) {
+  if (!block.hasAttribute('data-fragment')) return block.getBoundingClientRect();
+  const index = block.getAttribute('data-block-index');
+  const rects = safeQuerySelectorAll(root, `[data-block-index="${index}"]`)
+    .filter((el) => !el.closest(OVERLAY_SELECTOR))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width || r.height);
+  if (!rects.length) return block.getBoundingClientRect();
+  const left = Math.min(...rects.map((r) => r.left));
+  const top = Math.min(...rects.map((r) => r.top));
+  const right = Math.max(...rects.map((r) => r.right));
+  const bottom = Math.max(...rects.map((r) => r.bottom));
+  return new DOMRect(left, top, right - left, bottom - top);
 }
 
 // Block name plus authored variant, e.g. `hero (center)`. Variant comes from
@@ -121,7 +138,7 @@ export function setSelectedNode(node, root = document, { scrollIntoView = false 
   const element = resolveSelectionElement(node, root);
   if (!element) return;
   if (scrollIntoView) element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const rect = element.getBoundingClientRect();
+  const rect = node.anchorType === 'table' ? blockRect(element, root) : element.getBoundingClientRect();
   if (!rect.width && !rect.height) return;
 
   const overlay = getSelectionOverlay(root);
@@ -148,7 +165,7 @@ function clearHoverPill(root = document) {
 function drawHoverPill(block, root = document) {
   const overlay = getSelectionOverlay(root);
   clearHoverPill(root);
-  const rect = block.getBoundingClientRect();
+  const rect = blockRect(block, root);
   if (!rect.width && !rect.height) return;
   const box = root.createElement('div');
   box.className = 'qe-hover-box';
@@ -200,7 +217,7 @@ export function setupNodeSelection(ctx) {
     }
 
     if (t.closest?.(OVERLAY_SELECTOR)
-      || t.closest?.('picture')
+      || (t.closest?.('picture') && !t.closest('[data-fragment]'))
       || t.closest?.('[data-prose-index]')) return;
 
     const block = t.closest?.('[data-block-index]');
@@ -245,7 +262,7 @@ export function setupNodeSelection(ctx) {
     }
 
     const picture = e.target.closest?.('picture');
-    if (!picture || activeCtx?.nodeSelectDragging) return;
+    if (!picture || picture.closest('[data-fragment]') || activeCtx?.nodeSelectDragging) return;
     const node = imageSelectPayload(picture);
     if (!node) return;
     blurActiveEditor();
