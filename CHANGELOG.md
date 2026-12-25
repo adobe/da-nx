@@ -1,3 +1,10 @@
+## [1.86.1](https://github.com/adobe/da-nx/compare/v1.86.0...v1.86.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **quick-edit:** select and drop on the right copy of a fragment ([#1198](https://github.com/adobe/da-nx/issues/1198)) ([51a278a](https://github.com/adobe/da-nx/commit/51a278a04f6cc1f595380917844492897befbd67))
+
 # [1.86.0](https://github.com/adobe/da-nx/compare/v1.85.5...v1.86.0) (2026-12-24)
 
 
