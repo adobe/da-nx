@@ -1,4 +1,6 @@
-import { daFetch, isHlx6, source } from '../../../../nx2/utils/api.js';
+import {
+  daFetch, isHlx6, source, status,
+} from '../../../../nx2/utils/api.js';
 import { AEM_API, DA_ADMIN } from '../../../../nx2/utils/utils.js';
 
 export async function checkSite(org, site) {
@@ -25,13 +27,22 @@ export async function getInitSite(config) {
 
 const getDocPath = (pathname) => (pathname.endsWith('/') ? `${pathname}index.html` : `${pathname}.html`);
 
+async function getHlx6Permissions({ org, site, pathname }) {
+  const resp = await status.get({ org, site, path: pathname, opts: { cache: 'no-store' } });
+  if (!resp.ok) throw new Error(`Could not read the permissions (${resp.status})`);
+  const { preview } = await resp.json();
+  return preview?.permissions ?? ['read'];
+}
+
 export async function loadDocSource({ org, site, pathname }) {
   const path = getDocPath(pathname);
-  const sourceUrl = await checkSite(org, site)
+  const hlx6 = await checkSite(org, site);
+  const sourceUrl = hlx6
     ? `${AEM_API}/${org}/sites/${site}/source${path}`
     : `${DA_ADMIN}/source/${org}/${site}${path}`;
   const resp = await daFetch({ url: sourceUrl, opts: { method: 'HEAD' } });
   if (!resp.ok) return {};
+  if (hlx6) return { sourceUrl, permissions: await getHlx6Permissions({ org, site, pathname }) };
   return { sourceUrl, permissions: resp.permissions ?? ['read', 'write'] };
 }
 
