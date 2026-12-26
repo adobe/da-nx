@@ -170,13 +170,13 @@ describe('Experimentation calls', () => {
 
       it('are shown when the version is not saved', async () => {
         const result = await save(respondWith(isVersion, () => new Response('', { status: 410 })));
-        expect(result).to.equal(null);
+        expect(result).to.deep.equal({ status: 'published' });
         expect(statuses.at(-1)).to.equal('error: Published, but there was an error creating the version. Reload the page.');
       });
 
       it('are shown when the version request fails', async () => {
         const result = await save(respondWith(isVersion, () => { throw new TypeError('Failed to fetch'); }));
-        expect(result).to.equal(null);
+        expect(result).to.deep.equal({ status: 'published' });
         expect(statuses.at(-1)).to.equal('error: Published, but there was an error creating the version. Reload the page.');
       });
 
