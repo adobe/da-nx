@@ -1,5 +1,6 @@
 import { fetchDaConfigs } from './daConfig.js';
 import { hasImsOrg } from './entitlement.js';
+import { getSheetByName } from './utils.js';
 
 // Experience Workspace flags live in the `flags` sheet of the DA config docs,
 // keyed `ew.*`. Site-level config overrides org-level (it is fetched last).
@@ -8,8 +9,8 @@ export async function getEWFlags({ org, site }) {
     const configs = await Promise.all(fetchDaConfigs({ org, site }));
     const flags = {};
     for (const config of configs) {
-      for (const { key, value } of config?.flags?.data ?? []) {
-        if (key.startsWith('ew.')) flags[key] = value;
+      for (const { key, value } of getSheetByName(config, 'flags') ?? []) {
+        if (key?.startsWith('ew.')) flags[key] = value;
       }
     }
     return flags;

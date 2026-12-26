@@ -11,6 +11,7 @@
  */
 
 import { fetchDaConfigs, getFirstSheet } from '../daConfig.js';
+import { getSheetByName } from '../utils.js';
 import { isDynamicMediaEnabled, shouldFilterApprovedAssets } from './config.js';
 import DEFAULT_ASSET_BASE_PATH from './constants.js';
 import { parseSiteImageModifiers } from './image-modifiers.js';
@@ -54,7 +55,7 @@ export async function getRepositoryConfig(owner, repo) {
   const configs = await Promise.all(fetchDaConfigs({ org: owner, site: repo }));
   const entries = configs.reverse().flatMap((config) => getFirstSheet(config) || []);
   const getValue = (key) => entries.find((conf) => conf.key === key)?.value || null;
-  const flags = configs.flatMap((config) => config?.flags?.data).filter(Boolean);
+  const flags = configs.flatMap((config) => getSheetByName(config, 'flags')).filter(Boolean);
   const getFlag = (key) => flags.find((flag) => flag?.key === key)?.value || null;
 
   const repositoryId = getValue('aem.repositoryId');
