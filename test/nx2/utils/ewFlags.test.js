@@ -96,6 +96,34 @@ describe('getEWFlags', () => {
     };
     expect(await getEWFlags({ org, site })).to.deep.equal({ 'ew.enabled': 'true' });
   });
+
+  it('reads the flags of an hlx6 site config that has only a flags sheet', async () => {
+    installFetch({ pingHlx6: true, body: JSON.stringify({ flags: [{ key: 'ew.enabled', value: 'true' }] }) });
+    expect(await getEWFlags({ org: 'flag-org5', site: 'flag-site5' })).to.deep.equal({ 'ew.enabled': 'true' });
+  });
+
+  it('ignores the rows of an hlx6 site config whose only sheet is not flags', async () => {
+    installFetch({ pingHlx6: true, body: JSON.stringify({ data: [{ key: 'ew.enabled', value: 'true' }] }) });
+    expect(await getEWFlags({ org: 'flag-org6', site: 'flag-site6' })).to.deep.equal({});
+  });
+
+  it('reads single-sheet flags of legacy org and site configs, site winning', async () => {
+    const flagsSheet = (data) => JSON.stringify({ ':type': 'sheet', ':sheetname': 'flags', data });
+    installFlagsByPath({
+      '/flag-site7/': flagsSheet([{ key: 'ew.enabled', value: 'false' }]),
+      '/flag-org7/': flagsSheet([{ key: 'ew.enabled', value: 'true' }, { key: 'ew.disableChat', value: 'true' }]),
+    });
+    const flags = await getEWFlags({ org: 'flag-org7', site: 'flag-site7' });
+    expect(flags).to.deep.equal({ 'ew.enabled': 'false', 'ew.disableChat': 'true' });
+  });
+
+  it('skips rows without a key', async () => {
+    installFlagsByPath({
+      '/flag-site8/': JSON.stringify({ flags: { data: [{ key: 'ew.enabled', value: 'true' }] } }),
+      '/flag-org8/': JSON.stringify({ ':type': 'sheet', ':sheetname': 'flags', data: [{}] }),
+    });
+    expect(await getEWFlags({ org: 'flag-org8', site: 'flag-site8' })).to.deep.equal({ 'ew.enabled': 'true' });
+  });
 });
 
 describe('isEWEnabled', () => {

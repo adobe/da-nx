@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import {
-  sheet2object, object2sheet, getFirstSheet, setPageTitle,
+  sheet2object, object2sheet, getFirstSheet, getSheetByName, setPageTitle,
 } from '../../../nx2/utils/utils.js';
 
 describe('sheet2object', () => {
@@ -99,6 +99,35 @@ describe('getFirstSheet', () => {
   it('returns undefined for null or empty input', () => {
     expect(getFirstSheet(null)).to.equal(undefined);
     expect(getFirstSheet({})).to.equal(undefined);
+  });
+});
+
+describe('getSheetByName', () => {
+  it('returns the data of a single sheet with that name', () => {
+    const json = { ':type': 'sheet', ':sheetname': 'flags', data: [{ key: 'a' }] };
+    expect(getSheetByName(json, 'flags')).to.deep.equal([{ key: 'a' }]);
+  });
+
+  it('returns undefined for a single sheet with another or no name', () => {
+    const data = [{ key: 'a' }];
+    expect(getSheetByName({ ':type': 'sheet', ':sheetname': 'data', data }, 'flags')).to.equal(undefined);
+    expect(getSheetByName({ ':type': 'sheet', data }, 'flags')).to.equal(undefined);
+  });
+
+  it('returns the named sheet of a multi-sheet', () => {
+    const json = {
+      ':type': 'multi-sheet',
+      ':names': ['data', 'flags'],
+      data: { data: [{ key: 'a' }] },
+      flags: { data: [{ key: 'b' }] },
+    };
+    expect(getSheetByName(json, 'flags')).to.deep.equal([{ key: 'b' }]);
+    expect(getSheetByName(json, 'library')).to.equal(undefined);
+  });
+
+  it('returns undefined for null or empty input', () => {
+    expect(getSheetByName(null, 'flags')).to.equal(undefined);
+    expect(getSheetByName({}, 'flags')).to.equal(undefined);
   });
 });
 
