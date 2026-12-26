@@ -1,5 +1,9 @@
 import { DA_ADMIN, HLX_ADMIN } from '../../../nx2/utils/utils.js';
+import { aem, daFetch, source } from '../../../nx2/utils/api.js';
 import { loadIms } from '../../../nx2/utils/ims.js';
+import {
+  checkSite, createVersion, getSource, saveSource,
+} from '../loc/utils/source.js';
 
 export function getDefaultData(page) {
   return {
@@ -249,33 +253,35 @@ async function getToken() {
   return token;
 }
 
-async function aemReq(type, page) {
-  const { org, repo, path } = getOrgSite(page.url);
+async function sendLegacy(type, { org, repo, path }) {
   const token = await getToken();
   const opts = { method: 'POST', headers: { Authorization: `Bearer ${token}` } };
-  const url = `${HLX_ADMIN}/${type}/${org}/${repo}/main${path}`;
-  const resp = await fetch(url, opts);
+  return fetch(`${HLX_ADMIN}/${type}/${org}/${repo}/main${path}`, opts);
+}
+
+async function aemReq(type, page) {
+  const { org, repo, path } = getOrgSite(page.url);
+  const send = type === 'live' ? aem.publish : aem.preview;
+  const resp = await checkSite(org, repo)
+    ? await send({ org, site: repo, path })
+    : await sendLegacy(type, { org, repo, path });
   if (!resp.ok) return { error: 'Error previewing doc.' };
   return resp.json();
 }
 
-async function getDaDetails(page, api = 'source') {
+function getDocPath(page) {
   const { org, repo, path } = getOrgSite(page.url);
-
-  const token = await getToken();
-  if (!token) return { error: 'Please login.' };
-
-  const opts = { headers: { Authorization: `Bearer ${token}` } };
-  const url = `${DA_ADMIN}/${api}/${org}/${repo}${path}.html`;
-
-  return { url, opts };
+  return `/${org}/${repo}${path}.html`;
 }
 
 export async function getIsAllowed(page) {
-  const { url, opts } = await getDaDetails(page, 'source');
+  const { org, repo } = getOrgSite(page.url);
+  const docPath = getDocPath(page);
 
   try {
-    const res = await fetch(url, { ...opts, method: 'HEAD' });
+    const res = await checkSite(org, repo)
+      ? await source.getMetadata(docPath)
+      : await daFetch({ url: `${DA_ADMIN}/source${docPath}`, opts: { method: 'HEAD' } });
 
     // We only care about 401 & 403. 404s could be net new pages.
     if (res.statusCode === 401 || res.statusCode === 403) return { ok: false };
@@ -287,30 +293,25 @@ export async function getIsAllowed(page) {
   return { ok: true };
 }
 
-async function saveDoc(url, opts, doc) {
-  const body = new FormData();
-
-  const html = doc.body.outerHTML;
-  const data = new Blob([html], { type: 'text/html' });
-  body.append('data', data);
-
-  opts.method = 'POST';
-  opts.body = body;
-
-  const resp = await fetch(url, opts);
+async function saveDoc(docPath, doc) {
+  const resp = await saveSource(docPath, doc.body.outerHTML);
   if (!resp.ok) return { error: 'Error saving to Experience Workspace.' };
   return resp.json();
 }
 
 async function saveVersion(page, expName) {
-  const { url, opts } = await getDaDetails(page, 'versionsource');
-  opts.method = 'POST';
-  opts.body = JSON.stringify({ label: `EXP: ${expName}` });
-  await fetch(url, opts);
+  try {
+    const resp = await createVersion(getDocPath(page), `EXP: ${expName}`);
+    if (resp.ok) return { ok: true };
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(e);
+  }
+  return { error: 'Published, but there was an error creating the version. Reload the page.' };
 }
 
-async function getDoc(url, opts) {
-  const resp = await fetch(url, opts);
+async function getDoc(docPath) {
+  const resp = await getSource(docPath);
   const html = !resp.ok ? '<body><header></header><main><div></div></main><footer></footer></body>' : await resp.text();
   return new DOMParser().parseFromString(html, 'text/html');
 }
@@ -325,9 +326,9 @@ function getExperimentRows(metaBlock) {
 }
 
 async function deleteMetadata(page) {
-  const { url, opts } = await getDaDetails(page);
+  const docPath = getDocPath(page);
 
-  const doc = await getDoc(url, opts);
+  const doc = await getDoc(docPath);
 
   const metaBlock = doc.querySelector('.metadata');
   if (!metaBlock) return { changed: false };
@@ -336,14 +337,14 @@ async function deleteMetadata(page) {
   if (!expRows.length) return { changed: false };
 
   expRows.forEach((row) => row.remove());
-  const saved = await saveDoc(url, opts, doc);
+  const saved = await saveDoc(docPath, doc);
   return { ...saved, changed: true };
 }
 
 async function saveMetadata(page, dom) {
-  const { url, opts } = await getDaDetails(page);
+  const docPath = getDocPath(page);
 
-  const doc = await getDoc(url, opts);
+  const doc = await getDoc(docPath);
 
   let metaBlock = doc.querySelector('.metadata');
   if (!metaBlock) {
@@ -354,7 +355,7 @@ async function saveMetadata(page, dom) {
 
   getExperimentRows(metaBlock).forEach((row) => row.remove());
   metaBlock.append(...dom);
-  const saved = await saveDoc(url, opts, doc);
+  const saved = await saveDoc(docPath, doc);
   return saved;
 }
 
@@ -380,7 +381,11 @@ async function previewAndPublish(page, details, setStatus, shouldPublish = false
     return null;
   }
   setStatus('Creating version.');
-  await saveVersion(page, details.name);
+  const version = await saveVersion(page, details.name);
+  if (version.error) {
+    setStatus(version.error, 'error');
+    return null;
+  }
 
   setStatus();
   return { status: 'ok' };
