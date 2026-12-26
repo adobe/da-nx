@@ -42,14 +42,21 @@ class NxExpView extends LitElement {
     this.requestUpdate();
   }
 
-  async handlePublish() {
-    this._status = { text: 'Publishing experiment.' };
-    this.details.status = 'active';
+  async saveExperiment(status, shouldPublish) {
     const setStatus = this.setStatus.bind(this);
-    const result = await saveDetails(this.page, this.details, setStatus);
+    const details = { ...this.details, status };
+    const result = await saveDetails(this.page, details, setStatus, shouldPublish);
+    if (!result) return;
+    this.details.status = status;
+    this.requestUpdate();
     if (result.status !== 'ok') return;
     const opts = { detail: { action: 'saved' }, bubbles: true, composed: true };
     this.dispatchEvent(new CustomEvent('action', opts));
+  }
+
+  async handlePublish() {
+    this._status = { text: 'Publishing experiment.' };
+    await this.saveExperiment('active');
   }
 
   async handleDelete() {
@@ -63,12 +70,7 @@ class NxExpView extends LitElement {
   }
 
   async handlePause() {
-    this.details.status = 'draft';
-    const setStatus = this.setStatus.bind(this);
-    const result = await saveDetails(this.page, this.details, setStatus, true);
-    if (result.status !== 'ok') return;
-    const opts = { detail: { action: 'saved' }, bubbles: true, composed: true };
-    this.dispatchEvent(new CustomEvent('action', opts));
+    await this.saveExperiment('draft', true);
   }
 
   async handleClick(action) {
@@ -92,6 +94,10 @@ class NxExpView extends LitElement {
     }
   }
 
+  get _isRunning() {
+    return this._status && this._status.type !== 'error';
+  }
+
   handleEdit() {
     const opts = { detail: { action: 'edit' }, bubbles: true, composed: true };
     const event = new CustomEvent('action', opts);
@@ -105,7 +111,7 @@ class NxExpView extends LitElement {
 
   renderEdit() {
     return html`
-      <button class="nx-action-button" @click=${this.handleEdit}>
+      <button class="nx-action-button" ?disabled=${this._isRunning} @click=${this.handleEdit}>
         <img src="${nx}/public/icons/S2_Icon_Edit_20_N.svg" width="20" height="20" />
         <span>Edit</span>
       </button>
@@ -114,7 +120,7 @@ class NxExpView extends LitElement {
 
   renderPause() {
     return html`
-      <button class="nx-action-button" @click=${() => this.handleClick('pause')}>
+      <button class="nx-action-button" ?disabled=${this._isRunning} @click=${() => this.handleClick('pause')}>
         <img src="${nx}/public/icons/S2_Icon_Pause_20_N.svg" width="20" height="20" />
         <span>Pause</span>
       </button>
@@ -146,7 +152,7 @@ class NxExpView extends LitElement {
           </div>
         </div>
         <div class="nx-exp-name-actions">
-          <button class="nx-action-button" @click=${() => this.handleClick('delete')}>
+          <button class="nx-action-button" ?disabled=${this._isRunning} @click=${() => this.handleClick('delete')}>
             <img src="${nx}/public/icons/S2_Icon_Delete_20_N.svg" width="20" height="20" />
             <span>Delete</span>
           </button>
@@ -200,7 +206,7 @@ class NxExpView extends LitElement {
         </ul>
       </div>
       <nx-exp-actions .status=${this._status}>
-        <sl-button ?disabled=${isActive} @click=${() => this.handleClick('publish')}>
+        <sl-button ?disabled=${isActive || this._isRunning} @click=${() => this.handleClick('publish')}>
           Publish
         </sl-button>
       </nx-exp-actions>
