@@ -38,4 +38,4 @@ All methods take a single object argument. Failures return `{ error, status }`; 
 | `updateSchedule({ name, approved, userId })` | `{ status, text }` from the snapshot scheduler |
 | `isRegistered()` | whether the site is registered with the scheduler |
 | `getPublishPermission({ path })` | whether the user can publish |
-| `getLaunchPermission()` | whether `snapshot.launch` is enabled in the org/site DA config (site overrides org) |
+| `getLaunchPermission()` | whether `snapshot.launch` is enabled in the org/site DA config (site overrides org). Helix 6 sites have their site config in `api.aem.live`; if it can't be read, the result is `false`. |

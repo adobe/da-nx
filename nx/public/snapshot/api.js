@@ -325,8 +325,28 @@ export function createSnapshotApi({
       const resp = await fetch(`${daOrigin}/config${path}/`);
       return resp.ok ? resp.json() : {};
     };
+    const loadHlx6Config = async () => {
+      try {
+        const { config, isHlx6 } = await import('../../../nx2/utils/api.js');
+        return await isHlx6(org, site, { fetch }) ? config : null;
+      } catch {
+        return null;
+      }
+    };
+    const fetchSiteConfig = async () => {
+      const hlx6Config = await loadHlx6Config();
+      if (!hlx6Config) return fetchConfig(`/${org}/${site}`);
+      const resp = await hlx6Config.get({ org, site, fetch });
+      if (resp.ok) {
+        const json = await resp.json();
+        const [firstSheet] = json[':names'] ?? [];
+        return firstSheet ? json[firstSheet] : json;
+      }
+      if (resp.status === 404) return {};
+      throw new Error(`Could not read the site config. Status: ${resp.status}`);
+    };
     return async () => {
-      cache.promise ??= Promise.all([`/${org}`, `/${org}/${site}`].map(fetchConfig));
+      cache.promise ??= Promise.all([fetchConfig(`/${org}`), fetchSiteConfig()]);
       const sheets = await cache.promise;
       return sheets.flatMap((json) => getFirstSheet(json) || [])
         .reduce((acc, { key, value }) => ({ ...acc, [key]: value }), {});
