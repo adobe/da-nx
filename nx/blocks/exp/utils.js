@@ -311,9 +311,18 @@ async function saveVersion(page, expName) {
 }
 
 async function getDoc(docPath) {
-  const resp = await getSource(docPath);
-  const html = !resp.ok ? '<body><header></header><main><div></div></main><footer></footer></body>' : await resp.text();
-  return new DOMParser().parseFromString(html, 'text/html');
+  try {
+    const resp = await getSource(docPath);
+    // A 404 could be a net new page.
+    if (resp.ok || resp.status === 404) {
+      const html = !resp.ok ? '<body><header></header><main><div></div></main><footer></footer></body>' : await resp.text();
+      return { doc: new DOMParser().parseFromString(html, 'text/html') };
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(e);
+  }
+  return { error: 'Error reading from Experience Workspace.' };
 }
 
 function getExperimentRows(metaBlock) {
@@ -328,7 +337,8 @@ function getExperimentRows(metaBlock) {
 async function deleteMetadata(page) {
   const docPath = getDocPath(page);
 
-  const doc = await getDoc(docPath);
+  const { doc, error } = await getDoc(docPath);
+  if (error) return { error };
 
   const metaBlock = doc.querySelector('.metadata');
   if (!metaBlock) return { changed: false };
@@ -344,7 +354,8 @@ async function deleteMetadata(page) {
 async function saveMetadata(page, dom) {
   const docPath = getDocPath(page);
 
-  const doc = await getDoc(docPath);
+  const { doc, error } = await getDoc(docPath);
+  if (error) return { error };
 
   let metaBlock = doc.querySelector('.metadata');
   if (!metaBlock) {
@@ -394,6 +405,10 @@ async function previewAndPublish(page, details, setStatus, shouldPublish = false
 export async function deleteExperiment(page, details, setStatus, shouldPublish) {
   setStatus('Writing metadata.');
   const result = await deleteMetadata(page);
+  if (result.error) {
+    setStatus(result.error, 'error');
+    return null;
+  }
 
   if (!result.changed) {
     return { status: 'ok' };
