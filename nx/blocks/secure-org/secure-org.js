@@ -78,6 +78,7 @@ class SecureOrg extends LitElement {
     this._saving = true;
     this._actionText = 'Updating';
     await saveConfig(this._org, this._user.email, this._existingConfig);
+    window.location.reload(true);
   }
 
   handleCheck() {
