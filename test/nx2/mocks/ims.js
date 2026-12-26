@@ -4,6 +4,7 @@ let _userId = 'test-user@AdobeID';
 let _imsClientId = 'test-client';
 let _displayName = 'Test User';
 let _email = 'test-user@adobe.com';
+let _emailVerified;
 let _io = { user: { avatar: 'https://example.com/avatar.png' } };
 let _orgs = { data: [] };
 let _ownerOrg;
@@ -14,7 +15,7 @@ let _rejectError;
 export const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
 
 export function setMockIms({
-  token, anonymous, userId, displayName, email, io, orgs,
+  token, anonymous, userId, displayName, email, emailVerified, io, orgs,
   ownerOrg, tenantId, projectedProductContext, imsClientId, rejectError,
 } = {}) {
   if (token !== undefined) _accessToken = token;
@@ -23,6 +24,7 @@ export function setMockIms({
   if (imsClientId !== undefined) _imsClientId = imsClientId;
   if (displayName !== undefined) _displayName = displayName;
   if (email !== undefined) _email = email;
+  if (emailVerified !== undefined) _emailVerified = emailVerified;
   if (io !== undefined) _io = io;
   if (orgs !== undefined) _orgs = orgs;
   if (ownerOrg !== undefined) _ownerOrg = ownerOrg;
@@ -38,6 +40,7 @@ export function resetMockIms() {
   _imsClientId = 'test-client';
   _displayName = 'Test User';
   _email = 'test-user@adobe.com';
+  _emailVerified = undefined;
   _io = { user: { avatar: 'https://example.com/avatar.png' } };
   _orgs = { data: [] };
   _ownerOrg = undefined;
@@ -56,6 +59,7 @@ export const loadIms = async () => {
     imsClientId: _imsClientId,
     displayName: _displayName,
     email: _email,
+    emailVerified: _emailVerified,
     ownerOrg: _ownerOrg,
     tenantId: _tenantId,
     projectedProductContext: _projectedProductContext,
