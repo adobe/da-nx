@@ -48,8 +48,10 @@ export async function loadConfig(org) {
   const result = { status: resp.status };
 
   if (!resp.ok) {
-    if (resp.status === 403 && resp.status === 401) {
+    if (resp.status === 403 || resp.status === 401) {
       result.message = 'You are not authorized to change this organization.';
+    } else if (resp.status !== 404) {
+      result.message = 'Could not load the config of this organization. Please try again.';
     }
   } else {
     const json = await resp.json();
@@ -59,15 +61,37 @@ export async function loadConfig(org) {
   return result;
 }
 
-export async function saveConfig(org, email, existingConfig) {
+export function hasPermissions(json) {
+  return !!json?.permissions || json?.[':sheetname'] === 'permissions';
+}
+
+function addPermissions(config, permissions) {
+  const { ':sheetname': name = 'data', ':type': _, ':private': priv, ...sheet } = config;
+  // The rows of a single sheet are at the top level
+  const sheets = Array.isArray(config.data)
+    ? { [name]: sheet, ':names': [name], ...(priv && { ':private': priv }) }
+    : config;
+
+  return {
+    ':version': 3,
+    ...sheets,
+    permissions,
+    ':names': [...(sheets[':names'] ?? []), 'permissions'],
+    ':type': 'multi-sheet',
+  };
+}
+
+export async function saveConfig(org, email) {
+  // The config may have changed since the org was loaded
+  const { message, json } = await loadConfig(org);
+  if (message || hasPermissions(json)) return;
+
   const defConfigStr = DEF_CONFIG.replaceAll('{{EMAIL}}', email);
   const defConfig = JSON.parse(defConfigStr);
-
-  // Preserve the existing config
-  if (existingConfig?.data) defConfig.data = existingConfig;
+  const config = json ? addPermissions(json, defConfig.permissions) : defConfig;
 
   const body = new FormData();
-  body.append('config', JSON.stringify(defConfig));
+  body.append('config', JSON.stringify(config));
 
   await fetchConfig(org, body);
 }
