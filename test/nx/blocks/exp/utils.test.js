@@ -162,6 +162,12 @@ describe('Experimentation calls', () => {
         return saveDetails(page, getDetails(page), setStatus);
       };
 
+      const remove = async (respondTo) => {
+        installFetch(respondTo);
+        const { page } = setPage(opts);
+        return deleteExperiment(page, getDetails(page), setStatus, true);
+      };
+
       it('are shown when the version is not saved', async () => {
         const result = await save(respondWith(isVersion, () => new Response('', { status: 410 })));
         expect(result).to.equal(null);
@@ -172,6 +178,43 @@ describe('Experimentation calls', () => {
         const result = await save(respondWith(isVersion, () => { throw new TypeError('Failed to fetch'); }));
         expect(result).to.equal(null);
         expect(statuses.at(-1)).to.equal('error: Published, but there was an error creating the version. Reload the page.');
+      });
+
+      const isRead = ({ method }) => method === 'GET';
+      const readFailures = [
+        { title: 'answers 500', response: () => new Response('', { status: 500 }) },
+        { title: 'answers 403', response: () => new Response('', { status: 403 }) },
+        { title: 'throws', response: () => { throw new TypeError('Failed to fetch'); } },
+      ];
+
+      readFailures.forEach(({ title, response }) => {
+        it(`are shown when reading the page ${title}, and nothing is saved`, async () => {
+          const result = await save(respondWith(isRead, response));
+          expect(result).to.equal(null);
+          expect(statuses.at(-1)).to.equal('error: Error reading from Experience Workspace.');
+          expect(calls.length).to.equal(1);
+        });
+
+        it(`are shown when deleting and reading the page ${title}, and nothing is saved`, async () => {
+          const result = await remove(respondWith(isRead, response));
+          expect(result).to.equal(null);
+          expect(statuses.at(-1)).to.equal('error: Error reading from Experience Workspace.');
+          expect(calls.length).to.equal(1);
+        });
+      });
+
+      it('are not shown for a page that does not exist yet', async () => {
+        const result = await save(respondWith(isRead, () => new Response('', { status: 404 })));
+        expect(result).to.deep.equal({ status: 'ok' });
+        expect(calls.length).to.equal(5);
+      });
+
+      it('are shown when the page is not saved after a delete, and nothing is previewed', async () => {
+        const isSave = ({ method, url }) => method === 'POST' && url.endsWith('/page.html');
+        const result = await remove(respondWith(isSave, () => new Response('', { status: 403 })));
+        expect(result).to.equal(null);
+        expect(statuses.at(-1)).to.equal('error: Error saving to Experience Workspace.');
+        expect(calls.length).to.equal(2);
       });
 
       it('are shown when the page is not saved, and nothing is previewed', async () => {
