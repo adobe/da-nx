@@ -4,7 +4,9 @@ import { createSnapshotApi } from '../../nx/public/snapshot/api.js';
 
 const BASE = 'https://admin.hlx.page/snapshot/org/site/main';
 const DA = 'https://admin.da.live';
+const AEM_API = 'https://api.aem.live';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const launch = (value) => [{ key: 'snapshot.launch', value }];
 
 describe('Public snapshot API', () => {
   let fetch;
@@ -21,6 +23,7 @@ describe('Public snapshot API', () => {
       fetch, org: 'org', site: 'site', pollInterval: 0, ...extra,
     });
   };
+  const configReads = () => fetch.args.map(([url]) => url).filter((url) => url.includes('/config/'));
 
   it('requires a fetch function', () => {
     expect(() => createSnapshotApi({ org: 'org', site: 'site' })).to.throw(TypeError);
@@ -190,6 +193,68 @@ describe('Public snapshot API', () => {
     });
     expect(await api.getLaunchPermission()).to.equal(false);
     expect(await api.getLaunchPermission()).to.equal(false);
-    expect(fetch.callCount).to.equal(2);
+    expect(configReads()).to.have.length(2);
+  });
+
+  it('reads the site config from daOrigin when the site is not on Helix 6', async () => {
+    const daOrigin = 'https://da.example';
+    const api = create(async (url) => {
+      if (url !== `${daOrigin}/config/org/legacy-config/`) return json({});
+      return json({ data: { data: launch('true') }, flags: { data: [] }, ':type': 'multi-sheet' });
+    }, { site: 'legacy-config', daOrigin });
+    expect(await api.getLaunchPermission()).to.equal(true);
+    expect(configReads()).to.deep.equal([
+      `${daOrigin}/config/org/`, `${daOrigin}/config/org/legacy-config/`,
+    ]);
+  });
+
+  it('reads the site config from daOrigin when the Helix 6 check fails', async () => {
+    const api = create(async (url) => {
+      if (url.includes('/ping/')) throw new TypeError('Failed to fetch');
+      return json({ data: launch(url.endsWith('/org/failed-ping/') ? 'true' : 'false') });
+    }, { site: 'failed-ping' });
+    expect(await api.getLaunchPermission()).to.equal(true);
+    expect(configReads()).to.deep.equal([`${DA}/config/org/`, `${DA}/config/org/failed-ping/`]);
+  });
+
+  describe('launch permission on Helix 6 sites', () => {
+    const createHlx6 = ({ site, siteConfig, orgValue = 'true' }) => create(async (url) => {
+      if (url.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      if (url === `${DA}/config/org/`) return json({ data: launch(orgValue) });
+      if (url === `${AEM_API}/org/sites/${site}/config/editor/da.json`) return siteConfig;
+      return new Response('', { status: 404 });
+    }, { site });
+
+    afterEach(() => localStorage.removeItem('hlx6-upgrade'));
+
+    it('reads the site config from the AEM API and the org config from DA', async () => {
+      const siteConfig = json({ data: launch('true') });
+      const api = createHlx6({ site: 'hlx6-single', siteConfig, orgValue: 'false' });
+      expect(await api.getLaunchPermission()).to.equal(true);
+      expect(await api.getLaunchPermission()).to.equal(true);
+      expect(configReads()).to.deep.equal([
+        `${DA}/config/org/`, `${AEM_API}/org/sites/hlx6-single/config/editor/da.json`,
+      ]);
+    });
+
+    it('lets the first of several sheets override the org config', async () => {
+      const siteConfig = json({ data: launch('false'), flags: launch('true') });
+      const api = createHlx6({ site: 'hlx6-multi', siteConfig });
+      expect(await api.getLaunchPermission()).to.equal(false);
+    });
+
+    it('uses the org config when the site has no config', async () => {
+      const siteConfig = new Response('', { status: 404 });
+      const api = createHlx6({ site: 'hlx6-none', siteConfig });
+      expect(await api.getLaunchPermission()).to.equal(true);
+      expect(configReads()).to.include(`${AEM_API}/org/sites/hlx6-none/config/editor/da.json`);
+    });
+
+    it('denies the launch permission when the site config cannot be read', async () => {
+      const denied = createHlx6({ site: 'hlx6-denied', siteConfig: new Response('', { status: 401 }) });
+      expect(await denied.getLaunchPermission()).to.equal(false);
+      const failing = createHlx6({ site: 'hlx6-failing', siteConfig: new Response('', { status: 500 }) });
+      expect(await failing.getLaunchPermission()).to.equal(false);
+    });
   });
 });

@@ -1520,6 +1520,21 @@ describe('api.js', () => {
       expect(last.body.get('config')).to.equal('{"foo":"bar"}');
     });
 
+    it('config.get pings and reads through a given fetch', async () => {
+      const hlx6 = makeOrgSite({ hlx6: true });
+      const legacy = makeOrgSite();
+      await config.get(`/${hlx6.org}/${hlx6.site}`, { fetch: sdkFetch });
+      await config.get(`/${legacy.org}/${legacy.site}`, { fetch: sdkFetch });
+      await config.get({ org: legacy.org, fetch: sdkFetch });
+      expect(calls.map((c) => new URL(c.url).pathname)).to.deep.equal([
+        `/${hlx6.org}/sites/${hlx6.site}/config/editor/da.json`,
+        `/ping/${legacy.org}/${legacy.site}`,
+        `/config/${legacy.org}/${legacy.site}/`,
+        `/config/${legacy.org}/`,
+      ]);
+      expect(authHeaders()).to.deep.equal(Array(4).fill('Bearer sdk-token'));
+    });
+
     it('config.get on hlx6 converts the simple AEM_API response into sheet format', async () => {
       const { org: o, site: s } = makeOrgSite({ hlx6: true });
       restoreFetch();
