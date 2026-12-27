@@ -130,7 +130,9 @@ function takeTracked(input) {
   if (!pathname.endsWith(PLAIN_SUFFIX)) return null;
   const path = pathname.slice(0, -PLAIN_SUFFIX.length);
   const indices = pending.get(path);
-  return indices?.length ? { index: indices.shift(), path } : null;
+  if (!indices?.length) return null;
+  // Keep the last index: the page's own first load may still request the same fragment.
+  return { index: indices.length > 1 ? indices.shift() : indices[0], path };
 }
 
 export function installFragmentFetch() {
