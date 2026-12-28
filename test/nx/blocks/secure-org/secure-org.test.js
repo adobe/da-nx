@@ -62,4 +62,20 @@ describe('secure-org block', () => {
     expect(setup).to.equal(false);
     expect(alert).to.equal('Could not load the config of this organization. Please try again.');
   });
+
+  it('keeps the setup open when the config could not be saved', async () => {
+    await load({ status: 404 });
+    window.fetch = async (_, { method }) => new Response(null, { status: method === 'POST' ? 503 : 404 });
+    const cmp = el.querySelector('nx-secure-org');
+    cmp.shadowRoot.querySelector('#authorize').click();
+    await cmp.updateComplete;
+    const button = cmp.shadowRoot.querySelector('.config-preview sl-button');
+    button.click();
+    for (let i = 0; i < 50 && !cmp.shadowRoot.querySelector('.nx-alert'); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
+    expect(cmp.shadowRoot.querySelector('.nx-alert p').textContent).to.equal('Could not save the config of this organization. Please try again.');
+    expect(button.disabled).to.equal(false);
+    expect(button.textContent).to.equal('Update config');
+  });
 });

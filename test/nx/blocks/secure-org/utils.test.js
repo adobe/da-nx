@@ -112,5 +112,21 @@ describe('secure-org utils', () => {
       restoreFetch();
       expect(await save({ status: 403 })).to.deep.equal([]);
     });
+
+    [
+      [403, 'You are not authorized to change this organization.'],
+      [503, 'Could not save the config of this organization. Please try again.'],
+    ].forEach(([status, message]) => {
+      it(`says why the config was not saved on a ${status}`, async () => {
+        installFetch();
+        window.fetch = async (_, { method }) => new Response('{}', { status: method === 'POST' ? status : 200 });
+        expect(await saveConfig('org', EMAIL)).to.deep.equal({ message });
+      });
+    });
+
+    it('returns no message when the config was saved', async () => {
+      installFetch();
+      expect((await saveConfig('org', EMAIL)).message).to.equal(undefined);
+    });
   });
 });
