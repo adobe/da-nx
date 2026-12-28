@@ -111,7 +111,7 @@ describe('quick-edit portal source', () => {
       installFetch({ pingHlx6: true });
       const sourceFetch = window.fetch;
       window.fetch = async (url, opts) => {
-        if (url.includes('/status/')) return new Response('', { status: 429 });
+        if (url.includes('/status/')) return new Response('', { status: 503 });
         return sourceFetch(url, opts);
       };
       let message;
@@ -120,7 +120,23 @@ describe('quick-edit portal source', () => {
       } catch (error) {
         message = error.message;
       }
-      expect(message).to.equal('Could not read the permissions (429)');
+      expect(message).to.equal('Could not read the permissions (503)');
+    });
+
+    it('waits as long as a rate limited hlx6 status asks before it reads the permissions again', async () => {
+      installFetch({ pingHlx6: true, body: '{ "preview": { "permissions": ["read", "write"] } }' });
+      const sourceFetch = window.fetch;
+      const times = [];
+      window.fetch = async (url, opts) => {
+        if (!url.includes('/status/')) return sourceFetch(url, opts);
+        times.push(Date.now());
+        if (times.length > 1) return sourceFetch(url, opts);
+        return new Response('', { status: 429, headers: { 'retry-after': '0.5' } });
+      };
+      const { permissions } = await loadDocSource({ ...makeOrgSite(), pathname: '/page' });
+      expect(permissions).to.deep.equal(['read', 'write']);
+      expect(times.length).to.equal(2);
+      expect(times[1] - times[0]).to.be.at.least(490);
     });
 
     it('uses the da-admin source url on legacy sites', async () => {
