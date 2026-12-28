@@ -727,9 +727,11 @@ export const getAemSiteToken = (() => {
     const { accessToken } = await loadIms();
     const { token } = accessToken;
 
+    const hlx6 = await isHlx6(org, site);
     const body = JSON.stringify({ org, site, accessToken: token });
     const opts = { method: 'POST', body, headers: { 'Content-Type': 'application/json' } };
-    const resp = await fetch(`${HLX_ADMIN}/auth/adobe/exchange`, opts);
+    if (hlx6) opts.headers.Authorization = `Bearer ${token}`;
+    const resp = await fetch(`${hlx6 ? AEM_API : HLX_ADMIN}/auth/adobe/exchange`, opts);
     if (!resp.ok) return { error: `Error fetch AEM Site Token ${resp.status}` };
     return resp.json();
   };

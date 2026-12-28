@@ -227,6 +227,23 @@ describe('aem-preview-publish.js', () => {
       expect(hrefs.prod.href).to.equal('https://live.example/page');
       expect(sharedCalls.map((c) => c.url)).to.deep.equal([`${AEM_API}/${org}/sites/${site}/sidekick`]);
     });
+
+    it('returns null without a sidekick request when the hlx6 check fails', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      const savedFetch = window.fetch;
+      const urls = [];
+      window.fetch = async (url) => {
+        urls.push(url);
+        throw new TypeError('Failed to fetch');
+      };
+
+      const hrefs = await getAemHrefs(`/${org}/${site}/page`);
+      window.fetch = savedFetch;
+
+      expect(hrefs).to.be.null;
+      expect(urls).to.deep.equal([`${HLX_ADMIN}/ping/${org}/${site}`]);
+    });
   });
 
   describe('runAemPreviewOrPublish', () => {
