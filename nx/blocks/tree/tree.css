@@ -28,6 +28,15 @@ form {
   display: block;
 }
 
+.failed-folders {
+  margin-bottom: var(--s2-spacing-400, var(--spacing-400));
+}
+
+.failed-folders p {
+  margin-top: 0;
+  color: var(--s2-red-900);
+}
+
 ul {
   list-style: none;
   margin: 0;
