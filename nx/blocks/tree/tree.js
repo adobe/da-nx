@@ -55,12 +55,12 @@ class NxBulk extends LitElement {
     }
 
     this._time = undefined;
-    this._failed = undefined;
     this._canSubmit = false;
     const data = new FormData(e.target);
     const { path } = Object.fromEntries(data);
     if (!path) return;
     this._files = [];
+    this._failed = undefined;
     const callback = this.pushFile.bind(this);
     const {
       results, getDuration, cancelCrawl, getListErrors,
@@ -73,7 +73,7 @@ class NxBulk extends LitElement {
       this._canSubmit = true;
       clearInterval(getTime);
       this._time = getDuration();
-      this._failed = getListErrors();
+      if (this.cancelCrawl === cancelCrawl) this._failed = getListErrors();
     });
   }
 
