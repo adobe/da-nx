@@ -498,7 +498,7 @@ const resp = await daFetch({
 });
 ```
 
-The API limits each Helix 6 site to 10 requests per second and answers 429 for 60 s above that. So `daFetch` paces the requests to a Helix 6 site on the API (`/{org}/sites/{site}/…`), whichever namespace method sends them:
+The API limits each Helix 6 site to 30 source reads per second and 10 requests per second on everything else, averaged over about 10 s. Source reads, source writes and each other part of the API (`status`, `preview`, `config`) count separately, and a part answers 429 for 60 s above its limit. So `daFetch` paces the requests to a Helix 6 site on the API (`/{org}/sites/{site}/…`), whichever namespace method sends them:
 
 - every request in the document to the same site shares one pace: 5 starts per second, 4 in flight.
 - a `fetch` passed to `daFetch` (or to a namespace method) goes through the same pace.

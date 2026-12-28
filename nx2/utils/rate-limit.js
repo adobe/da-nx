@@ -1,4 +1,5 @@
-// The API allows 10 req/s per site over 10 s, then 429s for 60 s: pace at half, slow down near it.
+// The API allows 30 source reads/s and 10 other req/s per site over 10 s, then 429s for 60 s:
+// pace at half of 10, slow down near it.
 const RATE = 5;
 const MAX_IN_FLIGHT = 4;
 const PAUSE_MS = 60000;
