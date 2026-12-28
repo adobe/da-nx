@@ -1,6 +1,7 @@
 import {
   daFetch, isHlx6, source, status,
 } from '../../../../nx2/utils/api.js';
+import { getSiteLimiter, withRetry } from '../../../../nx2/utils/rate-limit.js';
 import { AEM_API, DA_ADMIN } from '../../../../nx2/utils/utils.js';
 
 export async function checkSite(org, site) {
@@ -28,7 +29,8 @@ export async function getInitSite(config) {
 const getDocPath = (pathname) => (pathname.endsWith('/') ? `${pathname}index.html` : `${pathname}.html`);
 
 async function getHlx6Permissions({ org, site, pathname }) {
-  const resp = await status.get({ org, site, path: pathname, opts: { cache: 'no-store' } });
+  const read = () => status.get({ org, site, path: pathname, opts: { cache: 'no-store' } });
+  const resp = await withRetry(read, { limit: await getSiteLimiter({ org, site }) });
   if (!resp.ok) throw new Error(`Could not read the permissions (${resp.status})`);
   const { preview } = await resp.json();
   return preview?.permissions ?? ['read'];
