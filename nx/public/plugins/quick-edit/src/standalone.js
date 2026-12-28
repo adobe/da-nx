@@ -8,7 +8,9 @@ export function isStandaloneShell(href) {
 
 export function getQuickEditPortalSrc(href, { bootstrap = false } = {}) {
   const url = new URL(href);
-  const ref = url.searchParams.get('quick-edit');
+  let ref = url.searchParams.get('quick-edit');
+  // The da.live portal does not accept localhost, so local pages use the main branch portal.
+  if ((!ref || ref === 'on') && url.hostname === 'localhost') ref = 'main';
   const portalUrl = new URL(!ref || ref === 'on'
     ? 'https://da.live/plugins/quick-edit'
     : 'https://main--da-live--adobe.aem.live/plugins/quick-edit');

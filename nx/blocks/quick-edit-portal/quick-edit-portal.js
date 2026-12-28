@@ -5,6 +5,7 @@ import {
   updateDocument, updateCursors, updateState, handleUndoRedo, getEditor, handleCursorMove,
 } from './src/render.js';
 import { handleImageReplace } from './src/images.js';
+import { getOriginScope, isPreviewHost, isSiteInScope } from './src/origin.js';
 import { MESSAGE_TYPES } from '../../utils/message-types.js';
 
 function onMessage(e, ctx) {
@@ -78,6 +79,12 @@ export default async function decorate(el) {
       if (!owner || !repo) {
         return;
       }
+
+      const scope = getOriginScope(e.origin);
+      const isAllowed = scope
+        ? isSiteInScope(scope, owner, repo)
+        : await isPreviewHost({ origin: e.origin, org: owner, site: repo });
+      if (!isAllowed) return;
 
       ctx.owner = owner;
       ctx.repo = repo;
