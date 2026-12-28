@@ -2,19 +2,22 @@ import { expect } from '@esm-bundle/chai';
 import '../../../../nx/blocks/importer/importer.js';
 import { importAll } from '../../../../nx/blocks/importer/index.js';
 import { AEM_API, DA_ADMIN } from '../../../../nx2/utils/utils.js';
-import { callsTo, installFetch, restoreFetch } from '../../../nx2/mocks/fetch.js';
+import { calls, installFetch, restoreFetch } from '../../../nx2/mocks/fetch.js';
 
 const TOO_LARGE = 'File is too large for the target site.';
+
+const isSave = (url) => url.toString().includes('/source/');
 
 function serve({ saveStatus, pingHlx6 = true }) {
   installFetch({ pingHlx6 });
   const recorded = window.fetch;
   window.fetch = async (url, opts) => {
     const resp = await recorded(url, opts);
-    const isSave = [AEM_API, DA_ADMIN].some((origin) => url.toString().startsWith(origin));
-    return isSave ? new Response('', { status: saveStatus }) : resp;
+    return isSave(url) ? new Response('', { status: saveStatus }) : resp;
   };
 }
+
+const savedTo = () => calls.filter(({ url }) => isSave(url)).map(({ url }) => url);
 
 async function importFile(toRepo, href = 'https://main--site--org.aem.page/big.pdf') {
   const url = new URL(href);
@@ -48,7 +51,7 @@ describe('Importer', () => {
     serve({ saveStatus: 413 });
     const url = await importFile('importer-large');
 
-    expect(callsTo(AEM_API).length).to.equal(1);
+    expect(savedTo()).to.deep.equal([`${AEM_API}/org/sites/importer-large/source/big.pdf`]);
     expect(url.status).to.equal(413);
     expect(url.error).to.equal(TOO_LARGE);
   });
@@ -57,7 +60,7 @@ describe('Importer', () => {
     serve({ saveStatus: 413, pingHlx6: false });
     const url = await importFile('importer-legacy');
 
-    expect(callsTo(DA_ADMIN).length).to.equal(1);
+    expect(savedTo()).to.deep.equal([`${DA_ADMIN}/source/org/importer-legacy/big.pdf`]);
     expect(url.status).to.equal(413);
     expect(url.error).to.equal(TOO_LARGE);
   });
@@ -66,11 +69,11 @@ describe('Importer', () => {
     serve({ saveStatus: 201 });
     const saved = await importFile('importer-saved');
     restoreFetch();
-    serve({ saveStatus: 429 });
-    const busy = await importFile('importer-busy');
+    serve({ saveStatus: 403 });
+    const denied = await importFile('importer-denied');
 
     expect([saved.status, saved.error]).to.deep.equal([201, undefined]);
-    expect([busy.status, busy.error]).to.deep.equal([429, undefined]);
+    expect([denied.status, denied.error]).to.deep.equal([403, undefined]);
   });
 
   it('shows the reason under the URL in the error list', async () => {
