@@ -86,7 +86,10 @@ function indexInserted(records) {
       const path = el.getAttribute('data-fragment');
       const source = findSource(record, path);
       const outer = source ? null : findOuterFragment(record, path);
-      if (!source && !outer) return;
+      if (!source && !outer) {
+        if (!record.target.closest?.('main')) setIndex(el, null);
+        return;
+      }
       setIndex(el, source ? source.getIndex() : outer.getAttribute('data-block-index'));
       if (source) loaded.add(source);
     });
