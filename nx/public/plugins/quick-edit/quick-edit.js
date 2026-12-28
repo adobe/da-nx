@@ -85,6 +85,7 @@ async function setBody(body, rerenderScope, ctx) {
 
 function handleReady(e, ctx) {
   ctx.initialized = true;
+  if (e.data.payload?.canWrite === false) ctx.readOnly = true;
 }
 
 function onMessage(e, ctx) {
