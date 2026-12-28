@@ -143,6 +143,23 @@ describe('fragment fetch tagging', () => {
       expect(indices()).to.deep.equal(['2', '30']);
     });
 
+    it('leaves a copy outside main untagged', async () => {
+      const [link] = render(bareLink(30));
+      await loadLink(link);
+      const footer = document.createElement('footer');
+      footer.innerHTML = '<div><a href="/fragments/promo">p</a></div>';
+      document.body.append(footer);
+      try {
+        const fragment = await load('/fragments/promo');
+        footer.firstElementChild.replaceWith(...fragment.children);
+        await settle();
+        expect(indices()).to.deep.equal(['30']);
+        expect(footer.querySelector('h2').hasAttribute('data-block-index')).to.equal(false);
+      } finally {
+        footer.remove();
+      }
+    });
+
     it('follows content inserted before its source is removed', async () => {
       const [first, second] = render(`<div>${fragmentBlock(2)}</div>${bareLink(30)}`);
       await loadLink(second);
