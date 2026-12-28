@@ -182,6 +182,7 @@ async function importUrl(url, findFragmentsFlag, liveDomain, setProcessed) {
     }
 
     url.status = await saveAllToDa(url, content);
+    if (url.status === 413) url.error = 'File is too large for the target site.';
     setProcessed();
   } catch (e) {
     if (!url.status) url.status = 'error';
