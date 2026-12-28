@@ -12,28 +12,44 @@ function serve(lists, { pingHlx6 = true } = {}) {
   window.fetch = async (url, opts) => {
     const list = lists[url.toString()];
     if (!list) return recorded(url, opts);
+    if (list === 'hang') return new Promise(() => {});
     return Array.isArray(list) ? new Response(JSON.stringify(list)) : new Response('', { status: list });
   };
 }
 
-async function crawlTree(path) {
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function addTree() {
   const el = document.createElement('nx-tree');
   document.body.append(el);
   await el.updateComplete;
-  const { shadowRoot } = el;
+  return el;
+}
+
+function submit({ shadowRoot }, path) {
   shadowRoot.querySelector('input').value = path;
   shadowRoot.querySelector('.da-btn-primary').click();
-  while (!el._canSubmit) {
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((resolve) => { setTimeout(resolve, 10); });
-  }
+}
+
+async function readTree(el) {
   await el.updateComplete;
+  const { shadowRoot } = el;
   const alert = shadowRoot.querySelector('[role="alert"]');
   return {
     title: shadowRoot.querySelector('h2').textContent,
     alert: alert?.textContent.trim(),
     folders: [...shadowRoot.querySelectorAll('.failed-folders li')].map((li) => li.textContent.trim()),
   };
+}
+
+async function crawlTree(path) {
+  const el = await addTree();
+  submit(el, path);
+  while (!el._canSubmit) {
+    // eslint-disable-next-line no-await-in-loop
+    await wait(10);
+  }
+  return { el, ...await readTree(el) };
 }
 
 describe('Traverse', () => {
@@ -76,5 +92,38 @@ describe('Traverse', () => {
     expect(title).to.equal('Files - 1');
     expect(alert).to.equal("The list is incomplete: 1 folder couldn't be read.");
     expect(folders).to.deep.equal(['/org/tree-legacy/a (403)']);
+  });
+
+  it('keeps the alert when an empty path is submitted', async () => {
+    serve({ [`${AEM_API}/org/sites/tree-empty/source/`]: 429 });
+    const { el } = await crawlTree('/org/tree-empty');
+
+    submit(el, '');
+    const { alert } = await readTree(el);
+
+    expect(alert).to.equal("The list is incomplete: 1 folder couldn't be read. The site is busy, try again in a minute.");
+  });
+
+  it('shows no alert for a crawl that was cancelled', async () => {
+    const source = `${AEM_API}/org/sites/tree-cancel/source`;
+    const big = Array.from({ length: 30 }, (_, i) => `f${i}`);
+    serve({
+      [`${source}/big/`]: big.map(folder),
+      ...Object.fromEntries(big.map((name) => [`${source}/big/${name}/`, 'hang'])),
+      [`${source}/big/f29/`]: 429,
+      [`${source}/small/`]: [page],
+    });
+    const el = await addTree();
+    submit(el, '/org/tree-cancel/big');
+    await wait(100);
+    el.shadowRoot.querySelector('form .da-btn-secondary').click();
+    await el.updateComplete;
+
+    submit(el, '/org/tree-cancel/small');
+    await wait(600);
+    const { title, alert } = await readTree(el);
+
+    expect(title).to.equal('Files - 1');
+    expect(alert).to.equal(undefined);
   });
 });
