@@ -10,6 +10,7 @@ import {
   formatAemPreviewPublishError,
   getAemBranch,
   getAemBranchHref,
+  getAemHrefs,
   requestAemRole,
   runAemPreviewOrPublish,
 } from '../../../nx2/utils/aem-preview-publish.js';
@@ -191,6 +192,40 @@ describe('aem-preview-publish.js', () => {
       const result = await requestAemRole(org, site, 'preview');
       expect(result.message[0]).to.equal('Could not request permissions.');
       expect(result.message[1]).to.equal('Please notify your administrator.');
+    });
+  });
+
+  describe('getAemHrefs', () => {
+    const body = JSON.stringify({ previewHost: 'preview.example', liveHost: 'live.example' });
+
+    afterEach(() => restoreFetchOnce());
+
+    it('reads the sidekick hosts from HLX_ADMIN on legacy', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      installFetchOnce({ body });
+
+      const hrefs = await getAemHrefs(`/${org}/${site}/page`);
+
+      expect(hrefs.preview.href).to.equal('https://preview.example/page');
+      expect(hrefs.prod.href).to.equal('https://live.example/page');
+      expect(sharedCalls.map((c) => c.url)).to.deep.equal([
+        `${HLX_ADMIN}/ping/${org}/${site}`,
+        `${HLX_ADMIN}/sidekick/${org}/${site}/main/config.json`,
+      ]);
+    });
+
+    it('reads the sidekick hosts from AEM_API on hlx6', async () => {
+      const org = uniq('org');
+      const site = uniq('site');
+      flagHlx6(org, site);
+      installFetchOnce({ body });
+
+      const hrefs = await getAemHrefs(`/${org}/${site}/page`);
+
+      expect(hrefs.preview.href).to.equal('https://preview.example/page');
+      expect(hrefs.prod.href).to.equal('https://live.example/page');
+      expect(sharedCalls.map((c) => c.url)).to.deep.equal([`${AEM_API}/${org}/sites/${site}/sidekick`]);
     });
   });
 
