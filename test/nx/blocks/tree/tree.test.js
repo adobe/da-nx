@@ -13,7 +13,8 @@ function serve(lists, { pingHlx6 = true } = {}) {
     const list = lists[url.toString()];
     if (!list) return recorded(url, opts);
     if (list === 'hang') return new Promise(() => {});
-    return Array.isArray(list) ? new Response(JSON.stringify(list)) : new Response('', { status: list });
+    if (Array.isArray(list)) return new Response(JSON.stringify(list));
+    return new Response('', { status: list, headers: { 'retry-after': '0.01' } });
   };
 }
 
@@ -95,13 +96,13 @@ describe('Traverse', () => {
   });
 
   it('keeps the alert when an empty path is submitted', async () => {
-    serve({ [`${AEM_API}/org/sites/tree-empty/source/`]: 429 });
+    serve({ [`${AEM_API}/org/sites/tree-empty/source/`]: 403 });
     const { el } = await crawlTree('/org/tree-empty');
 
     submit(el, '');
     const { alert } = await readTree(el);
 
-    expect(alert).to.equal("The list is incomplete: 1 folder couldn't be read. The site is busy, try again in a minute.");
+    expect(alert).to.equal("The list is incomplete: 1 folder couldn't be read.");
   });
 
   it('shows no alert for a crawl that was cancelled', async () => {
