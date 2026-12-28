@@ -17,7 +17,7 @@ async function getIsSandbox(org) {
   if (status === 200) {
     // Try to find a permission tab
     const json = await confResp.json();
-    if (json.permissions) return false;
+    if (json.permissions || json[':sheetname'] === 'permissions') return false;
   }
 
   // Finally, attempt to see if there's any content in the org

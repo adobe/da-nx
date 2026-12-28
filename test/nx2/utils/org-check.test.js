@@ -50,5 +50,15 @@ for (const [name, check, origin] of [['nx', checkNx, DA_ORIGIN], ['nx2', checkNx
 
       expect(calls.map((call) => call.url)).to.deep.equal([`${origin}/config/${org}/`]);
     });
+
+    it('finds legacy org permissions when they are the only sheet', async () => {
+      const org = `sandbox-single-${name}`;
+      history.replaceState(null, '', `/browse#/${org}/`);
+      installFetch({ body: JSON.stringify({ data: [], ':sheetname': 'permissions', ':type': 'sheet' }) });
+
+      await check();
+
+      expect(calls.map((call) => call.url)).to.deep.equal([`${origin}/config/${org}/`]);
+    });
   });
 }

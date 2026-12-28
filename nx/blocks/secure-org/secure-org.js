@@ -1,7 +1,7 @@
 import { html, LitElement, nothing } from 'da-lit';
 import { loadIms } from '../../../nx2/utils/ims.js';
 import { loadStyle } from '../../../nx2/utils/utils.js';
-import { loadConfig, saveConfig } from './utils.js';
+import { hasPermissions, loadConfig, saveConfig } from './utils.js';
 
 import '../../public/sl/components.js';
 import '../shared/path/path.js';
@@ -18,7 +18,6 @@ class SecureOrg extends LitElement {
     _actionText: { state: true },
     _saving: { state: true },
     _authorized: { state: true },
-    _existingConfig: { state: true },
   };
 
   connectedCallback() {
@@ -61,13 +60,9 @@ class SecureOrg extends LitElement {
       return;
     }
 
-    if (json?.permissions) {
+    if (hasPermissions(json)) {
       this._alert = { type: 'success', message: 'This org has permissions set.' };
       return;
-    }
-
-    if (json) {
-      this._existingConfig = json;
     }
 
     // Set the user if email is verified.
@@ -75,9 +70,17 @@ class SecureOrg extends LitElement {
   }
 
   async handleUpdateConfig() {
+    this._alert = undefined;
     this._saving = true;
     this._actionText = 'Updating';
-    await saveConfig(this._org, this._user.email, this._existingConfig);
+    const { message } = await saveConfig(this._org, this._user.email);
+    if (message) {
+      this._alert = { type: 'warning', message };
+      this._saving = false;
+      this._actionText = 'Update config';
+      return;
+    }
+    window.location.reload(true);
   }
 
   handleCheck() {

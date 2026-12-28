@@ -27,7 +27,7 @@ async function getIsSandbox(org) {
 
   if (status === 200) {
     const json = await confResp.json();
-    if (json.permissions) return false;
+    if (json.permissions || json[':sheetname'] === 'permissions') return false;
   }
 
   const { items } = await source.list({ org });
