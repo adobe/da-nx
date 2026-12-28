@@ -70,9 +70,16 @@ class SecureOrg extends LitElement {
   }
 
   async handleUpdateConfig() {
+    this._alert = undefined;
     this._saving = true;
     this._actionText = 'Updating';
-    await saveConfig(this._org, this._user.email);
+    const { message } = await saveConfig(this._org, this._user.email);
+    if (message) {
+      this._alert = { type: 'warning', message };
+      this._saving = false;
+      this._actionText = 'Update config';
+      return;
+    }
     window.location.reload(true);
   }
 

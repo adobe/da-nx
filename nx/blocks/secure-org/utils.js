@@ -42,17 +42,19 @@ async function fetchConfig(org, body) {
   return daFetch({ url: `${DA_ORIGIN}/config/${org}/`, opts });
 }
 
+function getErrorMessage(status, action) {
+  return status === 401 || status === 403
+    ? 'You are not authorized to change this organization.'
+    : `Could not ${action} the config of this organization. Please try again.`;
+}
+
 export async function loadConfig(org) {
   const resp = await fetchConfig(org);
 
   const result = { status: resp.status };
 
   if (!resp.ok) {
-    if (resp.status === 403 || resp.status === 401) {
-      result.message = 'You are not authorized to change this organization.';
-    } else if (resp.status !== 404) {
-      result.message = 'Could not load the config of this organization. Please try again.';
-    }
+    if (resp.status !== 404) result.message = getErrorMessage(resp.status, 'load');
   } else {
     const json = await resp.json();
     if (json) result.json = json;
@@ -84,7 +86,7 @@ function addPermissions(config, permissions) {
 export async function saveConfig(org, email) {
   // The config may have changed since the org was loaded
   const { message, json } = await loadConfig(org);
-  if (message || hasPermissions(json)) return;
+  if (message || hasPermissions(json)) return { message };
 
   const defConfigStr = DEF_CONFIG.replaceAll('{{EMAIL}}', email);
   const defConfig = JSON.parse(defConfigStr);
@@ -93,5 +95,6 @@ export async function saveConfig(org, email) {
   const body = new FormData();
   body.append('config', JSON.stringify(config));
 
-  await fetchConfig(org, body);
+  const resp = await fetchConfig(org, body);
+  return resp.ok ? {} : { message: getErrorMessage(resp.status, 'save') };
 }
