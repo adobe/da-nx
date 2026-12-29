@@ -93,7 +93,7 @@ Callers don't usually need to think about this — using a namespace method hand
 
 ### A caller's own fetch
 
-Code without an IMS session of its own, such as a DA SDK plugin in the editor's iframe, passes the SDK's authenticated fetch as `fetch`. `daFetch` then sends the request through it, skips `loadIms()` and attaches no token; `referrerPolicy`, `redirect` and `resp.permissions` work as above. `isHlx6` and every `source`, `versions` and `org.listSites` method take the same `fetch` and use it for all of their requests, the hlx6 ping included.
+Code without an IMS session of its own, such as a DA SDK plugin in the editor's iframe, passes the SDK's authenticated fetch as `fetch`. `daFetch` then sends the request through it, skips `loadIms()` and attaches no token; `referrerPolicy`, `redirect` and `resp.permissions` work as above. `isHlx6`, `aem.preview`, `aem.publish` and every `source`, `versions` and `org.listSites` method take the same `fetch` and use it for all of their requests, the hlx6 ping included.
 
 ```js
 const { actions } = await DA_SDK;

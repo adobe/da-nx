@@ -58,6 +58,7 @@ export default {
               "da-lit": "/deps/lit/dist/index.js",
               "da-y-wrapper": "https://da.live/deps/da-y-wrapper/dist/index.js",
               "https://da.live/blocks/shared/prose-cleanup.js": "/test/mocks/prose-cleanup.js",
+              "https://da.live/nx/utils/sdk.js": "/test/mocks/da-sdk.js",
               "/nx/public/sl/components.js": "/test/mocks/sl-components.js",
               "/nx2/utils/ims.js": "/test/nx2/mocks/ims.js",
               "/scripts/utils.js": "/test/nx2/mocks/scripts-utils.js"
