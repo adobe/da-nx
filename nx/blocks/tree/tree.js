@@ -10,6 +10,7 @@ class NxBulk extends LitElement {
     _files: { state: true },
     _canSubmit: { state: true },
     _time: { state: true },
+    _failed: { state: true },
   };
 
   connectedCallback() {
@@ -59,8 +60,11 @@ class NxBulk extends LitElement {
     const { path } = Object.fromEntries(data);
     if (!path) return;
     this._files = [];
+    this._failed = undefined;
     const callback = this.pushFile.bind(this);
-    const { results, getDuration, cancelCrawl } = crawl({ path, callback, throttle: 10 });
+    const {
+      results, getDuration, cancelCrawl, getListErrors,
+    } = crawl({ path, callback, throttle: 10 });
 
     const getTime = setInterval(() => { this._time = getDuration(); }, 100);
 
@@ -69,6 +73,7 @@ class NxBulk extends LitElement {
       this._canSubmit = true;
       clearInterval(getTime);
       this._time = getDuration();
+      if (this.cancelCrawl === cancelCrawl) this._failed = getListErrors();
     });
   }
 
@@ -108,6 +113,19 @@ class NxBulk extends LitElement {
       </li>`;
   }
 
+  renderFailed() {
+    const folders = this._failed.length === 1 ? '1 folder' : `${this._failed.length} folders`;
+    const busy = this._failed.some(({ status }) => status === 429);
+    return html`
+      <div class="failed-folders">
+        <p role="alert">The list is incomplete: ${folders} couldn't be read.${busy ? ' The site is busy, try again in a minute.' : nothing}</p>
+        <details>
+          <summary>Show folders</summary>
+          <ul>${this._failed.map(({ path, status }) => html`<li>${path} (${status || 'no response'})</li>`)}</ul>
+        </details>
+      </div>`;
+  }
+
   renderFiles() {
     return html`
       <div class="totals-header">
@@ -118,6 +136,7 @@ class NxBulk extends LitElement {
           <button class="da-btn-secondary" @click=${this.toggleView}>Toggle view</button>
         </div>
       </div>
+      ${this._failed?.length ? this.renderFailed() : nothing}
       <ul class="files-list">${this._files.map(this.renderFile)}</ul>`;
   }
 
