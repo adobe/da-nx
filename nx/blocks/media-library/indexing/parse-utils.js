@@ -28,9 +28,9 @@ const MEDIA_BUS_PATH_RE = /^\/media_[a-f0-9]{40,}\.[a-z0-9]+$/i;
  */
 export function normalizePath(path) {
   if (!path) return '';
-  let cleanPath = path.split('?')[0].split('#')[0];
+  let cleanPath = path.split('?')[0].split('#')[0] || '/';
   if (!cleanPath.includes('.') && !cleanPath.startsWith(Paths.MEDIA)) {
-    cleanPath = cleanPath === '/' || cleanPath === '' ? '/index.md' : `${cleanPath}.md`;
+    cleanPath = cleanPath.endsWith('/') ? `${cleanPath}index.md` : `${cleanPath}.md`;
   }
   return cleanPath;
 }
