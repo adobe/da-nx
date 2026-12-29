@@ -51,8 +51,8 @@ const toCards = (index) => {
           return Response.json({ data: [{ lastFetchTime: 1, schemaVersion: 2 }] });
         }
         if (url.includes('index.json')) return Response.json({ media: { data: existing } });
-        if (url.includes('/medialog/')) return Response.json({ entries: medialog });
-        if (url.includes('/log/')) {
+        if (/\/medialog[/?]/.test(url)) return Response.json({ entries: medialog });
+        if (/\/log[/?]/.test(url)) {
           return Response.json({ entries: log ?? Object.keys(pages).map((path) => preview(path)) });
         }
         if (url.startsWith(`${DA_ADMIN}/list/`)) {

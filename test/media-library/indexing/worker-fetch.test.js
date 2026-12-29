@@ -5,6 +5,7 @@ import {
   saveIndexMeta,
   loadMultiSheet,
   loadSheetMeta,
+  streamLog,
 } from '../../../nx/blocks/media-library/indexing/worker/fetch.js';
 import { AEM_API_ORIGIN } from '../../../nx/blocks/media-library/core/constants.js';
 
@@ -131,5 +132,130 @@ describe('worker source access on a busy site', () => {
     const error = await whenSettled(() => saveIndexMeta({ chunked: true }, `${base}/index-meta.json`, AEM_API_ORIGIN, 'tok'));
 
     expect(error?.code).to.equal('RATE_LIMITED');
+  });
+
+  it('reports a busy log read as a busy site', async () => {
+    const [, org] = busyBase().split('/');
+    const busyFetch = sinon.stub(globalThis, 'fetch').callsFake(async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }));
+    const error = await whenSettled(() => streamLog('log', org, 'site', 'main', null, 100, () => {}, 'tok', { sourceOrigin: AEM_API_ORIGIN }));
+
+    expect(error?.code).to.equal('RATE_LIMITED');
+    expect(busyFetch.callCount).to.equal(3);
+  });
+});
+
+describe('worker streamLog', () => {
+  const FROM = Date.parse('2024-01-15T10:30:00.000Z');
+  let originalFetch;
+  let calls;
+  let pages;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    calls = [];
+    pages = [];
+    globalThis.fetch = async (url, opts = {}) => {
+      calls.push({ url: new URL(url), opts });
+      return new Response(JSON.stringify(pages.shift() || { entries: [] }), { status: 200 });
+    };
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('reads the Helix 6 logs from the AEM API', async () => {
+    await streamLog('log', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: AEM_API_ORIGIN });
+    await streamLog('medialog', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: AEM_API_ORIGIN });
+
+    const [log, medialog] = calls;
+    expect(log.url.origin + log.url.pathname).to.equal('https://api.aem.live/org/sites/site/log');
+    expect(medialog.url.origin + medialog.url.pathname).to.equal('https://api.aem.live/org/sites/site/medialog');
+    expect(log.opts.headers.Authorization).to.equal('Bearer tok');
+    expect(log.opts.headers['x-content-source-authorization']).to.be.undefined;
+  });
+
+  it('keeps the legacy logs on admin.hlx.page', async () => {
+    await streamLog('log', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: DA });
+    await streamLog('medialog', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: DA });
+
+    const [log, medialog] = calls;
+    expect(log.url.origin + log.url.pathname).to.equal('https://admin.hlx.page/log/org/site/main');
+    expect(medialog.url.origin + medialog.url.pathname).to.equal('https://admin.hlx.page/medialog/org/site/main/');
+    expect(log.url.searchParams.get('limit')).to.equal('100');
+    expect(log.url.searchParams.get('from')).to.equal('2024-01-15T10:30:00.000Z');
+    expect(log.url.searchParams.has('to')).to.be.true;
+    expect(log.url.searchParams.has('since')).to.be.false;
+    expect(log.opts.headers.Authorization).to.equal('Bearer tok');
+    expect(log.opts.headers['x-content-source-authorization']).to.equal('Bearer tok');
+  });
+
+  it('uses from=2015-01-01 and to=now for fullHistory mode', async () => {
+    await streamLog('medialog', 'org', 'site', 'main', null, 100, () => {}, 'tok', { sourceOrigin: DA, fullHistory: true });
+
+    const [{ url }] = calls;
+    expect(url.searchParams.get('from')).to.equal('2015-01-01T00:00:00.000Z');
+    expect(url.searchParams.has('to')).to.be.true;
+    expect(url.searchParams.has('since')).to.be.false;
+  });
+
+  it('uses since=3650d when since is null without fullHistory', async () => {
+    await streamLog('medialog', 'org', 'site', 'main', null, 100, () => {}, 'tok', { sourceOrigin: DA });
+
+    const [{ url }] = calls;
+    expect(url.searchParams.get('since')).to.equal('3650d');
+    expect(url.searchParams.has('from')).to.be.false;
+    expect(url.searchParams.has('to')).to.be.false;
+  });
+
+  it('follows Helix 6 pages by link and by token', async () => {
+    const next = 'https://api.aem.live/org/sites/site/medialog?limit=100&nextToken=abc';
+    pages = [
+      { entries: [{ path: '/1' }], links: { next }, nextToken: 'abc' },
+      { entries: [{ path: '/2' }], nextToken: 'def' },
+      { entries: [{ path: '/3' }] },
+    ];
+    const chunks = [];
+
+    await streamLog('medialog', 'org', 'site', 'main', FROM, 100, (entries) => chunks.push(entries), 'tok', { sourceOrigin: AEM_API_ORIGIN });
+
+    expect(calls[1].url.href).to.equal(next);
+    expect(calls[2].url.origin + calls[2].url.pathname).to.equal('https://api.aem.live/org/sites/site/medialog');
+    expect(calls[2].url.searchParams.get('nextToken')).to.equal('def');
+    expect(chunks).to.deep.equal([[{ path: '/1' }], [{ path: '/2' }], [{ path: '/3' }]]);
+  });
+
+  it('retries a 401 with a fresh IMS token', async () => {
+    const answerRefresh = ({ data }) => {
+      if (data?.type !== 'token-refresh') return;
+      const { requestId, tokenType } = data;
+      window.postMessage({ type: 'token-refresh-response', requestId, token: `fresh-${tokenType}` });
+    };
+    window.addEventListener('message', answerRefresh);
+    globalThis.fetch = async (url, opts) => {
+      calls.push(opts.headers.Authorization);
+      const status = calls.length === 1 ? 401 : 200;
+      return new Response(JSON.stringify({ entries: [] }), { status });
+    };
+
+    try {
+      await streamLog('log', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: AEM_API_ORIGIN });
+    } finally {
+      window.removeEventListener('message', answerRefresh);
+    }
+
+    expect(calls).to.deep.equal(['Bearer tok', 'Bearer fresh-ims']);
+  });
+
+  it('rejects when a later page fails', async () => {
+    const next = 'https://api.aem.live/org/sites/site/log?nextToken=abc';
+    globalThis.fetch = async (url) => (url === next
+      ? new Response(null, { status: 503 })
+      : new Response(JSON.stringify({ entries: [], links: { next } })));
+
+    const error = await streamLog('log', 'org', 'site', 'main', FROM, 100, () => {}, 'tok', { sourceOrigin: AEM_API_ORIGIN })
+      .catch((e) => e);
+
+    expect(error?.status).to.equal(503);
   });
 });
