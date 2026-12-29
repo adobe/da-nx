@@ -24,6 +24,7 @@ class NxPermissions extends LitElement {
     path: { attribute: false },
     _pathError: { state: true },
     _users: { state: true },
+    _requestsError: { state: true },
     _tokens: { state: true },
     _secrets: { state: true },
     _status: { state: true },
@@ -65,13 +66,14 @@ class NxPermissions extends LitElement {
     if (!this.path) return;
 
     const loading = [getDaUsers(this.path), getAemConfig(this.path)];
-    const [daUsers, aemUsers] = await Promise.all(loading);
+    const [{ users: daUsers, message }, aemUsers] = await Promise.all(loading);
     if (aemUsers.error) {
       this._pathError = aemUsers.message;
       this._users = undefined;
       return;
     }
 
+    this._requestsError = message;
     this._users = combineUsers(daUsers, aemUsers.users);
 
     this.requestUpdate();
@@ -95,16 +97,16 @@ class NxPermissions extends LitElement {
     // An AEM user needs to be removed.
     if (action === 'remove') resp = await removeUser(this.path, user);
 
-    if (resp.status === 200 || resp.status === 201 || resp.status === 204) this.getPermissions();
+    if ([200, 201, 204].includes(resp?.status)) this.getPermissions();
 
     this.setStatus();
   }
 
   renderDaNote() {
     return html`
-      <h2>Requests</h2>
+      ${this._users.daUsers.length > 0 ? nothing : html`<h2>Requests</h2>`}
       <div class="nx-permission-note">
-        <p><strong>Note:</strong> No new permission requests.</p>
+        <p><strong>Note:</strong> ${this._requestsError || 'No new permission requests.'}</p>
         <p><a href="https://da.live/sheet#${this.path}/.da/aem-permission-requests" target="${this.path}/.da/aem-permission-requests">View user list</a>
       </div>
     `;
@@ -139,7 +141,8 @@ class NxPermissions extends LitElement {
 
   renderUsers() {
     return html`
-      ${this._users.daUsers.length > 0 ? this.renderUserGroup('daUsers', 'Requests') : this.renderDaNote()}
+      ${this._users.daUsers.length > 0 ? this.renderUserGroup('daUsers', 'Requests') : nothing}
+      ${this._users.daUsers.length === 0 || this._requestsError ? this.renderDaNote() : nothing}
       ${this._users.aemUsers?.length > 0 ? this.renderUserGroup('aemUsers', 'Active') : this.renderAemNote()}
     `;
   }
