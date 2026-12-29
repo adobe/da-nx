@@ -64,4 +64,79 @@ describe('NxLocOptions - formatOptions config gate', () => {
     expect(el._siteConfig.service.name).to.equal('google');
     expect(el._siteLangs.map((l) => l.code)).to.deep.equal(['fr']);
   });
+
+  it('restores saved choices after filtering actions for the detected source', async () => {
+    const sheets = {
+      config: {
+        data: [
+          { key: 'translation.service.name', value: 'google' },
+          { key: 'source.language', value: 'Global' },
+          { key: 'source.language.detect', value: 'true' },
+          { key: 'rollout.conflict.behavior', value: 'overwrite, merge' },
+        ],
+      },
+      languages: {
+        data: [
+          { name: 'Global', code: 'en', location: '/global', actions: 'rollout' },
+          { name: 'Europe', code: 'eu', location: '/eu', actions: 'translate, rollout' },
+          {
+            name: 'French', code: 'fr', location: '/fr', source: '/eu', actions: 'translate, rollout', locales: '/fr-fr, /fr-be',
+          },
+        ],
+      },
+    };
+    window.fetch = async () => new Response(JSON.stringify(sheets), { status: 200 });
+    const el = createOptionsEl();
+    Object.assign(el.project, {
+      urls: [{ suppliedPath: '/eu/home' }],
+      detectedSource: { name: 'Europe', code: 'eu', location: '/eu' },
+      options: { 'rollout.conflict.behavior': 'merge', 'translation.service.all.env': 'stage' },
+      langs: [
+        { code: 'eu', action: 'translate' },
+        { code: 'fr', action: 'rollout', locales: [{ code: '/fr-be' }] },
+      ],
+    });
+
+    await el.formatOptions();
+
+    expect(el._siteLangs.map((lang) => [lang.code, lang.activeAction.value]))
+      .to.deep.equal([['eu', 'skip'], ['fr', 'rollout']]);
+    expect(el._options['source.language']).to.deep.equal(el.project.detectedSource);
+    expect(el._options['rollout.conflict.behavior']).to.equal('merge');
+    expect(el._options.service.env).to.equal('stage');
+    expect(el._langs[0].locales).to.deep.equal([{ code: '/fr-be', active: true }]);
+  });
+
+  it('passes the saved service to the first connector load', async () => {
+    window.fetch = async () => new Response(JSON.stringify(VALID_SHEETS), { status: 200 });
+    const el = createOptionsEl();
+    const service = { name: 'google', env: 'prod' };
+    el.project.options = { service };
+    const loads = [];
+    el.loadConnectorServiceOptions = async (params) => { loads.push(params); };
+
+    await el.formatOptions();
+
+    expect(loads).to.deep.equal([{ savedService: service }]);
+  });
+
+  it('does not carry locale toggles into the next project', async () => {
+    const sheets = {
+      config: { data: [{ key: 'translation.service.name', value: 'google' }] },
+      languages: {
+        data: [{
+          name: 'French', code: 'fr', location: '/fr', actions: 'rollout', locales: '/fr-fr, /fr-be',
+        }],
+      },
+    };
+    window.fetch = async () => new Response(JSON.stringify(sheets), { status: 200 });
+    const first = createOptionsEl();
+    await first.formatOptions();
+    first.handleLocaleToggle(new Event('click'), first._siteLangs[0].locales[0]);
+
+    const second = createOptionsEl();
+    await second.formatOptions();
+
+    expect(second._siteLangs[0].locales.map(({ active }) => active)).to.deep.equal([true, true]);
+  });
 });

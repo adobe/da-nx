@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { loadStyle } from '../../../../../nx2/utils/utils.js';
+import { formatLocalDate } from '../../../snapshot-admin/utils/utils.js';
 import { fetchConfig, isSourceDetectEnabled } from '../../utils/utils.js';
 import { VIEWS } from '../../utils/steps.js';
 import { validateConfig, configErrorMessage } from '../../utils/validate-config.js';
@@ -11,6 +12,9 @@ import {
   getCustomOptions,
   filterLangsBySource,
   getProjectSource,
+  restoreLangs,
+  restoreOptions,
+  restoreServiceOptions,
   normalizeFetchResult,
   clearDependents,
   orderStages,
@@ -65,20 +69,18 @@ class NxLocOptions extends LitElement {
     // Config is all available configs available from the site
     this._siteConfig = config;
 
-    // Site options that can hold current selections
-    this._siteOptions = options;
-
-    // Langs have information inside them
-    this._siteLangs = formatLangs(sheets.languages.data, config);
+    this._siteLangs = formatLangs(sheets.languages.data.map((lang) => ({ ...lang })), config);
 
     this.detectSource({ options, enabled: isSourceDetectEnabled(config['source.language.detect']) });
+    this._siteOptions = restoreOptions({ options, savedOptions: this.project.options, config });
+    this._siteLangs = restoreLangs({ langs: this._siteLangs, savedLangs: this.project.langs });
 
     // Distill down available lang actions into a single list.
     this._actions = getAllActions(this._siteLangs);
 
     this.updateOptions();
     // Not awaited - service options fill in once the network round-trip resolves.
-    this.loadConnectorServiceOptions();
+    this.loadConnectorServiceOptions({ savedService: this.project.options?.service });
   }
 
   detectSource({ options, enabled }) {
@@ -201,10 +203,11 @@ class NxLocOptions extends LitElement {
    * runs when a service option changes, and refetches only the options that depend on it.
    * Options load in `dependsOn` order, so dependents are fetched with the seeded values.
    * A generation counter makes sure a slower, now-stale call never clobbers a newer one.
-   * @param {{keys?: string[]}} [params] - Option keys to reload; omit for a full load.
+   * @param {{keys?: string[], savedService?: object}} [params] - Option keys to reload; omit
+   *   for a full load. `savedService` seeds a full load with the project's saved choices.
    * @returns {Promise<void>}
    */
-  async loadConnectorServiceOptions({ keys } = {}) {
+  async loadConnectorServiceOptions({ keys, savedService } = {}) {
     const generation = this._serviceOptionsGeneration + 1;
     this._serviceOptionsGeneration = generation;
     const isStale = () => this._serviceOptionsGeneration !== generation;
@@ -225,6 +228,7 @@ class NxLocOptions extends LitElement {
 
     const partial = !!(keys && this._serviceOptions);
     let connector;
+    let restored = {};
     if (!partial) {
       connector = await import(`../../connectors/${serviceName}/index.js`);
       if (isStale()) return;
@@ -233,6 +237,13 @@ class NxLocOptions extends LitElement {
         return;
       }
       this._serviceOptions = connector.serviceOptions.map((option) => ({ ...option }));
+      restored = restoreServiceOptions({
+        serviceOptions: this._serviceOptions,
+        savedService,
+        name: this._siteConfig.service.name,
+        env,
+      });
+      Object.assign(envConfig, restored);
     }
 
     // Options left loading by a superseded partial load are picked up again here.
@@ -277,6 +288,9 @@ class NxLocOptions extends LitElement {
           return;
         }
         if (keepSaved || !items.length) return;
+        if (value && value === restored[option.key]) {
+          this._message = { text: `The saved ${option.label.toLowerCase()} is no longer available. Check the service options.`, type: 'error' };
+        }
         envConfig[option.key] = items[0].value;
         clearDependents({ options: this._serviceOptions, envConfig, key: option.key });
       });
@@ -304,9 +318,9 @@ class NxLocOptions extends LitElement {
   }
 
   handleChangeDate({ target }) {
-    if (!target?.value) return;
-    const utcDate = new Date(target.value).toISOString();
-    this._siteOptions[target.name] = utcDate;
+    if (!target) return;
+    if (target.value) this._siteOptions[target.name] = new Date(target.value).toISOString();
+    else delete this._siteOptions[target.name];
     this.updateOptions();
   }
 
@@ -388,7 +402,7 @@ class NxLocOptions extends LitElement {
     return html`
       <div class="nx-loc-fieldgroup">
         <p>${label}</p>
-        <sl-select name="${property}" value="${values[0]}" @change=${this.handleChangeOption}>
+        <sl-select name="${property}" value="${this._siteOptions[property] ?? values[0]}" @change=${this.handleChangeOption}>
           ${values.map((value) => html`<option>${value}</option>`)}
         </sl-select>
       </div>`;
@@ -452,11 +466,12 @@ class NxLocOptions extends LitElement {
     const custom = getCustomOptions(this._siteConfig);
     return Object.entries(custom).flatMap(([type, items]) => items.map(({ name, values }) => {
       const key = `translation.service.custom.${type}.${name}`;
+      const current = this._siteOptions[key] ?? values[0].value;
       if (type === 'option') {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-select name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}>
+            <sl-select name="${key}" value="${current}" @change=${this.handleChangeOption}>
               ${values.map(({ label, value }) => html`<option value="${value}">${label}</option>`)}
             </sl-select>
           </div>`;
@@ -465,20 +480,20 @@ class NxLocOptions extends LitElement {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-checkbox name="${key}" ?checked=${values[0].value === 'true'} @change=${this.handleChangeOption}></sl-checkbox>
+            <sl-checkbox name="${key}" ?checked=${current === 'true'} @change=${this.handleChangeOption}></sl-checkbox>
           </div>`;
       }
       if (type === 'textarea') {
         return html`
           <div class="nx-loc-fieldgroup">
             <p>${name}</p>
-            <sl-textarea name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}></sl-textarea>
+            <sl-textarea name="${key}" value="${current}" @change=${this.handleChangeOption}></sl-textarea>
           </div>`;
       }
       return html`
         <div class="nx-loc-fieldgroup">
           <p>${name}</p>
-          <sl-input name="${key}" value="${values[0].value}" @change=${this.handleChangeOption}></sl-input>
+          <sl-input name="${key}" value="${current}" @change=${this.handleChangeOption}></sl-input>
         </div>`;
     }));
   }
@@ -487,7 +502,7 @@ class NxLocOptions extends LitElement {
     return html`
       <div class="nx-loc-fieldgroup">
         <p>${label}</p>
-        <sl-input type="datetime-local" name="${property}" @change=${this.handleChangeDate}>
+        <sl-input type="datetime-local" name="${property}" value="${formatLocalDate(this._siteOptions[property])}" @change=${this.handleChangeDate}>
         </sl-input>
       </div>`;
   }
