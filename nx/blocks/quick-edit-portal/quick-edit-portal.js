@@ -7,8 +7,16 @@ import {
 import { handleImageReplace } from './src/images.js';
 import { MESSAGE_TYPES } from '../../utils/message-types.js';
 
+// CURSOR_MOVE too: it leaves a read-only view on old text, which then replaces the shared one.
+const WRITE_MESSAGES = new Set([
+  MESSAGE_TYPES.NODE_UPDATE, MESSAGE_TYPES.IMAGE_REPLACE, MESSAGE_TYPES.HISTORY,
+  MESSAGE_TYPES.CURSOR_MOVE,
+]);
+
 function onMessage(e, ctx) {
   const { type, payload = {} } = e.data ?? {};
+
+  if (WRITE_MESSAGES.has(type) && !ctx.canWrite) return;
 
   if (type === MESSAGE_TYPES.CURSOR_MOVE) {
     handleCursorMove(payload, ctx);
@@ -44,6 +52,7 @@ async function initProse(owner, repo, path, el, ctx) {
   el.append(proseEl);
 
   ctx.view = view;
+  ctx.canWrite = view.editable;
   ctx.wsProvider = wsProvider;
 }
 
@@ -57,6 +66,7 @@ export default async function decorate(el) {
     repo: null,
     path: null,
     port: null,
+    canWrite: false,
     suppressRerender: false,
   };
   let bootstrapPromise;
@@ -134,7 +144,9 @@ export default async function decorate(el) {
       port.onmessage = (event) => onMessage(event, ctx);
 
       // Tell the other side we are ready
-      port.postMessage({ type: MESSAGE_TYPES.READY });
+      const ready = { type: MESSAGE_TYPES.READY };
+      if (ctx.view) ready.payload = { canWrite: ctx.canWrite };
+      port.postMessage(ready);
     }
   }
   // set up message channel

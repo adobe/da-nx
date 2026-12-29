@@ -8,7 +8,7 @@ export const MESSAGE_TYPES = Object.freeze({
   // Host <-> iframe: handshake
   // config.disableLocalUpload: refuse native image file drops (AEM Assets only)
   INIT: 'init', // { config: { mountpoint: DA content or hlx6 source bus url, owner, repo, canWrite, disableLocalUpload }, location: { pathname } }
-  READY: 'ready', // no payload
+  READY: 'ready', // { canWrite: boolean } from the quick-edit portal once it opened the document, else no payload
 
   // Host -> iframe
   SET_BODY: 'set-body', // { body: string, documentVersion?: string, rerenderScope?: { type: 'page' } | { type: 'section' | 'section-added' | 'section-removed', sectionIndex: number } | { type: 'block', sectionIndex: number, blockIndex: number } }

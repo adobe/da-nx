@@ -82,16 +82,61 @@ describe('quick-edit portal source', () => {
 
   describe('loadDocSource', () => {
     it('uses the source bus url on hlx6, the same url the da-live canvas names its room with', async () => {
-      installFetch({ pingHlx6: true });
+      installFetch({ pingHlx6: true, body: '{ "preview": { "permissions": ["read", "write"] } }' });
       const { org, site } = makeOrgSite();
       const result = await loadDocSource({ org, site, pathname: '/drafts/page' });
 
       const expected = `${AEM_API}/${org}/sites/${site}/source/drafts/page.html`;
       expect(result.sourceUrl).to.equal(expected);
-      expect(lastCall().url).to.equal(expected);
-      expect(lastCall().method).to.equal('HEAD');
+      expect(calls.find((c) => c.method === 'HEAD').url).to.equal(expected);
       expect(result.permissions).to.deep.equal(['read', 'write']);
       expect(calls.some((c) => c.url.startsWith(DA_ADMIN))).to.equal(false);
+    });
+
+    it('takes the permissions of a hlx6 document from its status', async () => {
+      installFetch({ pingHlx6: true, body: '{ "preview": { "permissions": ["list", "read"] } }' });
+      const { org, site } = makeOrgSite();
+      const { permissions } = await loadDocSource({ org, site, pathname: '/drafts/' });
+      expect(permissions).to.deep.equal(['list', 'read']);
+      expect(calls.some((c) => c.url === `${AEM_API}/${org}/sites/${site}/status/drafts/`)).to.equal(true);
+    });
+
+    it('grants no write when the hlx6 status has no preview permissions', async () => {
+      installFetch({ pingHlx6: true, body: '{ "preview": { "status": 403 } }' });
+      const { permissions } = await loadDocSource({ ...makeOrgSite(), pathname: '/page' });
+      expect(permissions).to.deep.equal(['read']);
+    });
+
+    it('fails when the hlx6 status cannot be read', async () => {
+      installFetch({ pingHlx6: true });
+      const sourceFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (url.includes('/status/')) return new Response('', { status: 503 });
+        return sourceFetch(url, opts);
+      };
+      let message;
+      try {
+        await loadDocSource({ ...makeOrgSite(), pathname: '/page' });
+      } catch (error) {
+        message = error.message;
+      }
+      expect(message).to.equal('Could not read the permissions (503)');
+    });
+
+    it('waits as long as a rate limited hlx6 status asks before it reads the permissions again', async () => {
+      installFetch({ pingHlx6: true, body: '{ "preview": { "permissions": ["read", "write"] } }' });
+      const sourceFetch = window.fetch;
+      const times = [];
+      window.fetch = async (url, opts) => {
+        if (!url.includes('/status/')) return sourceFetch(url, opts);
+        times.push(Date.now());
+        if (times.length > 1) return sourceFetch(url, opts);
+        return new Response('', { status: 429, headers: { 'retry-after': '0.5' } });
+      };
+      const { permissions } = await loadDocSource({ ...makeOrgSite(), pathname: '/page' });
+      expect(permissions).to.deep.equal(['read', 'write']);
+      expect(times.length).to.equal(2);
+      expect(times[1] - times[0]).to.be.at.least(490);
     });
 
     it('uses the da-admin source url on legacy sites', async () => {
@@ -101,6 +146,7 @@ describe('quick-edit portal source', () => {
 
       const expected = `${DA_ADMIN}/source/${org}/${site}/drafts/page.html`;
       expect(result.sourceUrl).to.equal(expected);
+      expect(calls.some((c) => c.url.includes('/status/'))).to.equal(false);
       expect(lastCall().url).to.equal(expected);
       expect(result.permissions).to.deep.equal(['read']);
     });

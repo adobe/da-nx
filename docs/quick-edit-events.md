@@ -121,6 +121,16 @@ When the host sends `INIT` with `config.disableLocalUpload: true` (da-live sets 
 the site's `aem.assets.disableLocalUpload`), the iframe refuses these drops too; images
 then come from AEM Assets only.
 
+### `READY` (`canWrite`)
+
+The standalone portal reads the user's permissions itself, after `INIT` told the page
+`canWrite: true`. Without write it ignores `NODE_UPDATE`, `IMAGE_REPLACE` and `HISTORY`, as
+da-live does, and sends `canWrite: false` so the page opens its inline editors read-only. It
+also ignores `CURSOR_MOVE`: mirroring a caret into its read-only editor makes y-prosemirror
+fail on the next remote edit, and the old text then overwrites the shared document. So others
+don't see a viewer's cursor.
+`READY` never makes a page editable that `INIT` opened read-only.
+
 ### `SET_BODY` (`rerenderScope`)
 
 Both hosts diff the document against the last body the preview received and send the
