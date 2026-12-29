@@ -2,21 +2,18 @@
  * Copyright 2026 Adobe. All rights reserved.
  * AEM admin preview / live (publish) flows aligned with da.live helpers.
  */
-import { HLX_ADMIN } from './utils.js';
-import { daFetch, aem, source } from './api.js';
+import { AEM_API, HLX_ADMIN } from './utils.js';
+import { daFetch, isHlx6, aem, source } from './api.js';
 
 const AEM_PERMISSION_TPL = '{"users":{"total":1,"limit":1,"offset":0,"data":[]},"data":{"total":1,"limit":1,"offset":0,"data":[{}]},":names":["users","data"],":version":3,":type":"multi-sheet"}';
 
 async function fetchSidekickHosts(org, site) {
-  const path = `/${org}/${site}/config.json`;
-  const [owner, repo, ...parts] = path.slice(1).split('/');
-  const name = parts.pop() || repo || owner;
-  parts.push(name.replace('.html', ''));
-  const url = `${HLX_ADMIN}/sidekick/${owner}/${repo}/main/${parts.join('/')}`;
-  const resp = await daFetch({ url, opts: { method: 'GET' } });
-  if (!resp.ok) return {};
   try {
-    return await resp.json();
+    const url = await isHlx6(org, site)
+      ? `${AEM_API}/${org}/sites/${site}/sidekick`
+      : `${HLX_ADMIN}/sidekick/${org}/${site}/main/config.json`;
+    const resp = await daFetch({ url, opts: { method: 'GET' } });
+    return resp.ok ? await resp.json() : {};
   } catch {
     return {};
   }

@@ -9,6 +9,7 @@ import {
 import {
   daFetch,
   isHlx6,
+  getAemSiteToken,
   signout,
   fromPath,
   source,
@@ -218,6 +219,61 @@ describe('api.js', () => {
       const result = await isHlx6(uniq('org'), uniq('site'), { fetch: sdkFetch });
       expect(result).to.equal(true);
       expect(authHeaders()).to.deep.equal(['Bearer sdk-token']);
+    });
+  });
+
+  describe('getAemSiteToken', () => {
+    const body = JSON.stringify({ siteToken: 'site-token' });
+
+    it('exchanges the token on HLX_ADMIN on legacy', async () => {
+      restoreFetch();
+      installFetch({ body });
+      const { org: o, site: s } = makeOrgSite();
+      const result = await getAemSiteToken({ org: o, site: s });
+      expect(result.siteToken).to.equal('site-token');
+      const last = lastCall();
+      expect(last.url).to.equal(`${HLX_ADMIN}/auth/adobe/exchange`);
+      expect(last.method).to.equal('POST');
+      expect(last.headers).to.deep.equal({ 'Content-Type': 'application/json' });
+      expect(JSON.parse(last.body)).to.deep.equal({ org: o, site: s, accessToken: 'test-token' });
+    });
+
+    it('exchanges the token on AEM_API on hlx6', async () => {
+      restoreFetch();
+      installFetch({ body });
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      const result = await getAemSiteToken({ org: o, site: s });
+      expect(result.siteToken).to.equal('site-token');
+      const last = lastCall();
+      expect(last.url).to.equal(`${AEM_API}/auth/adobe/exchange`);
+      expect(last.method).to.equal('POST');
+      expect(last.headers).to.deep.equal({ 'Content-Type': 'application/json', Authorization: 'Bearer test-token' });
+      expect(JSON.parse(last.body)).to.deep.equal({ org: o, site: s, accessToken: 'test-token' });
+      expect(callsTo(HLX_ADMIN)).to.have.lengthOf(0);
+    });
+
+    it('returns an error when the exchange is refused on hlx6', async () => {
+      restoreFetch();
+      installFetch({ status: 403 });
+      const { org: o, site: s } = makeOrgSite({ hlx6: true });
+      const result = await getAemSiteToken({ org: o, site: s });
+      expect(result.error).to.equal('Error fetch AEM Site Token 403');
+      expect(lastCall().url).to.equal(`${AEM_API}/auth/adobe/exchange`);
+    });
+
+    it('sends no exchange when the hlx6 check fails', async () => {
+      restoreFetch();
+      const savedFetch = window.fetch;
+      const urls = [];
+      window.fetch = async (url) => {
+        urls.push(url);
+        throw new TypeError('Failed to fetch');
+      };
+      const { org: o, site: s } = makeOrgSite();
+      const error = await getAemSiteToken({ org: o, site: s }).catch((e) => e);
+      window.fetch = savedFetch;
+      expect(error.message).to.equal('Failed to fetch');
+      expect(urls).to.deep.equal([`${HLX_ADMIN}/ping/${o}/${s}`]);
     });
   });
 
