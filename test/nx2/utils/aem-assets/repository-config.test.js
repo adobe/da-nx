@@ -648,6 +648,22 @@ describe('getRepositoryConfig imageType', () => {
     expect(cfg.imageType).to.equal('editable-link');
   });
 
+  it('reads the flag from a config that has only a flags sheet', async () => {
+    const orgFetch = window.fetch;
+    window.fetch = async (url) => {
+      if (url.includes('/ping/')) return new Response('', { status: 200 });
+      if (url.includes('/imgt-single/a/')) {
+        return new Response(JSON.stringify({ ':type': 'sheet', ':sheetname': 'flags', data: [FLAG_ON] }));
+      }
+      return makeSheet([REPO_ID, TYPE_LINK]);
+    };
+    try {
+      expect((await getRepositoryConfig('imgt-single', 'a')).imageType).to.equal('editable-link');
+    } finally {
+      window.fetch = orgFetch;
+    }
+  });
+
   it('lets a site flag override the org flag', async () => {
     const cfg = await resolve('imgt8', 'a', {
       siteSheets: {

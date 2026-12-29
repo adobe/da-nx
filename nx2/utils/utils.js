@@ -218,6 +218,12 @@ export function getFirstSheet(json) {
   return json[json[':names']?.[0]]?.data;
 }
 
+// Data array of the sheet called `name` in single- or multi-sheet JSON.
+export function getSheetByName(json, name) {
+  if (json?.[':type'] === 'sheet') return json[':sheetname'] === name ? json.data : undefined;
+  return json?.[name]?.data;
+}
+
 // Simple object (as returned by `sheet2object`) -> sheet-format JSON.
 export function object2sheet(obj) {
   const names = Object.keys(obj);
