@@ -1,5 +1,27 @@
 import { expect } from '@esm-bundle/chai';
-import { replaceHtml } from '../../nx/utils/daFetch.js';
+import sinon from 'sinon';
+import { daFetch, replaceHtml, setImsDetails } from '../../nx/utils/daFetch.js';
+import { AEM_ORIGIN } from '../../nx/public/utils/constants.js';
+
+describe('daFetch', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    setImsDetails('test-token');
+    fetchStub = sinon.stub(window, 'fetch').resolves(new Response(null, { status: 200 }));
+  });
+
+  afterEach(() => {
+    fetchStub.restore();
+  });
+
+  it('does not add x-content-source-authorization for AEM_ORIGIN', async () => {
+    await daFetch(`${AEM_ORIGIN}/preview/org/site/main/page`);
+    const [, opts] = fetchStub.firstCall.args;
+    expect(opts.headers['x-content-source-authorization']).to.be.undefined;
+    expect(opts.headers.Authorization).to.equal('Bearer test-token');
+  });
+});
 
 describe('replaceHtml', () => {
   describe('structure', () => {
