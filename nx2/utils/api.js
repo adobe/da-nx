@@ -75,11 +75,11 @@ export const aem = {
 
 // config: top-level org/site config.
 export const config = {
-  get: withArgs(async ({ org, site, cachebust }) => {
-    const hlx6 = await isHlx6(org, site);
+  get: withArgs(async ({ org, site, cachebust, fetch }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
     if (hlx6) {
       const url = `${AEM_API}/${org}/sites/${site}/config/editor/da.json`;
-      const resp = await daFetch({ url });
+      const resp = await daFetch({ url, fetch });
       if (resp.ok) {
         const cfg = object2sheet(await resp.json());
         return adaptJsonResponse(resp, cfg);
@@ -90,7 +90,7 @@ export const config = {
     const finalUrl = cachebust
       ? `${url}${url.includes('?') ? '&' : '?'}nocache=${Date.now()}`
       : url;
-    return daFetch({ url: finalUrl });
+    return daFetch({ url: finalUrl, fetch });
   }),
 
   save: withArgs(async ({ org, site, body }) => {
