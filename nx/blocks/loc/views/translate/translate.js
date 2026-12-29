@@ -60,6 +60,7 @@ class NxLocTranslate extends LitElement {
     _langs: { state: true },
     _urls: { state: true },
     _urlErrors: { state: true },
+    _pageErrors: { state: true },
     _connected: { state: true },
     _configErrors: { state: true },
     _translateLangs: { state: true },
@@ -88,8 +89,12 @@ class NxLocTranslate extends LitElement {
     return this._service?.connector?.supportsManagedStatus === true;
   }
 
+  get tracksProgress() {
+    return this.supportsManagedStatus || !!this._service?.connector?.getPageErrors;
+  }
+
   get isBusy() {
-    return this.supportsManagedStatus && Boolean(this._getStatusBusy || this._sendAllBusy);
+    return this.tracksProgress && Boolean(this._getStatusBusy || this._sendAllBusy);
   }
 
   update(props) {
@@ -147,7 +152,7 @@ class NxLocTranslate extends LitElement {
 
   async handleSaveLangs(props, {
     waitForSave = false,
-    path = this.supportsManagedStatus ? this.path : undefined,
+    path = this.tracksProgress ? this.path : undefined,
   } = {}) {
     const data = props ? { langs: this._langs, ...props } : { langs: this._langs };
     // Connector urls carry per-language metadata; tell the host to merge.
@@ -242,7 +247,7 @@ class NxLocTranslate extends LitElement {
     const sourceLocations = getProjectSourceLocations(this.project);
     const { _service: service, _translateLangs: langs } = this;
     const actions = {
-      saveState: managed
+      saveState: this.tracksProgress
         ? (props, saveOptions) => this.handleSaveLangs(props, { ...saveOptions, path })
         : this.handleSaveLangs.bind(this),
       sendMessage: this.handleMessage.bind(this),
@@ -251,6 +256,7 @@ class NxLocTranslate extends LitElement {
     return {
       org,
       site,
+      path,
       snapshot,
       title,
       service,
@@ -272,15 +278,17 @@ class NxLocTranslate extends LitElement {
         : { text: 'Translation service is not configured.', type: 'error' });
       return;
     }
-    const managed = this.supportsManagedStatus;
+    const { tracksProgress } = this;
     this._sendAllBusy = true;
+    this._urlErrors = undefined;
     this.handleMessage(undefined);
-    if (managed) this.requestUpdate();
+    if (tracksProgress) this.requestUpdate();
     try {
       const conf = await this.getBaseTranslationConf(true);
       const sendAll = await sendAllForTranslation(conf, this._service.connector);
       if (sendAll?.errors?.length) {
         this._urlErrors = sendAll.errors;
+        return;
       }
       // Connectors report failures by calling `sendMessage({ type: 'error' })`
       // and returning early - nothing was actually sent in that case, so
@@ -292,7 +300,7 @@ class NxLocTranslate extends LitElement {
       this.handleMessage(errorMessage(error));
     } finally {
       this._sendAllBusy = false;
-      if (managed) this.requestUpdate();
+      if (tracksProgress) this.requestUpdate();
     }
   }
 
@@ -337,9 +345,14 @@ class NxLocTranslate extends LitElement {
       this._options['source.language']?.location,
     );
 
+    const pageErrors = this._service.connector.getPageErrors?.(conf);
+    if (pageErrors) this._pageErrors = pageErrors.length ? pageErrors : undefined;
+    const isPageError = (error) => pageErrors?.some((url) => (
+      url.code === error.code && url.suppliedPath === error.suppliedPath));
+    const saveErrors = saved?.errors.filter((error) => !isPageError(error));
     const connectorMessage = messages.reduce(combineMessages, undefined);
-    if (saved?.errors.length) {
-      const error = saveErrorsToError(saved.errors);
+    if (saveErrors?.length) {
+      const error = saveErrorsToError(saveErrors);
       const message = combineMessages(errorMessage(error), connectorMessage);
       error.items = message.items;
       throw error;
@@ -365,15 +378,19 @@ class NxLocTranslate extends LitElement {
    */
   async handleGetStatus() {
     if (this.supportsManagedStatus) return this.handleManagedStatus();
-    if (this._getStatusBusy) return undefined;
+    if (this._getStatusBusy || this.isBusy) return undefined;
+    const { path } = this;
     this._getStatusBusy = true;
     let statusMessage;
     try {
       const conf = await this.getBaseTranslationConf(false);
       const previousMessage = this._message;
-      await this._service.connector.getStatusAll(removeWaitingLanguagesFromConf(conf));
-      statusMessage = this._message !== previousMessage && isProblemMessage(this._message)
+      const result = await this._service.connector.getStatusAll(
+        removeWaitingLanguagesFromConf(conf),
+      );
+      const reportedMessage = this._message !== previousMessage && isProblemMessage(this._message)
         ? this._message : undefined;
+      statusMessage = combineMessages(result?.message, reportedMessage);
       await this.checkAndSaveLangs(conf);
       this.handleMessage(combineMessages(
         statusMessage,
@@ -384,7 +401,8 @@ class NxLocTranslate extends LitElement {
     }
     // Persist status changes even when saving a language failed.
     try {
-      await this.handleSaveLangs(undefined, { waitForSave: true });
+      const opts = this.tracksProgress ? { path } : {};
+      await this.handleSaveLangs(undefined, { waitForSave: true, ...opts });
     } catch (error) {
       if (this._message?.type !== 'error') this.handleMessage(errorMessage(error));
     } finally {
@@ -476,6 +494,7 @@ class NxLocTranslate extends LitElement {
 
   async handleCopyAll() {
     this._copyAllBusy = true;
+    this._urlErrors = undefined;
     try {
       const { _copyLangs: langs } = this;
 
@@ -625,7 +644,7 @@ class NxLocTranslate extends LitElement {
   }
 
   renderUrlErrors() {
-    if (!this._urlErrors) return nothing;
+    if (!this._urlErrors && !this._pageErrors) return nothing;
 
     return html`
       <div class="nx-loc-list-actions">
@@ -633,7 +652,7 @@ class NxLocTranslate extends LitElement {
       </div>
       <div class="nx-loc-list-header"><p>Message</p></div>
       <ul class="error-list">
-        ${this._urlErrors.map((url) => html`
+        ${[...(this._urlErrors ?? []), ...(this._pageErrors ?? [])].map((url) => html`
           <li>
             <div class="inner">
               <p>${url.error}</p>

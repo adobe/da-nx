@@ -50,6 +50,7 @@ class NxLocRollout extends LitElement {
     _sortedLangs: { state: true },
     _filters: { state: true },
     _message: { state: true },
+    _errors: { state: true },
   };
 
   connectedCallback() {
@@ -84,11 +85,9 @@ class NxLocRollout extends LitElement {
     };
 
     const { message, errors, aborted } = await rolloutLang(rolloutConf);
-    if (message || errors) {
-      this._message = message;
-      this._errors = errors;
-      if (aborted) return;
-    }
+    this._message = message;
+    this.setLangErrors(`rollout:${langToRollout.code}`, errors);
+    if (aborted) return;
 
     // Replace the lang from the main list
     // with the one that has updated status info.
@@ -104,6 +103,14 @@ class NxLocRollout extends LitElement {
     const opts = { detail: { data: { langs } }, bubbles: true, composed: true };
     const event = new CustomEvent('action', opts);
     this.dispatchEvent(event);
+  }
+
+  setLangErrors(key, errors) {
+    this._langErrors ??= new Map();
+    if (errors?.length) this._langErrors.set(key, errors);
+    else this._langErrors.delete(key);
+    const current = [...this._langErrors.values()].flat();
+    this._errors = current.length ? current : undefined;
   }
 
   get canMarkInSync() {
@@ -122,7 +129,7 @@ class NxLocRollout extends LitElement {
       ...this.project, lang, actions, dryRun,
     });
     this._message = message || { text: `${lang.name}: ${syncSummary(lang.sync) || 'nothing to set'}.` };
-    this._errors = errors;
+    this.setLangErrors(`sync:${lang.code}`, errors);
   }
 
   cancelMarkInSync(lang) {
