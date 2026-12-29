@@ -152,6 +152,9 @@ export function handleIndexingEvent(event, onMediaDataUpdated) {
           message: event.detail,
         },
       });
+      if (event.stage === 'incomplete') {
+        showNotification(getMessage('NOTIFY_WARNING'), event.detail, 'danger');
+      }
       break;
 
     case IndexingEventType.BUILD_DATA:

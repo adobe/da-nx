@@ -4,6 +4,7 @@ const MESSAGES = {
   SITE_BUSY: "This site is busy or can't be reached right now.",
   SITE_BUSY_HINT: 'Refresh the page in a minute.',
   SITE_BUSY_PARTIAL: 'Some media is missing because this site is busy. Refresh the page in a minute.',
+  PAGES_UNREAD: "Pages that couldn't be read: {count}. Their references may be missing or out of date.",
   INDEX_MISSING: 'Not discovered yet. Run discovery to get started.',
   INDEX_MISSING_HINT: 'Use Refresh to run discovery.',
   INDEX_MISSING_PLUGIN: 'No media index for this site yet.',

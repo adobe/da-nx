@@ -1,12 +1,11 @@
 /**
  * Worker-safe version of parse.js functions
  * Extracted verbatim from parse.js, modified ONLY to:
- * - Use worker-fetch.js fetchPageMarkdown instead of admin-api.js
+ * - Read pages with page-reader.js instead of admin-api.js
  * - Accept runtime context for isPerfEnabled (no window.location dependency)
  */
 
-// MODIFIED: Use worker-safe fetchPageMarkdown
-import { fetchPageMarkdown } from './fetch.js';
+import { createPageReader } from './page-reader.js';
 
 import {
   IndexConfig,
@@ -31,7 +30,7 @@ export { getDedupeKey };
 /**
  * Worker-safe version of buildUsageMap from parse.js:419-585
  * Extracted verbatim, modified ONLY to:
- * - Use worker-safe fetchPageMarkdown (imported from worker-fetch.js)
+ * - Read pages with page-reader.js
  * - Accept isPerfEnabled as context parameter (no window.location dependency)
  *
  * @param {Array} pageEntries - Page entries
@@ -70,7 +69,11 @@ export async function buildUsageMap(
     siteMedia: new Map(), // Helix 6 media bus references (./media_<hash>) and their pages
     siteImages: new Map(), // Images linked by file path
     successfulPages: new Set(),
+    failedPages: new Map(), // Page -> HTTP status, 0 for a network error
   };
+  const readPage = createPageReader({
+    org, repo, ref, daEtcOrigin, siteToken,
+  });
 
   const pagesByPath = new Map();
   pageEntries.forEach((e) => {
@@ -101,9 +104,13 @@ export async function buildUsageMap(
   const failedPathsByReason = new Map(); // reason -> path[]
 
   const processResultIntoUsageMap = ({
-    normalizedPath, md, isHtml = false, wasSuccessful,
+    normalizedPath, md, isHtml = false, wasSuccessful, status,
   }) => {
-    if (!wasSuccessful) return;
+    if (!wasSuccessful) {
+      usageMap.failedPages.set(normalizedPath, status);
+      return;
+    }
+    usageMap.failedPages.delete(normalizedPath);
     usageMap.successfulPages.add(normalizedPath);
     if (!md) return;
     const fragments = extractFragmentReferences(md, isHtml);
@@ -153,15 +160,7 @@ export async function buildUsageMap(
       async (normalizedPath, i) => {
         const globalIndex = batchStart + i;
         onProgress?.({ message: `Parsing page ${globalIndex + 1}/${uniquePages.length}: ${normalizedPath}` });
-        // MODIFIED: Pass daEtcOrigin and siteToken to worker-safe fetchPageMarkdown
-        const result = await fetchPageMarkdown(
-          normalizedPath,
-          org,
-          repo,
-          daEtcOrigin,
-          ref,
-          siteToken,
-        );
+        const result = await readPage(normalizedPath);
 
         const md = result?.markdown !== undefined ? result.markdown : null;
         const html = result?.html || null;
@@ -180,7 +179,7 @@ export async function buildUsageMap(
         }
         counters.parsed += 1;
         return {
-          normalizedPath, md: md || html || '', isHtml: !!html, wasSuccessful,
+          normalizedPath, md: md || html || '', isHtml: !!html, wasSuccessful, status: result?.status,
         };
       },
       IndexConfig.MAX_CONCURRENT_PAGE_FETCHES,
@@ -202,19 +201,13 @@ export async function buildUsageMap(
     const retryResults = await processConcurrently(
       allFailedPaths,
       async (normalizedPath) => {
-        // MODIFIED: Pass daEtcOrigin and siteToken to worker-safe fetchPageMarkdown
-        const result = await fetchPageMarkdown(
-          normalizedPath,
-          org,
-          repo,
-          daEtcOrigin,
-          ref,
-          siteToken,
-        );
+        const result = await readPage(normalizedPath);
         const md = result?.markdown !== undefined ? result.markdown : null;
         const html = result?.html || null;
         const wasSuccessful = result?.status === 200;
-        return { normalizedPath, md: md || html || '', isHtml: !!html, wasSuccessful };
+        return {
+          normalizedPath, md: md || html || '', isHtml: !!html, wasSuccessful, status: result?.status,
+        };
       },
       retryConcurrency,
     );
