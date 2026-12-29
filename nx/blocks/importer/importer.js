@@ -213,6 +213,7 @@ class NxImporter extends LitElement {
               <div class="link">
                 ${url.status < 400 ? html`<a href=${url.daHref} target="_blank">Edit</a>` : nothing}
               </div>
+              ${url.error ? html`<div class="error">${url.error}</div>` : nothing}
             </li>
           `)}
         </ul>

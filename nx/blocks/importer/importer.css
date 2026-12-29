@@ -117,6 +117,7 @@ sl-input {
 }
 
 .status-404,
+.status-413,
 .status-500,
 .status-error {
   text-transform: uppercase;
@@ -141,6 +142,11 @@ sl-input {
 
 .link a {
   user-select: none;
+}
+
+.error {
+  grid-column: 1 / -1;
+  color: var(--s2-red-900);
 }
 
 dialog {
