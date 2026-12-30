@@ -2,7 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import {
   getSource, saveSource, listSource, moveSource, createVersion, sourceFetch, createCopyConfigLoader,
 } from '../../../nx/blocks/loc/utils/source.js';
-import { getSiteLimiter } from '../../../nx2/utils/rate-limit.js';
+import { getSitePause } from '../../../nx2/utils/rate-limit.js';
 import {
   AEM_API, DA_ADMIN, calls, installFetch, makeSite, restoreFetch, waitFor,
 } from './mock-fetch.js';
@@ -168,7 +168,7 @@ describe('loc source helpers', () => {
       expect(calls).to.have.length(1);
     });
 
-    it('pauses the limiter it shares with the rest of the page on a 429', async function sharesLimiter() {
+    it('pauses the site for the rest of the page on a 429', async function sharesPause() {
       this.timeout(5000);
       let first = true;
       installFetch(() => {
@@ -180,8 +180,8 @@ describe('loc source helpers', () => {
       });
       const { org, site } = makeSite({ hlx6: true });
       const read = getSource(`/${org}/${site}/en/page.html`);
-      const limit = await getSiteLimiter({ org, site });
-      await waitFor(() => limit.pausedFor() > 0);
+      const { pausedFor } = getSitePause({ org, site });
+      await waitFor(() => pausedFor() > 0);
       expect((await read).ok).to.equal(true);
     });
 
@@ -201,7 +201,7 @@ describe('loc source helpers', () => {
       expect(starts[1] - starts[0]).to.be.at.least(990);
     });
 
-    it('starts at most 2.5 calls per second per site', async () => {
+    it('starts at most 5 calls per second per site', async () => {
       const starts = [];
       installFetch(() => {
         starts.push(performance.now());
@@ -212,7 +212,16 @@ describe('loc source helpers', () => {
       const resps = await Promise.all(paths.map((path) => getSource(path)));
       expect(resps.every((resp) => resp.ok)).to.equal(true);
       const gaps = starts.slice(1).map((start, i) => start - starts[i]);
-      expect(Math.min(...gaps)).to.be.at.least(390);
+      expect(Math.min(...gaps)).to.be.at.least(190);
+    });
+
+    it('returns a 429 that daFetch gave up on without retrying it again', async function keeps429() {
+      this.timeout(5000);
+      installFetch(() => new Response('', { status: 429, headers: { 'retry-after': '1' } }));
+      const { org, site } = makeSite({ hlx6: true });
+      const resp = await getSource(`/${org}/${site}/en/page.html`);
+      expect(resp.status).to.equal(429);
+      expect(calls).to.have.length(3);
     });
   });
 

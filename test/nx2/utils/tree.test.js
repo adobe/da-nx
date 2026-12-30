@@ -9,7 +9,6 @@ import { Queue, crawl } from '../../../nx2/public/utils/tree.js';
 const imsPath = '../../../nx2/utils/ims.js';
 const { resetMockIms } = await import(imsPath);
 
-const STORAGE_KEY = 'hlx6-upgrade';
 const ORG = 'testorg';
 const SITE = 'testsite';
 const BASE = `/${ORG}/${SITE}`;
@@ -156,7 +155,6 @@ describe('Queue', () => {
 describe('getChildren via crawl (legacy DA)', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   afterEach(() => {
@@ -247,15 +245,10 @@ describe('getChildren via crawl (legacy DA)', () => {
 describe('getChildren via crawl (HLX6)', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
-    // Pre-seed localStorage so isHlx6(HLX6_ORG, HLX6_SITE) returns true
-    // without firing a ping (the in-memory cache will be populated on first call).
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
   });
 
   afterEach(() => {
     restoreFetch();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   it('hits AEM_API source endpoint for HLX6 sites', async () => {
@@ -263,7 +256,7 @@ describe('getChildren via crawl (HLX6)', () => {
       // Subfolder crawl returns no children.
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, concurrent: 10, throttle: 10 });
     await results;
@@ -276,7 +269,7 @@ describe('getChildren via crawl (HLX6)', () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, concurrent: 10, throttle: 10 });
     const files = await results;
@@ -295,7 +288,6 @@ describe('getChildren via crawl (HLX6)', () => {
 describe('crawl', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
   afterEach(() => {
@@ -487,50 +479,44 @@ describe('crawl', () => {
   });
 });
 
-describe('crawl with a limit', () => {
+describe('crawl on a Helix 6 site', () => {
   beforeEach(() => {
     resetMockIms();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ [HLX6_BASE]: true }));
   });
 
   afterEach(() => {
     restoreFetch();
-    localStorage.removeItem(STORAGE_KEY);
   });
 
-  it('sends each list through the limit at cost 2', async () => {
+  it('passes its abort signal to each list request', async () => {
     installFetch((url) => {
       if (url.includes('/subfolder/')) return hlx6Resp([]);
       return hlx6Resp(hlx6MixedItems);
-    });
-    const limited = [];
-    const limit = async (task, opts) => {
-      limited.push({ signal: opts.signal instanceof AbortSignal, cost: opts.cost });
-      return task();
-    };
+    }, { pingHlx6: true });
 
-    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit });
-    const files = await results;
+    const { results } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
+    await results;
 
-    expect(files.length).to.equal(1);
-    expect(limited).to.deep.equal([{ signal: true, cost: 2 }, { signal: true, cost: 2 }]);
+    const lists = calls.filter((c) => c.url.startsWith(AEM_API));
+    expect(lists.length).to.equal(2);
+    expect(lists.every((c) => c.opts.signal instanceof AbortSignal)).to.equal(true);
   });
 
   it('reports the folders it could not list and crawls the others', async () => {
     installFetch((url) => {
-      if (url.includes('/subfolder/')) return errorResp(429);
+      if (url.includes('/subfolder/')) return errorResp(500);
       return hlx6Resp(hlx6MixedItems);
-    });
+    }, { pingHlx6: true });
 
     const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
     const files = await results;
 
     expect(files.length).to.equal(1);
-    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content/subfolder`, status: 429 }]);
+    expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content/subfolder`, status: 500 }]);
   });
 
   it('reports a folder whose list throws', async () => {
-    installFetch(() => { throw new TypeError('Failed to fetch'); });
+    installFetch(() => { throw new TypeError('Failed to fetch'); }, { pingHlx6: true });
 
     const { results, getListErrors } = crawl({ path: `${HLX6_BASE}/content`, callback: null, throttle: 10 });
     const files = await results;
@@ -539,23 +525,46 @@ describe('crawl with a limit', () => {
     expect(getListErrors()).to.deep.equal([{ path: `${HLX6_BASE}/content`, status: 0 }]);
   });
 
-  it('aborts lists that wait in the limit when the crawl is cancelled', async () => {
-    installFetch(() => hlx6Resp(hlx6MixedItems));
+  it('aborts the list requests when the crawl is cancelled', async () => {
     let signal;
-    const limit = (task, opts) => new Promise((resolve, reject) => {
+    let sent;
+    const sending = new Promise((resolve) => { sent = resolve; });
+    installFetch((url, opts) => new Promise((resolve, reject) => {
       signal = opts.signal;
-      opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
-    });
+      opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+      sent();
+    }), { pingHlx6: true });
 
     const { results, cancelCrawl, getListErrors } = crawl({
-      path: `${HLX6_BASE}/content`, callback: null, throttle: 10, limit,
+      path: `${HLX6_BASE}/content`, callback: null, throttle: 10,
     });
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await sending;
     cancelCrawl();
     const files = await results;
 
-    expect(signal.aborted).to.equal(true);
+    expect(signal?.aborted).to.equal(true);
     expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([]);
+  });
+
+  it('does not report a list that the cancel cut short', async () => {
+    let sent;
+    const sending = new Promise((resolve) => { sent = resolve; });
+    installFetch((url, opts) => {
+      if (url.startsWith(AEM_API)) return errorResp(404);
+      return new Promise((resolve, reject) => {
+        opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+        sent();
+      });
+    }, { pingHlx6: true });
+
+    const { results, cancelCrawl, getListErrors } = crawl({
+      path: `/${HLX6_ORG}`, callback: null, throttle: 10,
+    });
+    await sending;
+    cancelCrawl();
+    await results;
+
     expect(getListErrors()).to.deep.equal([]);
   });
 });

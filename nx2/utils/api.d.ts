@@ -45,12 +45,21 @@ export interface ListResult {
 /** A fetch that adds its own auth, e.g. the DA SDK's `actions.daFetch`. */
 export type AuthFetch = (url: string, opts?: RequestInit) => Promise<Response>;
 
+/**
+ * Requests to a Helix 6 site on the API (`/{org}/sites/{site}/…`) share the site's pacing
+ * (5 starts/s, 4 in flight) and wait out a 429 before trying again, twice at most.
+ * `opts.signal` stops the wait. `maxWaitMs` (default 120 s) limits only the wait before
+ * the request starts; when it would run out, the answer is a 429 with `retry-after`.
+ * `pace: false` sends at once.
+ */
 export function daFetch(args: {
   url: string;
   opts?: RequestInit;
   redirect?: boolean;
   /** Send the request through this fetch instead of attaching the IMS token. */
   fetch?: AuthFetch;
+  pace?: boolean;
+  maxWaitMs?: number;
 }): Promise<ApiResponse>;
 
 /** `fetch` sends the ping through an `AuthFetch`; the first call for a site is cached. */
@@ -103,6 +112,7 @@ export const source: {
    * Returns an augmented `Response` — use `resp.text()`, `resp.json()`, etc.
    *
    * @param arg Path string (`/org/site/file/path`) or `{ org, site, path?, cachebust?, opts? }`
+   * @param pathExtras Path-form only — `{ cachebust?, opts? }`
    */
   get(arg: any, pathExtras?: object): Promise<ApiResponse>;
 
@@ -126,12 +136,13 @@ export const source: {
   /**
    * Save a document. Accepts either calling style:
    *
-   * - **Object:** `save({ org, site, path, body })`
-   * - **Path:** `save('/org/site/file/path', { body })`
+   * - **Object:** `save({ org, site, path, body, opts? })`
+   * - **Path:** `save('/org/site/file/path', { body, opts? })`
    *
    * `body` is file contents (string, Blob, or File). `Content-Type` is set
    * from the path extension via `TYPE_MAP`. On legacy DA, `body` is wrapped
-   * in a `multipart/form-data` field named `data`.
+   * in a `multipart/form-data` field named `data`. `opts` (e.g. `signal`)
+   * goes to the fetch.
    *
    * Returns an augmented `Response`.
    */

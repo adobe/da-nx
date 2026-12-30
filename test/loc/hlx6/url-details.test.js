@@ -29,6 +29,20 @@ describe('loc url details', () => {
     expect(calls[0].url).to.equal(`${HLX_ADMIN}/status/${org}/${site}/main/en/page`);
   });
 
+  it('reads legacy statuses at most 2.5 times a second, as main does', async () => {
+    const starts = [];
+    restoreFetch();
+    installFetch(() => {
+      starts.push(performance.now());
+      return new Response(JSON.stringify(STATUS), { status: 200 });
+    });
+    const { org, site } = makeSite();
+    const paths = [0, 1, 2].map((i) => `/${org}/${site}/en/page-${i}`);
+    await Promise.all(paths.map((path) => getAemDetails({ path })));
+    const gaps = starts.slice(1).map((start, i) => start - starts[i]);
+    expect(Math.min(...gaps)).to.be.at.least(390);
+  });
+
   it('reads the legacy status when the site check fails, as main does', async () => {
     const { org, site } = makeSite({ pingFails: true });
     const details = await getAemDetails({ path: `/${org}/${site}/en/page` });
