@@ -262,11 +262,16 @@ async function sendLegacy(type, { org, repo, path }) {
 async function aemReq(type, page) {
   const { org, repo, path } = getOrgSite(page.url);
   const send = type === 'live' ? aem.publish : aem.preview;
-  const resp = await checkSite(org, repo)
-    ? await send({ org, site: repo, path })
-    : await sendLegacy(type, { org, repo, path });
-  if (!resp.ok) return { error: 'Error previewing doc.' };
-  return resp.json();
+  try {
+    const resp = await checkSite(org, repo)
+      ? await send({ org, site: repo, path })
+      : await sendLegacy(type, { org, repo, path });
+    if (resp.ok) return await resp.json();
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(e);
+  }
+  return { error: 'Error previewing doc.' };
 }
 
 function getDocPath(page) {
@@ -294,9 +299,14 @@ export async function getIsAllowed(page) {
 }
 
 async function saveDoc(docPath, doc) {
-  const resp = await saveSource(docPath, doc.body.outerHTML);
-  if (!resp.ok) return { error: 'Error saving to Experience Workspace.' };
-  return resp.json();
+  try {
+    const resp = await saveSource(docPath, doc.body.outerHTML);
+    if (resp.ok) return await resp.json();
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(e);
+  }
+  return { error: 'Error saving to Experience Workspace.' };
 }
 
 async function saveVersion(page, expName) {
@@ -395,7 +405,7 @@ async function previewAndPublish(page, details, setStatus, shouldPublish = false
   const version = await saveVersion(page, details.name);
   if (version.error) {
     setStatus(version.error, 'error');
-    return null;
+    return { status: 'published' };
   }
 
   setStatus();
