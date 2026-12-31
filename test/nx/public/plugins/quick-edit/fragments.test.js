@@ -125,6 +125,41 @@ describe('fragment fetch tagging', () => {
       expect(indices()).to.deep.equal(['2', '30']);
     });
 
+    it('still tags a fragment that an outdated page load requested first', async () => {
+      const [link] = render(bareLink(30));
+      await load('/fragments/promo');
+      await loadLink(link);
+      await settle();
+      expect(indices()).to.deep.equal(['30']);
+    });
+
+    it('still tags each copy when an outdated page load requested the fragment first', async () => {
+      const [first, second] = render(`${bareLink(2)}${bareLink(30)}`);
+      await load('/fragments/promo');
+      await load('/fragments/promo');
+      await loadLink(second);
+      await loadLink(first);
+      await settle();
+      expect(indices()).to.deep.equal(['2', '30']);
+    });
+
+    it('leaves a copy outside main untagged', async () => {
+      const [link] = render(bareLink(30));
+      await loadLink(link);
+      const footer = document.createElement('footer');
+      footer.innerHTML = '<div><a href="/fragments/promo">p</a></div>';
+      document.body.append(footer);
+      try {
+        const fragment = await load('/fragments/promo');
+        footer.firstElementChild.replaceWith(...fragment.children);
+        await settle();
+        expect(indices()).to.deep.equal(['30']);
+        expect(footer.querySelector('h2').hasAttribute('data-block-index')).to.equal(false);
+      } finally {
+        footer.remove();
+      }
+    });
+
     it('follows content inserted before its source is removed', async () => {
       const [first, second] = render(`<div>${fragmentBlock(2)}</div>${bareLink(30)}`);
       await loadLink(second);
