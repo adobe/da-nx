@@ -190,6 +190,39 @@ describe('hashChange', () => {
 // ─── loadStyle ──────────────────────────────────────────────────────────────
 
 describe('loadStyle', () => {
+  afterEach(() => sinon.restore());
+
+  it('rejects a failed response and retries the same stylesheet', async () => {
+    const fetchStub = sinon.stub(window, 'fetch');
+    fetchStub.onFirstCall().resolves(new Response('Not found', { status: 404 }));
+    fetchStub.onSecondCall().resolves(new Response('body { color: red; }'));
+
+    const path = '/retry.css';
+    const [failure] = await Promise.allSettled([loadStyle(path)]);
+    expect(failure.status).to.equal('rejected');
+    expect(failure.reason.message).to.include('404');
+
+    const sheet = await loadStyle(path);
+    expect(sheet.cssRules.length).to.equal(1);
+    expect(await loadStyle(path)).to.equal(sheet);
+    expect(fetchStub.callCount).to.equal(2);
+  });
+
+  it('propagates a network error to concurrent callers and allows retry', async () => {
+    const error = new TypeError('offline');
+    const fetchStub = sinon.stub(window, 'fetch');
+    fetchStub.onFirstCall().rejects(error);
+    fetchStub.onSecondCall().resolves(new Response(''));
+
+    const path = '/network.css';
+    const first = loadStyle(path);
+    expect(loadStyle(path)).to.equal(first);
+    const [failure] = await Promise.allSettled([first]);
+    expect(failure.reason).to.equal(error);
+    expect(await loadStyle(path)).to.be.instanceOf(CSSStyleSheet);
+    expect(fetchStub.callCount).to.equal(2);
+  });
+
   it('returns the same promise for repeated calls (caching)', () => {
     const p1 = loadStyle('/test/nx2/mocks/test.js');
     const p2 = loadStyle('/test/nx2/mocks/test.js');
