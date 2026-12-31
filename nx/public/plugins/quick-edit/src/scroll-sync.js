@@ -9,17 +9,23 @@ const INPUT_OPTIONS = { capture: true, passive: true };
 
 const anchorIndex = (el) => Number(el.getAttribute('data-block-index') ?? el.getAttribute('data-prose-index'));
 
+const isShown = (el) => el.getBoundingClientRect().height > 0;
+
+// Fragment elements share one index; only the first shown one is an anchor.
 export function getScrollAnchors(root = document) {
   const scope = root.querySelector('main') ?? root.body;
+  const seen = new Set();
   return [...scope.querySelectorAll(ANCHOR_SELECTOR)]
     .filter((el) => !el.parentElement.closest(ANCHOR_SELECTOR))
     .map((el) => ({ index: anchorIndex(el), rect: el.getBoundingClientRect() }))
     .filter(({ index, rect }) => Number.isInteger(index) && rect.height > 0)
+    .filter(({ index }) => !seen.has(index) && seen.add(index))
     .map(({ index, rect }) => [index, Math.round(rect.top + window.scrollY)]);
 }
 
 export function scrollToAnchor({ proseIndex, offset = 0, align = 'top' }, root = document) {
-  const el = root.querySelector(`[data-block-index="${proseIndex}"], [data-prose-index="${proseIndex}"]`);
+  const el = [...root.querySelectorAll(`[data-block-index="${proseIndex}"], [data-prose-index="${proseIndex}"]`)]
+    .find(isShown);
   if (!el) return false;
   const edge = el.getBoundingClientRect().top + window.scrollY + offset;
   const top = align === 'bottom' ? edge - window.innerHeight : edge;

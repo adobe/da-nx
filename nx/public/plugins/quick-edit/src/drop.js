@@ -1,5 +1,5 @@
 import { MESSAGE_TYPES } from '../../../../utils/message-types.js';
-import { imageSelectPayload } from './selection.js';
+import { blockRect, imageSelectPayload } from './selection.js';
 
 const INDEXED = '[data-block-index], [data-prose-index], [data-image-index]';
 
@@ -19,10 +19,12 @@ export function findDropAnchor({ main, target, y }) {
   const hovered = target?.closest?.(INDEXED);
   const direct = hovered && main.contains(hovered) && getAnchor(hovered);
   const candidates = direct ? [direct] : [...main.querySelectorAll(INDEXED)]
-    .map(getAnchor).filter(Boolean);
+    .map(getAnchor).filter(Boolean)
+    .filter(({ element, kind, index }, i, all) => !element.hasAttribute('data-fragment')
+      || kind !== all[i - 1]?.kind || index !== all[i - 1].index);
   if (!candidates.length) return { element: main, kind: 'main', index: 0, side: 'before' };
   return candidates.reduce((nearest, anchor) => {
-    const rect = anchor.element.getBoundingClientRect();
+    const rect = blockRect(anchor.element);
     if (!rect.width || !rect.height) return nearest;
     const side = y < (rect.top + rect.bottom) / 2 ? 'before' : 'after';
     const distance = Math.abs(y - (side === 'before' ? rect.top : rect.bottom));
@@ -97,7 +99,7 @@ export function setupDropListeners(ctx) {
   };
   ctx.showDrop = (anchor) => {
     clear();
-    const bounds = anchor.element.getBoundingClientRect();
+    const bounds = blockRect(anchor.element);
     indicator = document.createElement('div');
     indicator.id = 'qe-drop-indicator';
     indicator.setAttribute('aria-hidden', 'true');

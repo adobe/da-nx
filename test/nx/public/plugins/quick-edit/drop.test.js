@@ -56,6 +56,29 @@ describe('quick-edit drop targets', () => {
     expect(document.querySelectorAll('main p')).to.have.length(2);
   });
 
+  it('treats the elements of a fragment as one drop target', () => {
+    document.querySelector('main').innerHTML = [[0, 200], [200, 400]].map(([top, height]) => (
+      `<p data-block-index="50" data-fragment="/fragments/promo" style="position:fixed;margin:0;left:0;width:200px;top:${top}px;height:${height}px"></p>`
+    )).join('');
+    const [first, last] = document.querySelectorAll('main p');
+    const drop = (element, y) => {
+      hit.returns(element);
+      handleDropTarget({ phase: 'hover', kind: 'html', x: 20, y }, ctx);
+      const { top } = document.querySelector('#qe-drop-indicator').style;
+      handleDropTarget({ phase: 'resolve', kind: 'html', x: 20, y, requestId: 'html' }, ctx);
+      return [sent.at(-1).payload.target.side, top];
+    };
+    expect(drop(first, 190)).to.deep.equal(['before', '0px']);
+    expect(drop(last, 350)).to.deep.equal(['after', '600px']);
+  });
+
+  it('finds a visible target next to its hidden duplicate', () => {
+    document.querySelector('main').innerHTML = '<p data-prose-index="5" hidden></p><p data-prose-index="5" style="height:20px"></p>';
+    hit.returns(document.querySelector('main'));
+    handleDropTarget({ phase: 'resolve', kind: 'html', x: 20, y: 900, requestId: 'html' }, ctx);
+    expect(sent.at(-1).payload.target.anchor.index).to.equal(5);
+  });
+
   it('highlights hover targets and clears them on leave', () => {
     handleDropTarget({ phase: 'hover', kind: 'html', x: 20, y: 100 }, ctx);
     expect(document.querySelector('#qe-drop-indicator').style.top).to.equal('110px');
