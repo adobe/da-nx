@@ -487,6 +487,7 @@ export default class ChatController {
           type: t,
           ...(typeof proseIndex === 'number' && { proseIndex }),
           blockName: item.blockName,
+          ...(item.blockSelectedData && { blockSelectedData: item.blockSelectedData }),
           ...(item.innerText && { innerText: item.innerText }),
         };
       });

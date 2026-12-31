@@ -22,6 +22,7 @@ export function buildSelectionContext(context) {
         type: t,
         ...(typeof proseIndex === 'number' && { proseIndex }),
         blockName: item.blockName,
+        ...(item.blockSelectedData && { blockSelectedData: item.blockSelectedData }),
         ...(item.innerText && { innerText: item.innerText }),
       };
     });
