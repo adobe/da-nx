@@ -79,6 +79,7 @@ export const DA_TRANSLATE = getEnv('da-translate', DA_TRANSLATE_ENVS);
 
 export const HLX_ADMIN = 'https://admin.hlx.page';
 export const AEM_API = 'https://api.aem.live';
+const SNAPSHOT_SCHEDULER = 'https://helix-snapshot-scheduler-prod.adobeaem.workers.dev';
 
 export const ALLOWED_TOKEN = [
   DA_ADMIN,
@@ -86,6 +87,7 @@ export const ALLOWED_TOKEN = [
   DA_CONTENT,
   DA_PREVIEW,
   DA_ETC,
+  SNAPSHOT_SCHEDULER,
   AEM_API,
   HLX_ADMIN,
   DA_TRANSLATE,

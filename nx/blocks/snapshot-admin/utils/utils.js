@@ -77,7 +77,7 @@ export const deleteSnapshotFiles = (name, paths) => api.removePaths({ name, path
 async function deleteSchedule(name) {
   try {
     const { accessToken } = await loadIms();
-    // daFetch does not send the IMS token to the scheduler, but its DELETE route needs it.
+    // Browsers may still have a cached utils.js that sends the scheduler no token.
     const headers = { Authorization: `Bearer ${accessToken?.token}` };
     const url = `${SNAPSHOT_SCHEDULER_URL}/schedule/snapshot/${current.org}/${current.site}/${name}`;
     const resp = await daFetch({ url, opts: { method: 'DELETE', headers } });
