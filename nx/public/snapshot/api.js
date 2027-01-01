@@ -81,8 +81,9 @@ function createDaSource({ fetch, daOrigin }) {
  * Snapshot operations for one site. Every request goes through `fetch(url, opts)`,
  * which must add the user's auth headers (e.g. the DA SDK's `actions.daFetch`).
  * `source` optionally replaces DA source reads/deletes (`get`, `getMetadata`, `delete`
- * taking `/org/site/path`) and copy saves (`save({ org, site, path, body })`) used by
- * Sync/Promote (HTML and non-HTML).
+ * taking `/org/site/path`), copy saves (`save({ org, site, path, body })`, HTML and
+ * non-HTML) and version saves (`createVersion({ org, site, path, comment })`) used by
+ * Sync/Promote.
  * See docs/snapshot-api.md.
  */
 export function createSnapshotApi({
@@ -92,7 +93,9 @@ export function createSnapshotApi({
 
   const src = source || createDaSource({ fetch, daOrigin });
   const base = `${AEM_ORIGIN}/snapshot/${org}/${site}/main`;
-  const copy = createCopy({ fetch, daOrigin, saveSource: source?.save });
+  const copy = createCopy({
+    fetch, daOrigin, saveSource: source?.save, createVersion: source?.createVersion,
+  });
 
   const formatResources = (name, resources) => resources.map((res) => ({
     path: res.path,

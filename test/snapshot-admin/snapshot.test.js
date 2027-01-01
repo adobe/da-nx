@@ -1416,3 +1416,51 @@ describe('NxSnapshot', () => {
     });
   });
 });
+
+describe('Snapshot admin copies on Helix 6 sites', () => {
+  const ORG = 'hlx6-org';
+  const SITE = 'hlx6-site';
+  let originalFetch;
+  let requests;
+
+  beforeEach(() => {
+    originalFetch = window.fetch;
+    requests = [];
+    window.fetch = async (url, opts = {}) => {
+      const href = typeof url === 'string' ? url : url.toString();
+      requests.push({ href, method: opts.method || 'GET' });
+      if (href.includes(`/ping/${ORG}/${SITE}`)) {
+        return new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (href.includes('/config/')) return new Response('{}', { status: 200 });
+      if (!opts.method || opts.method === 'GET') {
+        return new Response('<body><main><div><p>Page</p></div></main></body>', { status: 200 });
+      }
+      return new Response('', { status: 201 });
+    };
+  });
+
+  afterEach(() => {
+    window.fetch = originalFetch;
+    const cache = JSON.parse(localStorage.getItem('hlx6-upgrade')) ?? {};
+    delete cache[`/${ORG}/${SITE}`];
+    localStorage.setItem('hlx6-upgrade', JSON.stringify(cache));
+  });
+
+  it('creates the version of a copied page on the source bus', async () => {
+    const { setOrgSite, copyManifest } = await import(
+      '../../nx/blocks/snapshot-admin/utils/utils.js'
+    );
+    setOrgSite(ORG, SITE);
+    const resources = [
+      { path: '/page', aemPreview: `https://main--${SITE}--${ORG}.aem.page/page` },
+    ];
+    const [url] = await copyManifest('s1', resources, 'fork', 'overwrite');
+    expect(url.status).to.equal('success');
+    const versions = `https://api.aem.live/${ORG}/sites/${SITE}`
+      + '/source/.snapshots/s1/page.html/.versions';
+    const versionPost = ({ href, method }) => method === 'POST' && href.startsWith(versions);
+    expect(requests.some(versionPost)).to.equal(true);
+    expect(requests.some(({ href }) => href.includes('/versionsource'))).to.equal(false);
+  });
+});

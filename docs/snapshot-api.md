@@ -17,7 +17,7 @@ const { snapshots, error } = await api.list();
 | --- | --- | --- |
 | `fetch(url, opts)` | yes | Must add the user's auth (Bearer, and `x-content-source-authorization` for admin.hlx.page). The DA SDK's `actions.daFetch` does this. |
 | `org`, `site` | yes | The site the instance operates on. |
-| `source` | no | Replaces DA source access: `get(path)`, `getMetadata(path)`, `delete(path)` with `/org/site/path`, and `save({ org, site, path, body })` for Sync/Promote copies (HTML and non-HTML). Defaults to `admin.da.live/source` calls via `fetch`. HTML reads and version saves during Sync/Promote always go to `daOrigin`, so those are not yet supported on Helix 6 (AEM source bus) sites. The admin app passes the nx2 `source`. |
+| `source` | no | Replaces DA source access: `get(path)`, `getMetadata(path)`, `delete(path)` with `/org/site/path`, `save({ org, site, path, body })` for Sync/Promote copies (HTML and non-HTML), and `createVersion({ org, site, path, comment })` for the versions saved after Sync/Promote. Defaults to `admin.da.live` calls via `fetch`. HTML reads during Sync/Promote always go to `daOrigin`, and version saves do too unless `createVersion` is provided. The admin app passes the nx2 `source` and `versions.create`. |
 | `daOrigin` | no | Defaults to the DA admin origin for the current environment. |
 
 ## Methods

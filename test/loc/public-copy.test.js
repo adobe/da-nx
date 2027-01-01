@@ -131,6 +131,32 @@ describe('Shared loc copy', () => {
     expect(fetch.args.some(([href]) => href === `${ORIGIN}/versionsource${DESTINATION}`)).to.equal(true);
   });
 
+  it('creates versions through an injected createVersion instead of the DA version endpoint', async () => {
+    const createVersion = sinon.stub().resolves(new Response('{}', { status: 201 }));
+    copy = createCopy({
+      fetch, loadConfig, daOrigin: ORIGIN, createVersion,
+    });
+    const url = { source: SOURCE, destination: DESTINATION };
+    const result = await copy.mergeCopy(url, 'Merge');
+    expect(result.ok).to.equal(true);
+    expect(createVersion.calledOnceWithExactly({
+      org: 'target-org', site: 'target-site', path: '/fr/page.html', comment: 'Merge - Rolled Out',
+    })).to.equal(true);
+    expect(fetch.args.some(([href]) => href.includes('/versionsource'))).to.equal(false);
+  });
+
+  it('fails the copy when an injected createVersion does not succeed', async () => {
+    const createVersion = sinon.stub().resolves(new Response('', { status: 410 }));
+    copy = createCopy({
+      fetch, loadConfig, daOrigin: ORIGIN, createVersion,
+    });
+    const url = { destination: DESTINATION, sourceContent: html('Source') };
+    const result = await copy.overwriteCopy(url, 'Copy');
+    expect(result.ok).to.equal(false);
+    expect(result.error).to.equal('Version save failed (410)');
+    expect(url.status).to.equal('error');
+  });
+
   it('deduplicates concurrent versions and keeps JSON uploads intact', async () => {
     await Promise.all(Array.from({ length: 6 }, () => copy.overwriteCopy({
       source: SOURCE, destination: '/target-org/target-site/data.json', sourceContent: '{"a":1}',
