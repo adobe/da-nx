@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import {
   HLX_ADMIN, AEM_API, DA_ADMIN, DA_CONTENT,
 } from '../../../nx2/utils/utils.js';
+import { SNAPSHOT_SCHEDULER_URL } from '../../../nx/public/snapshot/api.js';
 import {
   calls, installFetch, restoreFetch, lastCall, callsTo,
 } from '../mocks/fetch.js';
@@ -82,6 +83,16 @@ describe('api.js', () => {
     it('does not attach auth for unknown origins', async () => {
       await daFetch({ url: 'https://example.com/foo' });
       expect(lastCall().headers.Authorization).to.be.undefined;
+      expect(lastCall().headers['x-content-source-authorization']).to.be.undefined;
+
+      await daFetch({ url: SNAPSHOT_SCHEDULER_URL.replace('-prod.', '-other.') });
+      expect(lastCall().headers.Authorization).to.be.undefined;
+      expect(lastCall().headers['x-content-source-authorization']).to.be.undefined;
+    });
+
+    it('attaches only Authorization for the snapshot scheduler', async () => {
+      await daFetch({ url: `${SNAPSHOT_SCHEDULER_URL}/schedule`, opts: { method: 'POST' } });
+      expect(lastCall().headers.Authorization).to.equal('Bearer test-token');
       expect(lastCall().headers['x-content-source-authorization']).to.be.undefined;
     });
 
