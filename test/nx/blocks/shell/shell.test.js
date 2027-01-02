@@ -9,6 +9,8 @@ import decorate from '../../../../nx/blocks/shell/shell.js';
 import { createHostActions } from '../../../../nx/utils/sdk.js';
 import { resetMockIms, setMockIms } from '../../../nx2/mocks/ims.js';
 
+const CAPABILITIES = { chatTurnCompleted: 1, stopChat: 1, chatPromptRefused: 1 };
+
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 10); });
 
 async function waitFor(predicate) {
@@ -149,7 +151,7 @@ describe('nx2 fullscreen shell', () => {
         },
       });
       expect(message.context.hash).to.equal(`#/${org}/site`);
-      expect(message.capabilities).to.deep.equal(enabled ? { chatTurnCompleted: 1 } : {});
+      expect(message.capabilities).to.deep.equal(enabled ? CAPABILITIES : {});
     });
   });
 
@@ -169,7 +171,7 @@ describe('nx2 fullscreen shell', () => {
       },
     });
     expect(message.context.hash).to.equal('#/adobe/latest-site');
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal(CAPABILITIES);
   });
 
   it('does not send an old handshake when the iframe reloads while flags are pending', async () => {
@@ -194,7 +196,7 @@ describe('nx2 fullscreen shell', () => {
     });
     expect(message.context.hash).to.equal('#/handshake-reload/site');
     expect(loadedIframe.contentWindow.postMessage.calledOnce).to.equal(true);
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal(CAPABILITIES);
   });
 
   it('preserves the app URL and SDK handshake when hosted by nx2', async () => {
@@ -209,7 +211,7 @@ describe('nx2 fullscreen shell', () => {
     expect(message.context.org).to.equal('adobe');
     expect(message.context.repo).to.equal('demo');
     expect(message.context.path).to.equal('tools/open-chat/open-chat');
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal(CAPABILITIES);
     expect(document.querySelector('aside.panel')).to.equal(null);
     port.postMessage({ action: 'setTitle', details: 'Fullscreen demo' });
     await waitFor(() => document.title === 'Fullscreen demo');
@@ -238,7 +240,8 @@ describe('nx2 fullscreen shell', () => {
     await waitFor(() => prompt.called);
     const aside = document.querySelector('aside.panel[data-section="chat"]');
     expect(aside.hidden).to.equal(false);
-    expect(prompt.firstCall.args).to.deep.equal(['Hello', { autoSend: true }]);
+    expect(prompt.firstCall.args[0]).to.equal('Hello');
+    expect(prompt.firstCall.args[1].autoSend).to.equal(true);
     expect(aside.querySelector('nx-chat-ao')._context).to.deep.equal({
       org: 'adobe', site: 'demo', path: null, view: 'browse',
     });
@@ -268,7 +271,8 @@ describe('nx2 fullscreen shell', () => {
     expect(aside.querySelector('nx-chat')._context).to.include({
       org: 'legacy-org', site: 'legacy-site', path: 'page', view: 'browse',
     });
-    expect(legacyPrompt.firstCall.args).to.deep.equal(['Legacy', { autoSend: true }]);
+    expect(legacyPrompt.firstCall.args[0]).to.equal('Legacy');
+    expect(legacyPrompt.firstCall.args[1].autoSend).to.equal(true);
     expect(prompt.called).to.equal(false);
   });
 
@@ -317,6 +321,51 @@ describe('nx2 fullscreen shell', () => {
     })).to.equal(true);
   });
 
+  it('aborts only the prompts of the app that asked to stop', async () => {
+    const panels = await setupPanels({ org: 'adobe', repo: 'demo' });
+    const [first, second] = [0, 1].map(() => panels.connect({ postMessage() {} }));
+    connections.push(first, second);
+    const sendPrompt = async (connection, text) => {
+      const { callCount } = prompt;
+      connection.onMessage({ action: 'setPrompt', details: { text, autoSend: true } });
+      await waitFor(() => prompt.callCount > callCount);
+      return prompt.lastCall.args[1].signal;
+    };
+    const own = await sendPrompt(first, 'First');
+    const other = await sendPrompt(second, 'Second');
+    first.onMessage({ action: 'stopChat' });
+    expect(own.aborted).to.equal(true);
+    expect(other.aborted).to.equal(false);
+    const next = await sendPrompt(first, 'Third');
+    expect(next.aborted).to.equal(false);
+    first.destroy();
+    expect(next.aborted).to.equal(false);
+  });
+
+  it('drops a prompt that is stopped while the chat is still opening', async () => {
+    const onMessage = await connectPanels({ org: 'adobe', repo: 'demo' });
+    onMessage({ action: 'setPrompt', details: { text: 'Hello', autoSend: true } });
+    onMessage({ action: 'stopChat' });
+    await waitFor(() => document.querySelector('aside.panel nx-chat-ao'));
+    await pause();
+    expect(prompt.called).to.equal(false);
+  });
+
+  it('tells the app when the chat refuses its prompt', async () => {
+    const { port, message } = await connectApp();
+    const actions = createHostActions({ port, capabilities: message.capabilities });
+    const refused = sinon.spy();
+    const unsubscribe = actions.subscribeChatPromptRefused(refused);
+    prompt.onFirstCall().resolves(true);
+    prompt.onSecondCall().resolves(false);
+    port.postMessage({ action: 'setPrompt', details: { text: 'First', autoSend: true } });
+    await waitFor(() => prompt.calledOnce);
+    port.postMessage({ action: 'setPrompt', details: { text: 'Second', autoSend: true } });
+    await waitFor(() => refused.called);
+    expect(refused.args).to.deep.equal([[{ text: 'Second' }]]);
+    unsubscribe();
+  });
+
   it('uses the target-site hash instead of the app hosting repository', async () => {
     history.replaceState(null, '', `${window.location.href}#/target-org/target-site/page`);
     configs.set('/config/target-org/', {
@@ -329,7 +378,8 @@ describe('nx2 fullscreen shell', () => {
     expect(chat._context).to.include({
       org: 'target-org', site: 'target-site', path: 'page', view: 'browse',
     });
-    expect(prompt.firstCall.args).to.deep.equal(['Target site', { autoSend: false }]);
+    expect(prompt.firstCall.args[0]).to.equal('Target site');
+    expect(prompt.firstCall.args[1].autoSend).to.equal(false);
   });
 
   it('supports setPrompt and reopens the same chat after closing it', async () => {
@@ -395,7 +445,9 @@ describe('nx2 fullscreen shell', () => {
     }));
     await pause();
     expect(prompt.calledOnce).to.equal(true);
-    expect(port.postMessage.called).to.equal(false);
+    expect(port.postMessage.args).to.deep.equal([
+      [{ action: 'chatPromptRefused', detail: { text: 'Blocked' } }],
+    ]);
     expect(document.querySelector('aside.panel')).to.equal(null);
   });
 
@@ -496,10 +548,10 @@ describe('nx2 fullscreen shell', () => {
 
   it('does not forward unrelated SDK commands as chat prompts', async () => {
     const listener = sinon.spy();
-    document.addEventListener(CHAT_EVENT.SET_PROMPT, listener);
+    document.addEventListener(PANEL_EVENT.OPEN, listener);
     const onMessage = await connectPanels({ org: 'adobe', repo: 'demo' });
     onMessage({ action: 'setTitle', details: 'Title' });
-    document.removeEventListener(CHAT_EVENT.SET_PROMPT, listener);
+    document.removeEventListener(PANEL_EVENT.OPEN, listener);
     expect(listener.called).to.equal(false);
   });
 
@@ -519,6 +571,9 @@ describe('nx2 fullscreen shell', () => {
     document.addEventListener(PANEL_EVENT.OPEN, open);
     try {
       onMessage({ action: 'setPrompt', details: { text: 'Blocked', autoSend: true } });
+      expect(port.postMessage.args).to.deep.equal([
+        [{ action: 'chatPromptRefused', detail: { text: 'Blocked' } }],
+      ]);
       onMessage({ action: 'showPanel', details: 'chat' });
       expect(open.called).to.equal(false);
       expect(prompt.called).to.equal(false);
@@ -562,7 +617,7 @@ describe('nx2 fullscreen shell', () => {
       body: { flags: { data: [{ key: 'ew.enabled', value: 'true' }] } },
     });
     const { port, message } = await connectApp();
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal(CAPABILITIES);
     port.postMessage({ action: 'setPrompt', details: { text: 'Target site' } });
     await waitFor(() => prompt.called);
     expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({
@@ -602,7 +657,7 @@ describe('nx2 fullscreen shell', () => {
       history.replaceState(null, '', `/app/adobe/${site}/tools/app`);
       configs.set(`/config/adobe/${site}/`, { status });
       const panels = await setupPanels({ org: 'adobe', repo: site });
-      expect(panels.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+      expect(panels.capabilities).to.deep.equal(CAPABILITIES);
       const connection = panels.connect({ postMessage() {} });
       connections.push(connection);
       connection.onMessage({ action: 'setPrompt', details: { text: 'Hello' } });
@@ -627,7 +682,7 @@ describe('nx2 fullscreen shell', () => {
     history.replaceState(null, '', '/app/adobe/demo/tools/app#/opted-in-org/site');
     localStorage.setItem('nx2:ew-user-enabled', 'true');
     const { port, message } = await connectApp();
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal(CAPABILITIES);
     port.postMessage({ action: 'setPrompt', details: { text: 'Opted-in site' } });
     await waitFor(() => prompt.called);
     expect(document.querySelector('aside.panel nx-chat-ao')._context).to.include({

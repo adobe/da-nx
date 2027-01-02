@@ -190,6 +190,7 @@ export default class ChatController {
     this._streamingText = undefined;
     this._update();
     if (status === 'completed' && this._awaitingParts().length) return;
+    this._turn?.abort();
     const { org, site, path } = this._context ?? {};
     this._onTurnCompleted?.({
       org, site, path, sessionId: this._sessionId, turnId: this._currentTurnId, status,
@@ -199,6 +200,15 @@ export default class ChatController {
   stop() {
     this._abortController?.abort();
     this._done('aborted');
+  }
+
+  // Unlike stop(), also closes approvals the turn is waiting for; the next request reports them.
+  _stopTurn() {
+    this._awaitingParts().forEach(({ toolCallId }) => {
+      this._patchToolPart(toolCallId, { state: TOOL_STATE.REJECTED });
+      this._sentToolCallIds.add(toolCallId);
+    });
+    this.stop();
   }
 
   async clear() {
@@ -461,8 +471,16 @@ export default class ChatController {
     };
   }
 
-  async sendMessage(message, context = [], { requestedSkills = [], attachments = [] } = {}) {
+  async sendMessage(
+    message,
+    context = [],
+    { requestedSkills = [], attachments = [], signal } = {},
+  ) {
     if (this._thinking || !this._connected) return;
+
+    this._turn?.abort();
+    this._turn = new AbortController();
+    signal?.addEventListener('abort', () => this._stopTurn(), { signal: this._turn.signal });
 
     this._currentTurnId = crypto.randomUUID();
     this._requestedSkills = requestedSkills;

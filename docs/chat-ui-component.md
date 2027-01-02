@@ -93,6 +93,12 @@ A prompt set during startup waits for that restoration: `autoSend: true` submits
 once ready; `autoSend: false` prefills the input without submitting. Removing the
 chat during restoration cancels the queued submission.
 
+Called directly, `setPrompt` also takes an `AbortSignal` as `signal`. Aborting it stops
+the turn that prompt started, or drops the prompt while it is queued; it never affects
+another turn. `setPrompt` returns `false` when the prompt is refused (`nx-chat-ao` returns
+a promise). The fullscreen shell uses both for
+[`stopChat` and `chatPromptRefused`](./sdk-messaging.md#stopping-chat-and-refused-prompts).
+
 `nx-chat-ao` also waits for its owned Coworker/CMA session before automatic
 submission. Its compact standalone input follows the same rule. See
 [AO prompt startup behavior](./chat-ao-component.md).

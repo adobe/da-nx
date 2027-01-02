@@ -46,13 +46,14 @@ The existing `setPrompt(text, { autoSend = false } = {})` posts
 `{ action: 'setPrompt', details: { text, autoSend } }` on the SDK port.
 The host opens chat lazily, waits for it to mount, then sets the prompt.
 Omit `autoSend` to prefill rather than submit. This is a fire-and-forget command,
-not confirmation that the agent accepted or completed the prompt.
-No SDK changes are required.
+not confirmation that the agent accepted or completed the prompt. See
+[Stopping chat and refused prompts](#stopping-chat-and-refused-prompts) for both.
 
 Chat is available only on `/app/{org}/{site}/...` URLs when the shared
 `isEwChatEnabled` check passes: EW is enabled through `ew.enabled` or browser
 opt-in, and chat is not disabled through `ew.disableChat`.
-Disabled chat requests (`setPrompt` and `showPanel('chat')`) are silent no-ops;
+Disabled chat requests (`setPrompt` and `showPanel('chat')`) open nothing and show no
+error; a disabled `setPrompt` is reported only through `chatPromptRefused`;
 other registered panels are unaffected.
 The configuration check uses the target org/site from a valid `#/org/site` hash,
 falling back to the app URL's org/site when there is no target-site hash. The same
@@ -78,6 +79,46 @@ against a target-site hash. Unlike canvas extensions, fullscreen apps are not bo
 to a content document, so notifications are not filtered by document path.
 Unsubscribe stops forwarding; reloading the iframe removes the old subscription.
 See [Chat turn subscriptions](#chat-turn-subscriptions) for the payload and API.
+
+### Stopping chat and refused prompts
+
+Fullscreen nx2 hosts advertise `capabilities.stopChat === 1` and
+`capabilities.chatPromptRefused === 1` when chat is available. Canvas hosts don't.
+
+```js
+const { actions, capabilities } = await DA_SDK;
+if (capabilities?.chatPromptRefused === 1) {
+  actions.subscribeChatPromptRefused(({ text }) => showBusy(text));
+}
+actions.setPrompt('Check this page', { autoSend: true });
+stopButton.hidden = capabilities?.stopChat !== 1;
+stopButton.onclick = () => actions.stopChat();
+```
+
+`stopChat()` posts `{ action: 'stopChat' }`, returns `undefined`, and does nothing when
+there is nothing to stop. Hosts without the capability ignore it. It has the effect of
+the chat's Stop button, but only on work this app connection started with
+`setPrompt(text, { autoSend: true })`:
+
+- A running turn is stopped, including one waiting for an approval, a question or a plan.
+- A prompt that is still waiting for chat to start is not sent. Its text can stay in the
+  input.
+- Turns the user typed or another app started are left alone. That includes a reply the
+  user types to a plan, and a prefilled prompt the user sends.
+- An app that reloads gets a new connection and can no longer stop its earlier turn.
+  Reloading or closing the panel doesn't stop the turn.
+
+After a stop, `chatTurnCompleted` reports `aborted` once the chat confirms it. A prompt
+stopped before it was sent has no turn and reports nothing, so don't wait for the event
+to update the app.
+
+`subscribeChatPromptRefused(callback)` returns an unsubscribe function and throws on
+hosts without the capability. The host posts
+`{ action: 'chatPromptRefused', detail: { text } }` when the chat neither sends, queues
+nor prefills the prompt, usually because a turn is running, or when an automatic prompt
+was only prefilled because it can't be sent. `text` is the prompt the app passed.
+No notice is sent for a prompt the app stopped itself, or for one that was queued and
+then dropped, for example because the user has no chat access. Keep a timeout.
 
 ## Extension drag and drop
 
@@ -294,7 +335,7 @@ They are independent of live-document subscriptions and request/response calls.
 After 15 seconds without a reply, the SDK returns `{ ok: false, error: 'timeout' }` (`getSelection()` rejects with `timeout`). The host may still complete the operation. Timeout does not cancel it, and the SDK does not retry. Do not automatically retry a mutation or continue work that needed a successful response. Request IDs correlate replies; they do not prevent duplicate execution.
 
 The SDK and EW deploy independently. The `liveDocument`, `sendHTMLReplace`,
-`chatTurnCompleted` and `dragDrop` capabilities are advertised in the ready handshake;
+`chatTurnCompleted`, `stopChat`, `chatPromptRefused` and `dragDrop` capabilities are advertised in the ready handshake;
 other actions do not negotiate
 host support. An action's presence does not prove EW support. Unsupported commands
 may be ignored, and acknowledged calls time out. This includes `getSelection()`:

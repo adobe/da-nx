@@ -165,7 +165,7 @@ export default class NxAoInput extends LitElement {
     this.shadowRoot.querySelector('.chat-input')?.focus();
   }
 
-  async setPrompt(text, { autoSend = false } = {}) {
+  async setPrompt(text, { autoSend = false, signal } = {}) {
     const request = {};
     const sessionRequest = this._sessionRequest;
     const documentKey = this._documentKey;
@@ -198,7 +198,9 @@ export default class NxAoInput extends LitElement {
       }
     } else {
       this._promptRequest = undefined;
+      this._promptSignal = signal;
       this.shadowRoot.querySelector('form').requestSubmit();
+      this._promptSignal = undefined;
     }
     return true;
   }
@@ -325,7 +327,9 @@ export default class NxAoInput extends LitElement {
       if (!this._session?.send({
         context: this._context, args: [text, context, attachments],
       })) return;
-    } else if (this.onSubmit?.({ text, context, attachments }) === false) return;
+    } else if (this.onSubmit?.({
+      text, context, attachments, ...(this._promptSignal && { signal: this._promptSignal }),
+    }) === false) return;
     this.shadowRoot.querySelector('.chat-input').value = '';
     this.shadowRoot.querySelector('nx-pills')?.clear();
   }

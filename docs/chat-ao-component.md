@@ -51,6 +51,8 @@ While a turn is
 running (unless a plan approval is pending) the input is blocked, so the prompt
 is rejected (`setPrompt` resolves `false`): the draft is left untouched, no
 send is scheduled, and a warning toast asks the user to wait for the response.
+It also resolves `false` when an `autoSend` prompt can only be prefilled, for example
+after access was denied.
 
 ## Coworker backend ownership
 
@@ -684,6 +686,9 @@ A suspended turn (question, plan approval, or permission request) that gets
 interrupted still reaches `_done()` via `TURN_ABORTED`, same as a normal
 completion — `_done()` unconditionally clears whichever card was pending, so
 it doesn't linger after the turn it belonged to is gone.
+
+`session.send({ signal })` ties an `AbortSignal` to the turn it starts: aborting calls
+`stop()` until that turn ends (`thinking` goes false) or a new message replaces it.
 
 ## Region resolution
 

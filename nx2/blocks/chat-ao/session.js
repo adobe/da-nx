@@ -29,12 +29,16 @@ export function getAoSession({
   let startupFailed = false;
   let destroyed = false;
   let sending = false;
+  let turn;
   let controller;
   const notify = () => subscribers.forEach(({ onUpdate }) => onUpdate(state));
   const publish = (next) => {
     if (destroyed) return;
     state = next;
-    if (!state.thinking) sending = false;
+    if (!state.thinking) {
+      sending = false;
+      turn?.abort();
+    }
     notify();
   };
   const onVisibilityChange = () => {
@@ -116,10 +120,13 @@ export function getAoSession({
       return !destroyed && (!initialized || includeReady) && !startupFailed
         && !['denied', 'error'].includes(state.access?.status);
     },
-    send({ context: currentContext, args }) {
+    send({ context: currentContext, args, signal }) {
       if (!session.canSend()) return false;
       controller.setContext(currentContext);
       sending = true;
+      turn?.abort();
+      turn = new AbortController();
+      signal?.addEventListener('abort', () => controller.stop(), { signal: turn.signal });
       try {
         Promise.resolve(controller.sendMessage(...args))
           .catch((error) => publish({

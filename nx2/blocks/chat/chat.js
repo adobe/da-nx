@@ -54,12 +54,10 @@ class NxChat extends LitElement {
     this._applyContext(value);
   }
 
-  setPrompt(text, { autoSend = false } = {}) {
-    if (this.connected) {
-      this._sendPrompt(text, { autoSend });
-    } else {
-      this._pendingPrompt = { text, autoSend };
-    }
+  setPrompt(text, { autoSend = false, signal } = {}) {
+    if (this.connected) return this._sendPrompt(text, { autoSend, signal });
+    this._pendingPrompt = { text, autoSend, signal };
+    return true;
   }
 
   addAttachment(item) {
@@ -216,9 +214,9 @@ class NxChat extends LitElement {
       this.shadowRoot.querySelector('.chat-input')?.focus();
     }
     if (changed.has('connected') && this.connected && this._pendingPrompt) {
-      const { text, autoSend } = this._pendingPrompt;
+      const { text, autoSend, signal } = this._pendingPrompt;
       this._pendingPrompt = null;
-      this._sendPrompt(text, { autoSend });
+      if (!signal?.aborted) this._sendPrompt(text, { autoSend, signal });
     }
   }
 
@@ -262,22 +260,27 @@ class NxChat extends LitElement {
     const attachments = buildAttachmentPayload(items);
     sampleRUM('click', { source: 'chat-submit', target: 'button.chat-send.harness-da-agent' });
     this._slashMenu.close();
-    this._controller.sendMessage(message, contextItems, { attachments });
+    this._controller.sendMessage(message, contextItems, {
+      attachments, signal: this._promptSignal,
+    });
     input.value = '';
     pills?.clear();
   }
 
-  _sendPrompt(prompt, { autoSend = false } = {}) {
-    if (!prompt || this.thinking || !this.connected) return;
+  _sendPrompt(prompt, { autoSend = false, signal } = {}) {
+    if (!prompt || this.thinking || !this.connected) return false;
     this.shadowRoot.querySelector('.prompts-popover')?.close();
     const input = this.shadowRoot.querySelector('.chat-input');
-    if (!input) return;
+    if (!input) return false;
     input.value = prompt;
     if (autoSend) {
+      this._promptSignal = signal;
       input.closest('form')?.requestSubmit();
+      this._promptSignal = undefined;
     } else {
       input.focus();
     }
+    return true;
   }
 
   _handleMenuSelect({ detail: { id } }) {

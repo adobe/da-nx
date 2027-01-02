@@ -1120,6 +1120,112 @@ describe('standalone input and full AO chat sharing', () => {
       });
     });
 
+    describe(`${harness}: stopping through a prompt signal`, () => {
+      const start = async () => {
+        const chat = await mount({ harness });
+        await ready(chat);
+        const app = new AbortController();
+        const prompt = (text) => chat.setPrompt(text, { autoSend: true, signal: app.signal });
+        return { chat, app, prompt };
+      };
+
+      it('stops the turn its prompt started', async () => {
+        const { chat, app, prompt } = await start();
+        expect(await prompt('From the app')).to.equal(true);
+        await flush();
+        expect(chat.thinking).to.equal(true);
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(1);
+        expect(chat.thinking).to.equal(false);
+      });
+
+      it('stops a turn that waits for an approval', async () => {
+        const { chat, app, prompt } = await start();
+        await prompt('From the app');
+        await flush();
+        receive(AO_EVENT.PERMISSION_REQUEST, {
+          turn_id: 't1', pending_calls: [{ id: 'write', name: 'write_file', arguments: {} }],
+        });
+        await flush();
+        expect(chat.pendingPermission).to.exist;
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(1);
+        expect(chat.pendingPermission).to.equal(undefined);
+      });
+
+      it('leaves a turn the user typed after the app turn ended', async () => {
+        const { chat, app, prompt } = await start();
+        await prompt('From the app');
+        await flush();
+        receive(AO_EVENT.TURN_COMPLETED);
+        await flush();
+        submit(chat, 'From the user');
+        await flush();
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(0);
+        expect(chat.thinking).to.equal(true);
+      });
+
+      it('leaves a turn the user typed in reply to a plan', async () => {
+        const { chat, app, prompt } = await start();
+        await prompt('From the app');
+        await flush();
+        receive(AO_EVENT.PLAN_APPROVAL_REQUEST, { turn_id: 't1', plan_content: 'Plan' });
+        await flush();
+        submit(chat, 'Do something else');
+        await flush();
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(0);
+        expect(chat.thinking).to.equal(true);
+      });
+
+      it('leaves the running turn when its own prompt was refused', async () => {
+        const { chat, app, prompt } = await start();
+        submit(chat, 'From the user');
+        await flush();
+        expect(await prompt('From the app')).to.equal(false);
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(0);
+        expect(chat.thinking).to.equal(true);
+      });
+
+      it('leaves a prefilled prompt that the user sent', async () => {
+        const { chat, app } = await start();
+        await chat.setPrompt('Draft', { signal: app.signal });
+        submit(chat, 'Draft');
+        await flush();
+        app.abort();
+        await flush();
+        expect(frameCount(AO_FRAME.INTERRUPT)).to.equal(0);
+      });
+
+      it('does not send a prompt stopped while startup is pending', async () => {
+        const pending = deferred();
+        patch(BaseChatController.prototype, 'loadSkills', () => pending.promise);
+        const chat = await mount({ harness });
+        const app = new AbortController();
+        await chat.setPrompt('Queued', { autoSend: true, signal: app.signal });
+        app.abort();
+        pending.resolve();
+        await ready(chat);
+        await flush();
+        expect(frameCount(AO_FRAME.USER_INPUT)).to.equal(0);
+      });
+    });
+
+    it(`${harness}: refuses an auto-send that can neither be sent nor queued`, async () => {
+      const chat = await mount({ harness });
+      await ready(chat);
+      patch(chat._session, 'canSend', () => false);
+      expect(await chat.setPrompt('Not sent', { autoSend: true })).to.equal(false);
+      expect(frameCount(AO_FRAME.USER_INPUT)).to.equal(0);
+    });
+
     it(`${harness}: queues a document prompt until harness configuration creates the session`, async () => {
       patch(customElements.get('nx-chat-ao').prototype, '_loadConfig', async () => {});
       const full = await mount({ harness, resolveHarness: true });
