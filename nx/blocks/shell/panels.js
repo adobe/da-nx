@@ -33,9 +33,10 @@ export async function setupPanels({ org, repo }) {
         await chat.updateComplete;
         if (!chatEnabled || !aside.isConnected) return;
         if (typeof options?.text !== 'string') return;
-        document.dispatchEvent(new CustomEvent(CHAT_EVENT.SET_PROMPT, {
-          detail: { text: options.text, autoSend: options.autoSend === true },
-        }));
+        const { text, autoSend, signal, onRefused } = options;
+        if (signal?.aborted) return;
+        const accepted = await chat.setPrompt(text, { autoSend: autoSend === true, signal });
+        if (accepted === false && !signal?.aborted) onRefused?.();
       },
     });
   };
@@ -69,15 +70,18 @@ export async function setupPanels({ org, repo }) {
     return chatCheck;
   };
 
-  const onMessage = ({ action, details }) => {
+  const onMessage = ({ action, details }, promptOptions) => {
     if (action === 'setPrompt') {
-      if (!chatEnabled) return;
+      if (!chatEnabled) {
+        promptOptions.onRefused();
+        return;
+      }
       if (typeof details?.text !== 'string') {
         getConfig().log(new Error(`${action} requires a text string.`));
         return;
       }
       document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, {
-        detail: { section: 'chat', options: details },
+        detail: { section: 'chat', options: { ...details, ...promptOptions } },
       }));
     } else if (action === 'showPanel' && typeof details === 'string') {
       if (details === 'chat' && !chatEnabled) return;
@@ -96,10 +100,12 @@ export async function setupPanels({ org, repo }) {
       } while (current !== chatCheck);
     },
     get capabilities() {
-      return chatEnabled ? { chatTurnCompleted: 1 } : {};
+      return chatEnabled ? { chatTurnCompleted: 1, stopChat: 1, chatPromptRefused: 1 } : {};
     },
     connect(port) {
       const unsubscribeHash = hashChange.subscribe(syncChat);
+      // Aborting stops only what this app's own prompts started.
+      let prompts = new AbortController();
       const onTurnCompleted = ({ detail }) => {
         if (chatEnabled) port.postMessage({ action: 'chatTurnCompleted', detail });
       };
@@ -112,8 +118,16 @@ export async function setupPanels({ org, repo }) {
             document.addEventListener(CHAT_EVENT.TURN_COMPLETED, onTurnCompleted);
           } else if (message.action === 'unsubscribeChatTurnCompleted') {
             unsubscribeTurns();
+          } else if (message.action === 'stopChat') {
+            prompts.abort();
+            prompts = new AbortController();
           } else {
-            onMessage(message);
+            onMessage(message, {
+              signal: prompts.signal,
+              onRefused: () => port.postMessage({
+                action: 'chatPromptRefused', detail: { text: message.details?.text },
+              }),
+            });
           }
         },
         destroy() {

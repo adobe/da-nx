@@ -35,7 +35,7 @@ describe('chat startup', () => {
     resetMockIms();
   });
 
-  async function setup({ history = [], autoSend = true } = {}) {
+  async function setup({ history = [], autoSend = true, signal } = {}) {
     const context = { org: 'test-org', site: `startup-${crypto.randomUUID()}`, view: 'browse' };
     room = getRoomKey({ ...context, userId: 'test-user@AdobeID' });
     const sessionId = crypto.randomUUID();
@@ -77,7 +77,7 @@ describe('chat startup', () => {
     const prompt = 'Analyse this block and return the saved result.';
     chat.context = context;
     startup = ensureController.firstCall.returnValue;
-    chat.setPrompt(prompt, { autoSend });
+    chat.setPrompt(prompt, { autoSend, signal });
     await historyStarted.promise;
     await chat.updateComplete;
     return {
@@ -125,6 +125,35 @@ describe('chat startup', () => {
     expect(requests).to.have.lengthOf(1);
     expect(requests[0].messages).to.deep.equal([{ role: 'user', content: prompt }]);
     expect(requests[0].sessionId).to.equal(sessionId);
+  });
+
+  it('does not submit a queued prompt that was stopped while restoring history', async () => {
+    const app = new AbortController();
+    const { requests } = await setup({ signal: app.signal });
+    app.abort();
+    releaseHistory.resolve();
+    await startup;
+    await chat.updateComplete;
+    expect(chat.connected).to.equal(true);
+    expect(requests).to.have.lengthOf(0);
+  });
+
+  it('refuses a prompt while a turn runs, and stops only the turn of its signal', async () => {
+    await setup({ autoSend: false });
+    releaseHistory.resolve();
+    await startup;
+    await chat.updateComplete;
+    const controller = chat._controller._controller;
+    controller._stream = () => new Promise(() => {});
+    const app = new AbortController();
+    expect(chat.setPrompt('From the app', { autoSend: true, signal: app.signal })).to.equal(true);
+    expect(chat.thinking).to.equal(true);
+    const other = new AbortController();
+    expect(chat.setPrompt('Refused', { autoSend: true, signal: other.signal })).to.equal(false);
+    other.abort();
+    expect(chat.thinking).to.equal(true);
+    app.abort();
+    expect(chat.thinking).to.equal(false);
   });
 
   it('does not connect or submit a queued prompt if detached while restoring history', async () => {

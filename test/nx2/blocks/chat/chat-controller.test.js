@@ -99,6 +99,54 @@ describe('chat-controller turn completion', () => {
   });
 });
 
+describe('chat-controller stop signal', () => {
+  function setup(stream) {
+    const completed = [];
+    const controller = new ChatController({
+      onUpdate() {}, onTurnCompleted: ({ status }) => completed.push(status),
+    });
+    controller._messages = [];
+    controller._connected = true;
+    controller._stream = stream ?? (async () => {});
+    return { controller, completed, app: new AbortController() };
+  }
+
+  it('stops the running turn the signal belongs to', () => {
+    const { controller, completed, app } = setup(() => new Promise(() => {}));
+    controller.sendMessage('hello', [], { signal: app.signal });
+    app.abort();
+    expect(controller._thinking).to.equal(false);
+    expect(completed).to.deep.equal(['aborted']);
+  });
+
+  it('ignores the signal once its turn has ended', async () => {
+    const { controller, completed, app } = setup();
+    await controller.sendMessage('hello', [], { signal: app.signal });
+    controller._stream = () => new Promise(() => {});
+    controller.sendMessage('from the user');
+    app.abort();
+    expect(controller._thinking).to.equal(true);
+    expect(completed).to.deep.equal(['completed']);
+  });
+
+  it('closes the approvals of a turn stopped while it waits for the user', async () => {
+    const { controller, completed, app } = setup();
+    controller._stream = async () => {
+      controller._messages.push(toolMsg({
+        toolCallId: 'write',
+        toolName: 'content_create',
+        input: {},
+        state: TOOL_STATE.AWAITING_APPROVAL,
+      }, controller._currentTurnId));
+    };
+    await controller.sendMessage('write', [], { signal: app.signal });
+    expect(completed).to.deep.equal([]);
+    app.abort();
+    expect(controller._findToolPart('write').state).to.equal(TOOL_STATE.REJECTED);
+    expect(completed).to.deep.equal(['aborted']);
+  });
+});
+
 describe('chat-controller _messagesForAgent', () => {
   function agentMessages(messages) {
     const controller = makeController();

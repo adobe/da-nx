@@ -109,6 +109,19 @@ export function createHostActions({ port, capabilities = {} }) {
         }
       };
     },
+    stopChat: () => { port.postMessage({ action: 'stopChat' }); },
+    subscribeChatPromptRefused: (callback) => {
+      if (typeof callback !== 'function') throw new TypeError('callback must be a function');
+      if (capabilities.chatPromptRefused !== 1) {
+        throw new Error('Refused prompt notifications are not supported by this host');
+      }
+      const listener = ({ data }) => {
+        if (data?.action === 'chatPromptRefused') callback(data.detail);
+      };
+      port.addEventListener('message', listener);
+      port.start();
+      return () => port.removeEventListener('message', listener);
+    },
     makeDraggable: async (options) => {
       const { makeDraggable } = await import('./sdk/drag.js');
       return makeDraggable({

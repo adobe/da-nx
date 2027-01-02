@@ -81,7 +81,7 @@ export default class NxChatAo extends LitElement {
     this._applyHarnessConfig(value);
   }
 
-  async setPrompt(text, { autoSend = false } = {}) {
+  async setPrompt(text, { autoSend = false, signal } = {}) {
     const request = {};
     const context = this._context;
     const documentKey = this._documentKey;
@@ -93,17 +93,19 @@ export default class NxChatAo extends LitElement {
     const defer = autoSend && !this._canSend;
     const pending = defer && (!this._session || this._session.canQueueAutoSend())
       ? {
-        request, context, documentKey, session: this._session,
+        request, context, documentKey, session: this._session, signal,
       } : undefined;
     this._pendingAutoSend = pending;
-    const accepted = !!(await this._input?.setPrompt(text, { autoSend: autoSend && !defer }));
+    const accepted = !!(await this._input?.setPrompt(text, {
+      autoSend: autoSend && !defer, signal,
+    }));
     if (!this.isConnected || this._promptRequest !== request
       || this._context !== context || this._documentKey !== documentKey) return false;
     if (this._pendingAutoSend === pending) {
       this._pendingAutoSend = accepted && pending ? { ...pending, accepted: true } : undefined;
     }
     this._flushPendingAutoSend();
-    return accepted;
+    return accepted && (!defer || !!pending);
   }
 
   get _canSend() {
@@ -119,7 +121,7 @@ export default class NxChatAo extends LitElement {
   _flushPendingAutoSend() {
     const prompt = this._pendingAutoSend;
     if (!prompt) return;
-    if (!this.isConnected || this._promptRequest !== prompt.request
+    if (!this.isConnected || prompt.signal?.aborted || this._promptRequest !== prompt.request
       || this._context !== prompt.context || this._documentKey !== prompt.documentKey
       || (prompt.session && this._session !== prompt.session)) {
       this._pendingAutoSend = undefined;
@@ -127,7 +129,7 @@ export default class NxChatAo extends LitElement {
     }
     if (!prompt.accepted || !this._canSend) return;
     this._pendingAutoSend = undefined;
-    this._input?.setPrompt(this._input.draft, { autoSend: true })
+    this._input?.setPrompt(this._input.draft, { autoSend: true, signal: prompt.signal })
       .catch((error) => showToast({ text: error.message, variant: 'error' }));
   }
 
@@ -382,9 +384,9 @@ export default class NxChatAo extends LitElement {
 
   _warmSession = () => this._controller?.warmSession();
 
-  _submit = ({ text, context, attachments }) => {
+  _submit = ({ text, context, attachments, signal }) => {
     const args = [text, context, attachments];
-    if (this._session) return this._session.send({ context: this._context, args });
+    if (this._session) return this._session.send({ context: this._context, args, signal });
     return !!this._controller && this._controller.sendMessage(...args) !== false;
   };
 

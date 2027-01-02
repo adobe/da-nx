@@ -319,6 +319,45 @@ describe('SDK subscribeChatTurnCompleted', () => {
   });
 });
 
+describe('SDK stopChat and subscribeChatPromptRefused', () => {
+  let port;
+  beforeEach(() => {
+    port = new EventTarget();
+    port.postMessage = sinon.spy();
+    port.start = sinon.spy();
+  });
+
+  const refuse = (text) => port.dispatchEvent(new MessageEvent('message', {
+    data: { action: 'chatPromptRefused', detail: { text } },
+  }));
+
+  it('posts stopChat without waiting for a reply', () => {
+    const actions = SDK.createHostActions({ port, capabilities: { stopChat: 1 } });
+    expect(actions.stopChat()).to.equal(undefined);
+    expect(port.postMessage.args).to.deep.equal([[{ action: 'stopChat' }]]);
+  });
+
+  it('reports refused prompts until unsubscribed', () => {
+    const actions = SDK.createHostActions({ port, capabilities: { chatPromptRefused: 1 } });
+    const received = sinon.spy();
+    const unsubscribe = actions.subscribeChatPromptRefused(received);
+    expect(port.start.calledOnce).to.equal(true);
+    refuse('Hello');
+    port.dispatchEvent(new MessageEvent('message', { data: { action: 'chatTurnCompleted', detail: {} } }));
+    expect(received.args).to.deep.equal([[{ text: 'Hello' }]]);
+    unsubscribe();
+    refuse('Again');
+    expect(received.calledOnce).to.equal(true);
+  });
+
+  it('rejects invalid callbacks and hosts without the capability', () => {
+    const actions = SDK.createHostActions({ port, capabilities: { chatPromptRefused: 1 } });
+    expect(() => actions.subscribeChatPromptRefused(null)).to.throw(TypeError);
+    const older = SDK.createHostActions({ port });
+    expect(() => older.subscribeChatPromptRefused(() => {})).to.throw('not supported');
+  });
+});
+
 describe('SDK subscribeLiveDocument', () => {
   let port;
   let actions;
